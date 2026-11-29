@@ -876,11 +876,11 @@ async def get_matches(state: Optional[str] = None):
                 # Enrich list-endpoint squad players with bat_score / bowl_score / overall_avg
                 # via player dossier so evaluate_quality_resource_tanks sees the same quality
                 # signals as the detail endpoint (which calls get_player_dossier per player).
-                from .engine.player_projections import get_player_dossier as _get_dossier
+                # NOTE: get_player_dossier is imported at module level from .engine.player_strengths
                 for _sq_p in m_squad:
                     if _sq_p.get("bat_score") is None or _sq_p.get("overall_avg") is None:
                         try:
-                            _dos = _get_dossier(_sq_p.get("player_id", ""), _sq_p.get("role", "batter"))
+                            _dos = get_player_dossier(_sq_p.get("player_id", ""), _sq_p.get("role", "batter"))
                             if _sq_p.get("bat_score") is None:
                                 _sq_p["bat_score"] = _dos.get("bat_score")
                             if _sq_p.get("bowl_score") is None:
