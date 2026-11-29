@@ -4122,7 +4122,7 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
                   })()}
 
                   {/* Follow-On Intelligence Card for Test Cricket (ICC Law 14) */}
-                  {match.format === "TEST" && (match.current_innings === 2 || (match as any).follow_on_threshold) && (
+                  {match.format === "TEST" && match.current_innings === 2 && Boolean((match as any).follow_on_threshold) && (
                     <div className="p-3 rounded-2xl bg-slate-900/90 border border-amber-600/40 space-y-2">
                       <div className="flex items-center justify-between text-xs">
                         <span className="font-bold text-amber-300 flex items-center gap-1.5">

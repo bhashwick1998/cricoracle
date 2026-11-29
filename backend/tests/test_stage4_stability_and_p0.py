@@ -640,6 +640,65 @@ class TestStage4StabilityAndStage3P0(unittest.TestCase):
         self.assertLess(res["batting_tank_pct"], 35.0)
         self.assertGreater(res["batting_tank_pct"], 5.0)
 
+    def test_test_3rd_innings_recovers_from_stale_previous_p_team_a(self):
+        from backend.engine.stage4_live import calculate_stage4_live
+
+        r = calculate_stage4_live(
+            innings=3,
+            score=123,
+            wickets=3,
+            overs=43,
+            balls=1,
+            target=None,
+            striker={"name": "R Ravindra", "test_batting_avg": 42.0, "test_strike_rate": 58.0},
+            non_striker={"name": "D Mitchell", "test_batting_avg": 48.0, "test_strike_rate": 55.0},
+            bowler={"name": "J Bumrah", "test_bowling_avg": 20.5, "test_economy": 2.75, "bowling_style": "RF"},
+            team_a_batting=True,
+            p0_pre_match=58.3,
+            previous_p_team_a=44.6,
+            dugout_players=[],
+            bowlers_list=[],
+            match_format="TEST",
+            live_pitch_type="green",
+            innings_1_score=356,
+            innings_2_score=246,
+            match_day=3,
+            is_stumps=False,
+            previous_p_draw=12.7,
+            prev_score=123,
+            prev_wickets=3,
+            prev_overs=43,
+            prev_balls=0,
+            prev_innings=3,
+            is_progress_step=True,
+        )
+        # NZ leads by 233 runs with 7 wickets in hand in Innings 3 -> NZ must clearly lead (>65%), not stay stuck at 49%
+        self.assertGreater(r["p_team_a"], 65.0)
+        self.assertLess(r["p_team_b"], 25.0)
+
+    def test_compute_test_overs_and_follow_on_innings_3(self):
+        from backend.main import compute_test_overs_and_follow_on
+
+        m = {
+            "format": "TEST",
+            "current_innings": 3,
+            "current_score": 123,
+            "current_wickets": 3,
+            "current_overs": 43,
+            "current_balls": 1,
+            "innings_1_team_id": "NZ",
+            "innings_1_score": 356,
+            "innings_2_team_id": "IND",
+            "innings_2_score": 246,
+            "match_status_text": "Day 3: 3rd Session - New Zealand lead by 233 runs",
+            "stumps_day": 3,
+            "is_stumps": 0,
+        }
+        compute_test_overs_and_follow_on(m)
+        self.assertIsNone(m["follow_on_threshold"])
+        self.assertEqual(m["follow_on_avoided"], 0)
+        self.assertLessEqual(m["overs_left_today"], 30.0)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1022,7 +1022,8 @@ class CricApiSquadProvider:
                     # 1. 1st innings: only one team has scored (r2 is None / 0)          #
                     # 2. Test 2nd innings: Team A all out (w1==10), Team B now batting   #
                     # 3. Test 2nd innings: Team B all out (w2==10), Team A now batting   #
-                    # 4. Status-driven active-team detection ("trail by", "lead by" etc) #
+                    # 4. Test 3rd/4th innings: preserve DB innings >= 3 & 1st/2nd totals #
+                    # 5. Status-driven active-team detection ("trail by", "lead by" etc) #
                     # ------------------------------------------------------------------ #
                     w1 = int(t1_sc.get("wickets") or 0)
                     w2 = int(t2_sc.get("wickets") or 0)
@@ -1035,7 +1036,36 @@ class CricApiSquadProvider:
                     t1_all_out = has_t1 and (w1 >= 10)
                     t2_all_out = has_t2 and (w2 >= 10)
 
-                    if has_t1 and has_t2 and ((r2 or 0) > 0 or t1_all_out):
+                    db_curr_inn = int(db_m.get("current_innings") or 1)
+                    db_fmt = str(db_m.get("format") or fmt).upper()
+                    if db_fmt == "TEST" and db_curr_inn >= 3:
+                        # Test match is already in 3rd or 4th innings (tracked by Cricbuzz / top-scraper).
+                        # CricAPI /currentMatches only carries 2 team score slots, so NEVER downgrade
+                        # current_innings back to 1/2 or overwrite innings_1 / innings_2 totals.
+                        inn_val = db_curr_inn
+                        inn_1_team = db_m.get("innings_1_team_id") or c1
+                        inn_2_team = db_m.get("innings_2_team_id") or c2
+                        inn_1_sc = {
+                            "runs": db_m.get("innings_1_score"),
+                            "wickets": db_m.get("innings_1_wickets"),
+                            "overs": db_m.get("innings_1_overs"),
+                        }
+                        inn_2_sc = {
+                            "runs": db_m.get("innings_2_score"),
+                            "wickets": db_m.get("innings_2_wickets"),
+                            "overs": db_m.get("innings_2_overs"),
+                        }
+                        expected_bat = (
+                            db_m.get(f"innings_{inn_val}_team_id")
+                            or (inn_1_team if inn_val == 3 else inn_2_team)
+                        )
+                        if expected_bat == c1:
+                            bat_team, bat_sc = c1, t1_sc
+                        elif expected_bat == c2:
+                            bat_team, bat_sc = c2, t2_sc
+                        else:
+                            bat_team, bat_sc = c1, t1_sc
+                    elif has_t1 and has_t2 and ((r2 or 0) > 0 or t1_all_out):
                         # Both teams have batted → 2nd innings in progress
                         inn_val = 2
 
@@ -1182,6 +1212,13 @@ class CricApiSquadProvider:
                     ov_lost = max(0.0, ctx.standard_max_overs - ctx.revised_max_overs) if ctx.is_reduced_overs else float(db_m.get("overs_lost") or 0.0)
                     weather_cond = "RAIN_DELAY" if (ctx.is_interrupted and not ctx.is_abandoned) else ("WASHED_OUT" if ctx.is_abandoned else (db_m.get("weather_condition") or "CLEAR"))
 
+                    i3_runs = runs if inn_val == 3 else db_m.get("innings_3_score")
+                    i3_wkts = wkts if inn_val == 3 else db_m.get("innings_3_wickets")
+                    i3_ovs = round(float(ovs) + float(balls) / 10.0, 1) if inn_val == 3 else db_m.get("innings_3_overs")
+                    i4_runs = runs if inn_val == 4 else db_m.get("innings_4_score")
+                    i4_wkts = wkts if inn_val == 4 else db_m.get("innings_4_wickets")
+                    i4_ovs = round(float(ovs) + float(balls) / 10.0, 1) if inn_val == 4 else db_m.get("innings_4_overs")
+
                     await conn.execute("""
                         UPDATE matches SET
                             state = 'LIVE_BALL_BY_BALL',
@@ -1210,7 +1247,13 @@ class CricApiSquadProvider:
                             innings_2_team_id = ?,
                             innings_2_score = ?,
                             innings_2_wickets = ?,
-                            innings_2_overs = ?
+                            innings_2_overs = ?,
+                            innings_3_score = ?,
+                            innings_3_wickets = ?,
+                            innings_3_overs = ?,
+                            innings_4_score = ?,
+                            innings_4_wickets = ?,
+                            innings_4_overs = ?
                         WHERE id = ?
                     """, (
                         fmt, mi_vid, mi_tw_code, mi_tc_norm,
@@ -1218,6 +1261,8 @@ class CricApiSquadProvider:
                         status_text, status_text, is_stumps, s_day, s_lbl,
                         i1_team, i1_runs, i1_wkts, i1_ovs,
                         i2_team, i2_runs, i2_wkts, i2_ovs,
+                        i3_runs, i3_wkts, i3_ovs,
+                        i4_runs, i4_wkts, i4_ovs,
                         mid
                     ))
 

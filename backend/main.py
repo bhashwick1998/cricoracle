@@ -154,7 +154,25 @@ def compute_test_overs_and_follow_on(m: Dict[str, Any]) -> None:
         else:
             ov_today_balls = o2b(cur_ov_f)
     else:
-        ov_today_balls = o2b(cur_ov_f)
+        if cur_inn >= 3:
+            # Innings 3/4 on Day 3+: cur_ov_f only reflects current innings overs, not overs
+            # bowled earlier today in the preceding innings. Use total-overs delta when known,
+            # or session-progress floor from status text.
+            inn1_ov = float(m.get("innings_1_overs") or 0.0)
+            inn2_ov = float(m.get("innings_2_overs") or 0.0)
+            inn3_ov = float(m.get("innings_3_overs") or 0.0) if cur_inn == 4 else 0.0
+            if inn1_ov > 0 and inn2_ov > 0:
+                total_bowled_balls = o2b(inn1_ov) + o2b(inn2_ov) + o2b(inn3_ov) + o2b(cur_ov_f)
+                prior_days_balls = max(0, (cur_day - 1) * 90 * 6 - int(round(overs_lost * 6)))
+                ov_today_balls = max(o2b(cur_ov_f), min(scheduled_day_balls, max(0, total_bowled_balls - prior_days_balls)))
+            else:
+                ov_today_balls = o2b(cur_ov_f)
+            if "3rd session" in st_text or "session 3" in st_text or "tea" in st_text:
+                ov_today_balls = max(ov_today_balls, 60 * 6)
+            elif "2nd session" in st_text or "session 2" in st_text or "lunch" in st_text:
+                ov_today_balls = max(ov_today_balls, 30 * 6)
+        else:
+            ov_today_balls = o2b(cur_ov_f)
 
     is_st = bool(m.get("is_stumps")) or "stumps" in st_text or "close of play" in st_text
     rem_balls_today = 0 if is_st else max(0, scheduled_day_balls - ov_today_balls)
@@ -168,21 +186,27 @@ def compute_test_overs_and_follow_on(m: Dict[str, Any]) -> None:
     m["overs_left_today"] = rem_today
     m["total_match_overs_remaining"] = total_rem
 
-    from .engine.cricket_rules import evaluate_test_follow_on
-    fo_intel = evaluate_test_follow_on(
-        inn_1_score=m.get("innings_1_score"),
-        inn_2_score=m.get("current_score") if cur_inn == 2 else m.get("innings_2_score"),
-        inn_2_wickets=m.get("current_wickets") if cur_inn == 2 else m.get("innings_2_wickets"),
-        inn_2_team_id=m.get("innings_2_team_id") or m.get("team_b_id"),
-        inn_1_team_id=m.get("innings_1_team_id") or m.get("team_a_id"),
-        inn_2_team_name=m.get("team_b_name") or "Sri Lanka",
-        inn_1_team_name=m.get("team_a_name") or "Pakistan",
-        test_days=5
-    )
-    m["follow_on_intelligence"] = fo_intel
-    m["follow_on_threshold"] = fo_intel.get("threshold")
-    m["follow_on_avoided"] = int(fo_intel.get("is_avoided", False))
-    m["runs_needed_to_avoid_follow_on"] = fo_intel.get("deficit_to_avoid")
+    if cur_inn == 2:
+        from .engine.cricket_rules import evaluate_test_follow_on
+        fo_intel = evaluate_test_follow_on(
+            inn_1_score=m.get("innings_1_score"),
+            inn_2_score=m.get("current_score"),
+            inn_2_wickets=m.get("current_wickets"),
+            inn_2_team_id=m.get("innings_2_team_id") or m.get("team_b_id"),
+            inn_1_team_id=m.get("innings_1_team_id") or m.get("team_a_id"),
+            inn_2_team_name=m.get("team_b_name") or "Team B",
+            inn_1_team_name=m.get("team_a_name") or "Team A",
+            test_days=5
+        )
+        m["follow_on_intelligence"] = fo_intel
+        m["follow_on_threshold"] = fo_intel.get("threshold")
+        m["follow_on_avoided"] = int(fo_intel.get("is_avoided", False))
+        m["runs_needed_to_avoid_follow_on"] = fo_intel.get("deficit_to_avoid")
+    else:
+        m["follow_on_intelligence"] = None
+        m["follow_on_threshold"] = None
+        m["follow_on_avoided"] = 0
+        m["runs_needed_to_avoid_follow_on"] = None
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("cricoracle")

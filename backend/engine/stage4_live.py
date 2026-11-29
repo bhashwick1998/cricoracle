@@ -1544,11 +1544,16 @@ def run_live_vectorized_monte_carlo(
             p_bowl_calc = p_win_2nd_bat
             p_team_a_sim = p_bat_calc if team_a_batting else p_bowl_calc
 
-            # Bayesian smooth anchoring if previous_p_team_a is available
-            if previous_p_team_a is not None and float(previous_p_team_a) > 0:
-                p_team_a = round(float(previous_p_team_a) * 0.85 + (p_team_a_sim + duel_win_shift) * 0.15, 1)
+            # Bayesian smooth anchoring if previous_p_team_a is available and consistent with current innings model
+            model_pa_3 = p_team_a_sim + duel_win_shift
+            if (
+                previous_p_team_a is not None
+                and float(previous_p_team_a) > 0
+                and abs(float(previous_p_team_a) - model_pa_3) <= 15.0
+            ):
+                p_team_a = round(float(previous_p_team_a) * 0.50 + model_pa_3 * 0.50, 1)
             else:
-                p_team_a = round(p_team_a_sim + duel_win_shift, 1)
+                p_team_a = round(model_pa_3, 1)
 
             p_team_b = round(max(0.0, 100.0 - p_draw_val - p_team_a), 1)
             return round(p_team_a, 1), round(p_team_b, 1), round(p_draw_val, 1)

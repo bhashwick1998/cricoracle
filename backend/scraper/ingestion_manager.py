@@ -1635,12 +1635,12 @@ class IngestionManager:
                 inn_1_team_id = t1
                 inn_1_score = inn_1["runs"]
                 inn_1_wickets = inn_1["wickets"]
-                inn_1_overs = inn_1["overs"]
+                inn_1_overs = inn_1["overs"] if (inn_1.get("overs") is not None and float(inn_1["overs"]) > 0) else match.get("innings_1_overs")
 
                 inn_2_team_id = t2
                 inn_2_score = inn_2["runs"]
                 inn_2_wickets = inn_2["wickets"]
-                inn_2_overs = inn_2["overs"]
+                inn_2_overs = inn_2["overs"] if (inn_2.get("overs") is not None and float(inn_2["overs"]) > 0) else match.get("innings_2_overs")
 
                 inn_3_team_id = t3
                 inn_3_score = inn_3["runs"]
@@ -1695,12 +1695,12 @@ class IngestionManager:
                 inn_1_team_id = t1
                 inn_1_score = inn_1["runs"]
                 inn_1_wickets = inn_1["wickets"]
-                inn_1_overs = inn_1["overs"]
+                inn_1_overs = inn_1["overs"] if (inn_1.get("overs") is not None and float(inn_1["overs"]) > 0) else match.get("innings_1_overs")
 
                 inn_2_team_id = t2
                 inn_2_score = inn_2["runs"]
                 inn_2_wickets = inn_2["wickets"]
-                inn_2_overs = inn_2["overs"]
+                inn_2_overs = inn_2["overs"] if (inn_2.get("overs") is not None and float(inn_2["overs"]) > 0) else match.get("innings_2_overs")
 
                 inn_3_team_id = t3
                 inn_3_score = inn_3["runs"]
@@ -2377,8 +2377,22 @@ class IngestionManager:
                 if not is_dup:
                     top_scraper.deduplicator.record_delivery(match_id, inn_val, overs, balls)
                     is_new_innings = (inn_val != match.get("current_innings", 1))
-                    prev_w = 0 if is_new_innings else (match.get("current_wickets", 0) or 0)
+                    existing_inn_score = match.get(f"innings_{inn_val}_score")
+                    existing_inn_wkts = match.get(f"innings_{inn_val}_wickets")
+                    if is_new_innings and existing_inn_score is not None:
+                        prev_s = int(existing_inn_score or 0)
+                        prev_w = int(existing_inn_wkts or 0)
+                    elif is_new_innings:
+                        prev_s = 0
+                        prev_w = 0
+                    else:
+                        prev_s = int(match.get("current_score", 0) or 0)
+                        prev_w = int(match.get("current_wickets", 0) or 0)
                     wkt_flag = 1 if wickets > prev_w else 0
+                    ball_runs = max(0, runs - prev_s)
+                    # Guard against spurious innings-transition spikes (e.g. a dot ball logging 123 runs or fake wicket)
+                    if ball_runs > 12:
+                        ball_runs = 0
                     wkt_kind = "none"
                     if wkt_flag:
                         ev_l = event_desc.lower()
@@ -2397,7 +2411,7 @@ class IngestionManager:
                         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """, (
                         match_id, inn_val, overs, balls, striker_id, non_striker_id, bowler_id,
-                        max(0, runs - (0 if is_new_innings else (match.get("current_score", 0) or 0))), 0, "none",
+                        ball_runs, 0, "none",
                         wkt_flag,
                         wkt_kind,
                         runs, wickets, p_a, wpa, event_desc

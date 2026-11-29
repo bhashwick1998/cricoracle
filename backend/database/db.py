@@ -225,10 +225,39 @@ async def init_db():
                 innings_2_wickets = NULL,
                 innings_2_overs = NULL
             WHERE id = 'm_nz_ind_2026_test_2'
+              AND COALESCE(current_innings, 1) = 1
               AND innings_1_team_id = 'IND'
               AND innings_1_score = 0
               AND innings_2_team_id = 'NZ'
               AND innings_2_score > 0
+        """)
+        # Repair corrupted delivery rows caused by prior innings-downgrade oscillations
+        # (cumulative score logged as runs_batter > 12 and spurious wicket_type='wicket' on 'no run' dots)
+        await conn.execute("""
+            UPDATE match_deliveries
+            SET runs_batter = 0,
+                is_wicket = 0,
+                wicket_type = 'none',
+                wpa = 0.0
+            WHERE runs_batter > 12
+              AND is_wicket = 1
+              AND wicket_type = 'wicket'
+              AND LOWER(COALESCE(commentary, '')) LIKE '%no run%'
+        """)
+        await conn.execute("""
+            UPDATE match_deliveries
+            SET runs_batter = 0,
+                is_wicket = 0,
+                wicket_type = 'none',
+                wpa = 0.0
+            WHERE runs_batter > 12
+              AND is_wicket = 1
+              AND wicket_type = 'wicket'
+              AND LOWER(COALESCE(commentary, '')) NOT LIKE '%out%'
+              AND LOWER(COALESCE(commentary, '')) NOT LIKE '%bowled%'
+              AND LOWER(COALESCE(commentary, '')) NOT LIKE '%lbw%'
+              AND LOWER(COALESCE(commentary, '')) NOT LIKE '%caught%'
+              AND LOWER(COALESCE(commentary, '')) NOT LIKE '%stumped%'
         """)
         await conn.execute("""
             UPDATE matches SET venue_id = 'christchurch'
