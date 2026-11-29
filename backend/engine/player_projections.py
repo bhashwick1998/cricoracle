@@ -2637,10 +2637,11 @@ def predict_live_innings_score_monte_carlo(
         blended = raw_median * (1.0 - eq_w) + target_equil * eq_w
         clamped = apply_pitch_corridor_envelope(blended, pitch_type, fmt, curr_wkts, effective_overs)
         proj_final = max(curr_score, int(round(clamped)))
+        is_t20 = fmt in ("T20", "T20I")
         lo_norm = math.sqrt(max(0.03, float(balls_left) / float(max_balls))) * max(0.25, (wickets_left / 10.0) ** 0.35)
-        bw_lo, bw_hi = (44.0, 46.0) if fmt == "T20" else (92.0, 98.0)
-        proj_low = max(curr_score, int(round(proj_final - max(8.0 if fmt == "T20" else 12.0, bw_lo * lo_norm))))
-        proj_high = max(proj_low + 6, int(round(proj_final + max(10.0 if fmt == "T20" else 14.0, bw_hi * lo_norm))))
+        bw_lo, bw_hi = (26.0, 28.0) if is_t20 else (44.0, 48.0)
+        proj_low = max(curr_score, int(round(proj_final - max(8.0 if is_t20 else 12.0, bw_lo * lo_norm))))
+        proj_high = max(proj_low + 6, int(round(proj_final + max(10.0 if is_t20 else 14.0, bw_hi * lo_norm))))
 
         return {
             "proj_final": proj_final,

@@ -2458,8 +2458,11 @@ def calculate_stage4_live(
             if w_sc_cal > 0.01:
                 blended_proj = int(round((1.0 - w_sc_cal) * par_proj + w_sc_cal * float(cal_live_res["proj_score"])))
                 par_proj = max(score, blended_proj)
-                par_min = max(score, int(round((1.0 - w_sc_cal) * par_min + w_sc_cal * float(cal_live_res["proj_low"]))))
-                par_max = max(par_proj + 6, int(round((1.0 - w_sc_cal) * par_max + w_sc_cal * float(cal_live_res["proj_high"]))))
+                cal_sc = float(cal_live_res["proj_score"])
+                cal_lo_span = max(8.0, (cal_sc - float(cal_live_res["proj_low"])) * 0.50)
+                cal_hi_span = max(8.0, (float(cal_live_res["proj_high"]) - cal_sc) * 0.50)
+                par_min = max(score, int(round((1.0 - w_sc_cal) * par_min + w_sc_cal * max(float(score), cal_sc - cal_lo_span))))
+                par_max = max(par_proj + 6, int(round((1.0 - w_sc_cal) * par_max + w_sc_cal * (cal_sc + cal_hi_span))))
         target_chase_dynamics = {
             "is_chasing": False,
             "target": None,

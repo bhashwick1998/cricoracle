@@ -1532,6 +1532,16 @@ def _sync_stage4_score_and_ranges(match_row: Dict[str, Any], score_projections: 
         lp["live_projected_low"] = lo_val
         lp["live_projected_high"] = hi_val
         lp["live_probable_range"] = rng_text
+        if fmt != "TEST" and cur_inn == 1:
+            lp["live_status_narrative"] = f"1st Innings In-Play • Target Projected: {proj_val + 1} runs"
+
+    wb_prog = score_projections.get("live_whiteball_progression")
+    if fmt != "TEST" and isinstance(wb_prog, dict) and cur_inn == 1:
+        inn1_wb = wb_prog.get("innings_1")
+        if isinstance(inn1_wb, dict):
+            inn1_wb["projected_total"] = proj_val
+            inn1_wb["projected_target"] = proj_val + 1
+            inn1_wb["range"] = rng_text
 
     tp = score_projections.get("live_test_innings_progression")
     if fmt == "TEST" and isinstance(tp, dict):
@@ -1547,6 +1557,8 @@ def _sync_stage4_score_and_ranges(match_row: Dict[str, Any], score_projections: 
     if isinstance(cptp, dict):
         cptp["projected_final_score"] = proj_val
         cptp["projected_range"] = rng_text
+        if fmt != "TEST" and cur_inn == 1:
+            cptp["live_status_narrative"] = f"1st Innings In-Play • Target Projected: {proj_val + 1} runs"
 
     fsp = score_projections.get("four_stage_progression")
     if isinstance(fsp, dict) and isinstance(fsp.get("stage_4_live"), dict):

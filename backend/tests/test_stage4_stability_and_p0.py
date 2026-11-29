@@ -739,6 +739,59 @@ class TestStage4StabilityAndStage3P0(unittest.TestCase):
         self.assertEqual(prog.get("current_innings_number"), 3)
         self.assertIsNotNone(prog.get("innings_4", {}).get("chase_expectancy"))
 
+    def test_t20i_probable_range_tight_and_target_narrative_synced(self):
+        from backend.engine.player_projections import predict_live_innings_score_monte_carlo
+        from backend.main import _sync_stage4_score_and_ranges
+
+        mc = predict_live_innings_score_monte_carlo(
+            fmt="T20I",
+            curr_score=20,
+            curr_wkts=2,
+            curr_overs=2,
+            curr_balls=0,
+            batting_squad=[],
+            bowling_squad=[],
+            ground_arch="bouncy",
+            match_data={"id": "m_test_t20i_rng"},
+            n_sims=1000,
+        )
+        spread = mc["proj_high"] - mc["proj_low"]
+        self.assertLessEqual(spread, 65, f"T20I probable range too wide: {mc['proj_low']} - {mc['proj_high']}")
+        self.assertGreaterEqual(mc["proj_low"], 20)
+
+        m_row = {
+            "id": "m_test_t20i_rng",
+            "format": "T20I",
+            "state": "LIVE_BALL_BY_BALL",
+            "current_innings": 1,
+            "current_score": 20,
+            "par_score_projected": 128,
+            "par_score_min": 104,
+            "par_score_max": 154,
+        }
+        sp = {
+            "live_projection": {
+                "live_projected_final_score": 138,
+                "live_projected_low": 90,
+                "live_projected_high": 190,
+                "live_status_narrative": "1st Innings In-Play • Target Projected: 139 runs",
+            },
+            "live_whiteball_progression": {
+                "innings_1": {"projected_total": 138, "projected_target": 139, "range": "90 - 190"}
+            },
+            "current_playing_team_projection": {
+                "projected_final_score": 138,
+                "projected_range": "90 - 190",
+                "live_status_narrative": "1st Innings In-Play • Target Projected: 139 runs",
+            },
+        }
+        _sync_stage4_score_and_ranges(m_row, sp)
+        self.assertEqual(sp["current_playing_team_projection"]["projected_final_score"], 128)
+        self.assertEqual(sp["current_playing_team_projection"]["projected_range"], "104 - 154")
+        self.assertIn("Target Projected: 129 runs", sp["current_playing_team_projection"]["live_status_narrative"])
+        self.assertIn("Target Projected: 129 runs", sp["live_projection"]["live_status_narrative"])
+        self.assertEqual(sp["live_whiteball_progression"]["innings_1"]["projected_target"], 129)
+
 
 if __name__ == "__main__":
     unittest.main()
