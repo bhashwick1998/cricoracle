@@ -4056,7 +4056,9 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
                         const nextBat = match.current_innings === 1
                           ? (match.innings_2_team_id || match.team_b_short)
                           : (match.innings_1_team_id || match.team_a_short);
-                        battingLabel = `${nextBat} (Upcoming ${match.current_innings + 1}th Innings)`;
+                        const nextInnNum = match.current_innings + 1;
+                        const nextInnOrd = nextInnNum === 2 ? "2nd" : nextInnNum === 3 ? "3rd" : `${nextInnNum}th`;
+                        battingLabel = `${nextBat} (Upcoming ${nextInnOrd} Innings)`;
                       } else if (match.current_innings === 1) {
                         activeWktsInHand = Math.max(0, 10 - match.current_wickets);
                         battingLabel = `${match.batting_team_short || "PAK"} (1st Innings)`;

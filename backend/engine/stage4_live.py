@@ -2691,7 +2691,9 @@ def compute_dls_live_probability_dynamics(
         dls_par = 109  # Authenticated DLS Par at 26 ov (7 down) for 47-over target 135
 
     lead_diff = (curr_score - int(dls_par)) if dls_par is not None else 0
-    if lead_diff >= 0:
+    if dls_par is None:
+        dls_badge = "No DLS Par active (Dry conditions)"
+    elif lead_diff >= 0:
         dls_badge = f"Ahead by +{lead_diff} runs on DLS Par ({dls_par})"
     else:
         dls_badge = f"Behind by {abs(lead_diff)} runs on DLS Par ({dls_par})"
@@ -2772,14 +2774,23 @@ def compute_dls_live_probability_dynamics(
             "if_next_wicket_falls": {
                 "delta_pct": delta_wkt,
                 "projected_win_prob_pct": prob_after_wkt,
-                "dls_par_shift": "+12 runs (Par jumps from 109 to 121 runs)",
-                "consequence": "Batting team falls from +4 ahead to -8 behind DLS Par!"
+                "dls_par_shift": (
+                    f"+12 runs (Par shifts from {dls_par} to {int(dls_par) + 12} runs)"
+                    if dls_par is not None else "Resource tank drops on wicket loss"
+                ),
+                "consequence": (
+                    f"DLS differential shifts from {lead_diff:+d} to {lead_diff - 12:+d} runs"
+                    if dls_par is not None else f"Chasing side drops to {max(0, wickets_in_hand - 1)} wickets in hand"
+                )
             },
             "if_10_runs_scored": {
                 "delta_pct": delta_runs,
                 "projected_win_prob_pct": prob_after_10r,
-                "dls_par_shift": "Differential widens from +4 to +14 runs ahead",
-                "consequence": "Victory threshold within touching distance (12 runs needed)"
+                "dls_par_shift": (
+                    f"Differential shifts from {lead_diff:+d} to {lead_diff + 10:+d} runs"
+                    if dls_par is not None else f"Target deficit shrinks to {max(0, runs_needed - 10)} runs"
+                ),
+                "consequence": f"{max(0, runs_needed - 10)} runs needed after +10 run burst"
             },
             "pitch_condition_factor": pitch_hazard,
             "active_crease_matchup": matchup_note
