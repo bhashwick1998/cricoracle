@@ -4062,7 +4062,7 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
                         battingLabel = `${match.batting_team_short || "PAK"} (1st Innings)`;
                       } else if (match.current_innings === 2) {
                         activeWktsInHand = Math.max(0, 10 - match.current_wickets);
-                        battingLabel = `${match.batting_team_short || "SL"} (1st Innings)`;
+                        battingLabel = `${match.batting_team_short || "SL"} (2nd Innings)`;
                       } else if (match.current_innings === 3) {
                         const inn3Wkts = match.innings_3_wickets !== null && match.innings_3_wickets !== undefined ? match.innings_3_wickets : match.current_wickets;
                         activeWktsInHand = Math.max(0, 10 - inn3Wkts);

@@ -848,6 +848,48 @@ async def get_matches(state: Optional[str] = None):
                 t_a_squad = [p for p in m_squad if p["team_id"] == m.get("team_a_id")]
                 t_b_squad = [p for p in m_squad if p["team_id"] == m.get("team_b_id")]
 
+                # --- Scorecard Integrity Sanitizer (list-endpoint mirror of detail-endpoint) ---
+                # In multi-innings Test matches, players carry dismissal data from prior innings.
+                # Clear dismissal / is_out / balls_faced / current_match_runs for batting-side
+                # players who have NOT yet walked to the crease in the CURRENT innings.
+                # This prevents _is_batter_dismissed() from treating "yet-to-bat" players as
+                # already dismissed and incorrectly deflating batting_tank_pct.
+                _m_cur_wkts = int(m.get("current_wickets") or 0)
+                _m_bat_tid  = m.get("batting_team_id")
+                _m_st_id    = m.get("current_striker_id")
+                _m_ns_id    = m.get("current_non_striker_id")
+                if m.get("state") in ("LIVE_BALL_BY_BALL",) and _m_bat_tid and _m_cur_wkts < 10:
+                    for _sq_p in m_squad:
+                        if _sq_p.get("team_id") != _m_bat_tid:
+                            continue
+                        _p_order = int(_sq_p.get("batting_order") or 99)
+                        _pid = _sq_p.get("player_id") or _sq_p.get("id")
+                        if _p_order > (_m_cur_wkts + 2) and _pid not in [_m_st_id, _m_ns_id]:
+                            _sq_p["current_match_runs"] = 0
+                            _sq_p["balls_faced"] = 0
+                            _sq_p["fours"] = 0
+                            _sq_p["sixes"] = 0
+                            _sq_p["strike_rate"] = 0.0
+                            _sq_p["is_out"] = 0
+                            _sq_p["dismissal"] = "Yet to Bat"
+
+                # Enrich list-endpoint squad players with bat_score / bowl_score / overall_avg
+                # via player dossier so evaluate_quality_resource_tanks sees the same quality
+                # signals as the detail endpoint (which calls get_player_dossier per player).
+                from .engine.player_projections import get_player_dossier as _get_dossier
+                for _sq_p in m_squad:
+                    if _sq_p.get("bat_score") is None or _sq_p.get("overall_avg") is None:
+                        try:
+                            _dos = _get_dossier(_sq_p.get("player_id", ""), _sq_p.get("role", "batter"))
+                            if _sq_p.get("bat_score") is None:
+                                _sq_p["bat_score"] = _dos.get("bat_score")
+                            if _sq_p.get("bowl_score") is None:
+                                _sq_p["bowl_score"] = _dos.get("bowl_score")
+                            if _sq_p.get("overall_avg") is None:
+                                _sq_p["overall_avg"] = _dos.get("overall_avg")
+                        except Exception:
+                            pass
+
                 # Live Match: Current innings strictly dictates the active batting team.
                 # A striker ID from a previous innings must NEVER flip the active batting team.
                 st_id = m.get("current_striker_id")
