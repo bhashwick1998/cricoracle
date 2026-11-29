@@ -3274,6 +3274,24 @@ def compute_match_scenario_score_projections(
                 inn3_overs_needed = min(overs_avail * 0.65, max(15.0, runs_to_safe_lead / 3.4))
                 inn4_overs_left = max(1.0, overs_avail - inn3_overs_needed)
 
+                # 3. Continuous Time-Bottlenecked Chase Expectancy & Equity (needed in both branches):
+                unconstrained_chase_exp = round(inn2_par * day5_wear_factor)
+                time_capacity_runs = inn4_overs_left * 3.4
+                feasible_chase_exp = round(min(float(unconstrained_chase_exp), time_capacity_runs))
+
+                req_rr = inn4_target / max(1.0, inn4_overs_left)
+                rr_excess = max(0.0, req_rr - 3.5)
+                tau_rate = 1.0 / (1.0 + (rr_excess / 2.8) ** 2)
+
+                wkts_in_hand_bat = 10 - curr_wkts
+                lead_vulnerability = max(0.0, 1.0 - (max(0, current_lead) / safe_lead))
+                p_collapse = 11.8 * (1.0 - tau_rate) * lead_vulnerability * (wkts_in_hand_bat / 10.0)
+
+                target_gap = inn4_target - feasible_chase_exp
+                raw_chase_equity = (50.0 - target_gap * 0.18) * tau_rate + p_collapse
+                chase_win_equity = round(max(3.5, min(88.0, raw_chase_equity)), 1)
+                defend_win_equity = round(100.0 - chase_win_equity, 1)
+
                 # 2. Continuous Wicket-Time Bottleneck Index (rho) for Draw Probability:
                 if match_data.get("p_draw") is not None and match_data.get("p_team_a") is not None and match_data.get("p_team_b") is not None:
                     # Invariance: Respect authoritative database / live calibration
@@ -3296,29 +3314,6 @@ def compute_match_scenario_score_projections(
                     base_draw = min(40.0, max(8.0, 18.2 + (overs_lost / 15.0) * 8.0))
                     draw_pct = round(min(62.0, max(6.0, (base_draw + excess_bottleneck * 63.5) * pitch_draw_mod)), 1)
                     decisive_pct = round(100.0 - draw_pct, 1)
-
-                    # 3. Continuous Time-Bottlenecked Chase Expectancy:
-                    # Unconstrained ability on Day 5 pitch:
-                    unconstrained_chase_exp = round(inn2_par * day5_wear_factor)
-                    # Maximum runs physically achievable in available overs at normal Test chase pace (3.4 RPO):
-                    time_capacity_runs = inn4_overs_left * 3.4
-                    feasible_chase_exp = round(min(float(unconstrained_chase_exp), time_capacity_runs))
-
-                    # 4. Continuous Required Run Rate (RRR) Bottleneck on Chase Win Equity:
-                    # Extended Old Formula: 50.0 - (Target - Feasible_Exp) * 0.18 with Time Damping
-                    req_rr = inn4_target / max(1.0, inn4_overs_left)
-                    rr_excess = max(0.0, req_rr - 3.5)
-                    tau_rate = 1.0 / (1.0 + (rr_excess / 2.8) ** 2)
-
-                    # Bowling side (SL) upset equity from potential early 3rd-innings collapse before declaration:
-                    wkts_in_hand_bat = 10 - curr_wkts
-                    lead_vulnerability = max(0.0, 1.0 - (max(0, current_lead) / safe_lead))
-                    p_collapse = 11.8 * (1.0 - tau_rate) * lead_vulnerability * (wkts_in_hand_bat / 10.0)
-
-                    target_gap = inn4_target - feasible_chase_exp
-                    raw_chase_equity = (50.0 - target_gap * 0.18) * tau_rate + p_collapse
-                    chase_win_equity = round(max(3.5, min(88.0, raw_chase_equity)), 1)
-                    defend_win_equity = round(100.0 - chase_win_equity, 1)
 
                     # Decisive Split between Defending/Target-Setting Team and Chasing Team
                     ratio_chase = chase_win_equity / (chase_win_equity + defend_win_equity)

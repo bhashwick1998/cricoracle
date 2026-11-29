@@ -699,6 +699,46 @@ class TestStage4StabilityAndStage3P0(unittest.TestCase):
         self.assertEqual(m["follow_on_avoided"], 0)
         self.assertLessEqual(m["overs_left_today"], 30.0)
 
+    def test_scenario_projections_test_innings_3_with_existing_probs(self):
+        from backend.engine.player_projections import compute_match_scenario_score_projections
+
+        m = {
+            "id": "m_nz_ind_2026_test_2",
+            "format": "TEST",
+            "state": "LIVE_BALL_BY_BALL",
+            "team_a_id": "NZ",
+            "team_b_id": "IND",
+            "current_innings": 3,
+            "current_score": 123,
+            "current_wickets": 3,
+            "current_overs": 43,
+            "current_balls": 1,
+            "innings_1_team_id": "NZ",
+            "innings_1_score": 356,
+            "innings_1_wickets": 10,
+            "innings_2_team_id": "IND",
+            "innings_2_score": 246,
+            "innings_2_wickets": 10,
+            "innings_3_team_id": "NZ",
+            "innings_3_score": 123,
+            "innings_3_wickets": 3,
+            "p_team_a": 75.4,
+            "p_team_b": 11.9,
+            "p_draw": 12.7,
+            "stumps_day": 3,
+            "match_status_text": "Day 3: 3rd Session - New Zealand lead by 233 runs",
+        }
+        res = compute_match_scenario_score_projections(
+            match_data=m,
+            team_a_squad=[],
+            team_b_squad=[],
+            venue_profile={"venue_par": 310},
+            live_pitch_type="green",
+        )
+        prog = res.get("live_test_innings_progression") or {}
+        self.assertEqual(prog.get("current_innings_number"), 3)
+        self.assertIsNotNone(prog.get("innings_4", {}).get("chase_expectancy"))
+
 
 if __name__ == "__main__":
     unittest.main()
