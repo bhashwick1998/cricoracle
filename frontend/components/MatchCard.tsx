@@ -716,6 +716,24 @@ export default function MatchCard({ match, onStateChange, onStepDelivery, sandbo
                         </div>
                       );
                     })()}
+                    {(match as any).innings_3_score != null && match.current_innings >= 4 && (() => {
+                      const inn3Team = (match as any).innings_3_team_id === match.team_b_id ? metaB : ((match as any).innings_3_team_id === match.team_a_id ? metaA : inn1Team);
+                      return (
+                        <div className="text-xs font-semibold text-slate-300 font-mono-numbers flex items-center gap-1.5 flex-wrap">
+                          <TeamFlag code={inn3Team.short} size="xs" />
+                          <span className="text-slate-400 font-bold">{inn3Team.name} (2nd Inn):</span>
+                          <span className="text-white font-bold">
+                            {(match as any).innings_3_score}{(match as any).innings_3_wickets != null ? `/${(match as any).innings_3_wickets}` : ""}
+                            {((match as any).innings_3_declared || ((match as any).innings_3_wickets != null && Number((match as any).innings_3_wickets) < 10)) ? "d" : ""}
+                          </span>
+                          {(match as any).innings_3_overs ? (
+                            <span className="text-[11px] text-slate-400 font-normal">
+                              ({(match as any).innings_3_overs} ov)
+                            </span>
+                          ) : null}
+                        </div>
+                      );
+                    })()}
                     <div className="text-base sm:text-lg font-black text-white font-mono-numbers flex items-center gap-1.5 flex-wrap">
                       <TeamFlag code={battingTeam.short} size="xs" />
                       <span className="text-cyan-300 font-bold">
