@@ -2326,7 +2326,7 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
                               <div className="mt-2 pt-2 border-t border-slate-800/80 font-mono">
                                 <span className="text-[10px] text-slate-400 block font-sans">Projected 2nd Innings</span>
                                 <span className="text-lg font-black text-amber-300">
-                                  ~{inn3.par_score}
+                                  ~{inn3.par_score ?? inn3.live_projected_total}
                                   {inn3.range && <span className="text-xs font-normal text-slate-400 ml-1.5">({inn3.range})</span>}
                                 </span>
                               </div>

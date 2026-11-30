@@ -3158,6 +3158,7 @@ def compute_match_scenario_score_projections(
                         "current_score": f"{s3}/{match_data.get('innings_3_wickets') or 6}d",
                         "current_overs": f"{match_data.get('innings_3_overs') or '102.0'} ov",
                         "live_projected_total": s3,
+                        "par_score": s3,
                         "status_label": f"{team_1st_bat} 2nd Innings Declared ({s3} runs • Target: {target_4})"
                     },
                     "innings_4": {
@@ -3167,10 +3168,12 @@ def compute_match_scenario_score_projections(
                         "current_score": f"{curr_score}/{curr_wkts}",
                         "current_overs": f"{int(curr_overs)}.{curr_balls} ov",
                         "target": target_4,
+                        "target_set": target_4,
                         "runs_needed": runs_needed,
                         "wickets_in_hand": wkts_in_hand,
                         "overs_remaining_today": round(overs_left_today, 1),
                         "required_run_rate": req_rr_display,
+                        "chase_expectancy": proj_final,
                         "status_label": f"{team_2nd_bat} 2nd Innings Live Chase ({lead_str})"
                     }
                 }
@@ -3211,6 +3214,11 @@ def compute_match_scenario_score_projections(
                     
                 p_a_calc = p_chase_win if team_2nd_bat == team_a_id else p_defend_win
                 p_b_calc = round(100.0 - draw_pct - p_a_calc, 1)
+
+                dec_tot = max(0.1, p_chase_win + p_defend_win)
+                chase_eq_4 = round((p_chase_win / dec_tot) * 100.0, 1)
+                live_test_innings_progression["innings_4"]["chase_win_equity_pct"] = chase_eq_4
+                live_test_innings_progression["innings_4"]["defend_win_equity_pct"] = round(100.0 - chase_eq_4, 1)
                 
                 live_test_innings_progression["win_probabilities"] = {
                     "p_team_a": p_a_calc,

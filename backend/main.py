@@ -186,6 +186,15 @@ def compute_test_overs_and_follow_on(m: Dict[str, Any]) -> None:
     m["overs_left_today"] = rem_today
     m["total_match_overs_remaining"] = total_rem
 
+    if cur_inn == 4:
+        s1 = m.get("innings_1_score")
+        s2 = m.get("innings_2_score")
+        s3 = m.get("innings_3_score")
+        if (m.get("target_runs") is None or int(m.get("target_runs") or 0) <= 0) and s1 is not None and s2 is not None and s3 is not None:
+            m["target_runs"] = max(1, int(s1) + int(s3) - int(s2) + 1)
+        if m.get("innings_3_wickets") is not None and int(m.get("innings_3_wickets") or 0) < 10:
+            m["innings_3_declared"] = 1
+
     if cur_inn == 2:
         from .engine.cricket_rules import evaluate_test_follow_on
         fo_intel = evaluate_test_follow_on(
