@@ -1558,6 +1558,8 @@ def _sync_stage4_score_and_ranges(match_row: Dict[str, Any], score_projections: 
         if isinstance(inn_obj, dict):
             inn_obj["live_projected_total"] = proj_val
             inn_obj["range"] = rng_text
+            if cur_inn == 4:
+                inn_obj["chase_expectancy"] = proj_val
         win_p = tp.get("win_probabilities")
         if isinstance(win_p, dict) and cur_inn == 1:
             win_p["projected_1st_innings"] = proj_val
