@@ -2320,6 +2320,21 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
                                 </span>
                               </div>
                             </>
+                          ) : isClosed3 ? (
+                            <>
+                              <div className="text-2xl font-black text-white font-mono mt-1">
+                                {inn3.current_score}
+                                {inn3.current_overs && <span className="text-xs font-normal text-slate-400 ml-2">({inn3.current_overs})</span>}
+                              </div>
+                              <div className="mt-2 pt-2 border-t border-slate-800/80 font-mono">
+                                <span className="text-[10px] text-slate-400 block font-sans">
+                                  {String(inn3.status || "").includes("DECLARED") ? "2nd Innings Declared" : "2nd Innings Closed"}
+                                </span>
+                                <span className="text-sm font-black text-emerald-400">
+                                  {inn3.live_projected_total ?? inn3.par_score} runs
+                                </span>
+                              </div>
+                            </>
                           ) : (
                             <>
                               <div className="text-sm font-bold text-slate-300 mt-1">{team3Name} 2nd Innings Par (Day 4)</div>
