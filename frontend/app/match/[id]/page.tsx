@@ -822,15 +822,22 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
     commentary: "Pre-Match P₀ Prior Locked"
   };
 
+  const hasLiveBallData =
+    Number(match.current_score || 0) > 0 ||
+    Number(match.current_overs || 0) > 0 ||
+    Number(match.current_balls || 0) > 0 ||
+    Number(match.current_wickets || 0) > 0 ||
+    Number(match.current_innings || 1) > 1;
+
   const fullChartData = deliveries.length === 0
-    ? (match.state === "LIVE_BALL_BY_BALL" || Number(match.current_score || 0) > 0)
+    ? ((match.state === "LIVE_BALL_BY_BALL" && hasLiveBallData) || Number(match.current_score || 0) > 0)
       ? [
           initialDataPoint,
           ...(match.innings_1_score ? [{
             ballIdx: 1,
             innings: 1,
-            overBall: `Inn 1 (${match.innings_1_overs || "33.3"} ov)`,
-            shortOver: `${match.innings_1_overs || "33.3"}`,
+            overBall: `Inn 1 (${match.innings_1_overs ?? 0} ov)`,
+            shortOver: `${match.innings_1_overs ?? 0}`,
             score: match.innings_1_score,
             wickets: match.innings_1_wickets || 10,
             p_team_a: isTest ? 75.0 : currentPA,
@@ -843,8 +850,8 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
           {
             ballIdx: 2,
             innings: match.current_innings || 1,
-            overBall: `Live (${match.current_overs || "17.0"} ov)`,
-            shortOver: `${match.current_overs || "17.0"}`,
+            overBall: `Live (${match.current_overs ?? 0}.${match.current_balls ?? 0} ov)`,
+            shortOver: `${match.current_overs ?? 0}.${match.current_balls ?? 0}`,
             score: match.current_score || 0,
             wickets: match.current_wickets || 0,
             p_team_a: currentPA,
@@ -5612,22 +5619,35 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
                   <div className="p-3.5 rounded-xl bg-slate-900/80 border border-emerald-800/80 bg-emerald-950/20">
                     <span className="text-[10px] text-emerald-300 font-sans block">DLS Revised Target</span>
                     <span className="text-2xl font-black text-emerald-400 mt-1 block">
-                      {weather_report?.limited_overs_dls?.dls_target_projection?.revised_dls_target || match.dls_target || match.target_runs || "N/A"}
+                      {Number(match.current_innings || 1) >= 2
+                        ? (weather_report?.limited_overs_dls?.dls_target_projection?.revised_dls_target || match.dls_target || match.target_runs || "N/A")
+                        : "1st Inn"}
                     </span>
                     <span className="text-[10px] text-emerald-300/80 font-sans mt-0.5 block">
-                      Req Rate: {weather_report?.limited_overs_dls?.dls_target_projection?.required_run_rate || "N/A"} rpo
+                      {Number(match.current_innings || 1) >= 2
+                        ? `Req Rate: ${weather_report?.limited_overs_dls?.dls_target_projection?.required_run_rate || "N/A"} rpo`
+                        : "Applies in 2nd Innings Chase"}
                     </span>
                   </div>
 
                   <div className="p-3.5 rounded-xl bg-slate-900/80 border border-slate-800">
                     <span className="text-[10px] text-slate-400 font-sans block">Live DLS Par Differential</span>
-                    <span className={`text-xl font-bold mt-1 block ${
-                      (weather_report?.limited_overs_dls?.live_dls_lead_differential || 0) >= 0 ? "text-emerald-400" : "text-rose-400"
-                    }`}>
-                      {(weather_report?.limited_overs_dls?.live_dls_lead_differential || 0) >= 0 ? "+" : ""}
-                      {weather_report?.limited_overs_dls?.live_dls_lead_differential || 0} runs
-                    </span>
-                    <span className="text-[10px] text-slate-400 font-sans mt-0.5 block">Par: {weather_report?.limited_overs_dls?.live_dls_par_score || match.dls_par_score || 0}</span>
+                    {Number(match.current_innings || 1) >= 2 ? (
+                      <>
+                        <span className={`text-xl font-bold mt-1 block ${
+                          (weather_report?.limited_overs_dls?.live_dls_lead_differential || 0) >= 0 ? "text-emerald-400" : "text-rose-400"
+                        }`}>
+                          {(weather_report?.limited_overs_dls?.live_dls_lead_differential || 0) >= 0 ? "+" : ""}
+                          {weather_report?.limited_overs_dls?.live_dls_lead_differential || 0} runs
+                        </span>
+                        <span className="text-[10px] text-slate-400 font-sans mt-0.5 block">Par: {weather_report?.limited_overs_dls?.live_dls_par_score || match.dls_par_score || 0}</span>
+                      </>
+                    ) : (
+                      <>
+                        <span className="text-xl font-bold text-slate-400 mt-1 block">N/A</span>
+                        <span className="text-[10px] text-slate-500 font-sans mt-0.5 block">2nd Innings Only</span>
+                      </>
+                    )}
                   </div>
                 </div>
 

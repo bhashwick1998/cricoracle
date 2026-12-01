@@ -859,6 +859,45 @@ class TestStage4StabilityAndStage3P0(unittest.TestCase):
 
         asyncio.run(_run())
 
+    def test_zero_ball_p0_lock_and_first_innings_no_dls_par(self):
+        from backend.engine.stage4_live import calculate_stage4_live
+        from backend.engine.weather_intelligence import detect_and_predict_weather_impact
+
+        res0 = calculate_stage4_live(
+            innings=1,
+            score=0,
+            wickets=0,
+            overs=0,
+            balls=0,
+            target=None,
+            striker={"name": "Litton Das", "balls_faced": 0, "batting_hand": "right"},
+            non_striker={"name": "Tanzid Hasan", "balls_faced": 0, "batting_hand": "left"},
+            bowler={"name": "K Rabada", "bowling_style": "RF"},
+            team_a_batting=True,
+            p0_pre_match=20.1,
+            previous_p_team_a=20.1,
+            dugout_players=[],
+            bowlers_list=[],
+            match_format="T20I",
+            live_pitch_type="balanced",
+            team_a="BAN",
+            team_b="SA",
+        )
+        self.assertEqual(res0["p_team_a"], 20.1)
+        self.assertEqual(res0["p_team_b"], 79.9)
+
+        w1 = detect_and_predict_weather_impact(
+            match_format="T20I",
+            venue_id="east_london",
+            rain_probability_pct=20.0,
+            current_score=45,
+            current_wickets=1,
+            current_overs=6.0,
+            current_innings=1,
+        )
+        self.assertIsNone(w1["limited_overs_dls"]["live_dls_par_score"])
+        self.assertIsNone(w1["limited_overs_dls"]["live_dls_lead_differential"])
+
 
 if __name__ == "__main__":
     unittest.main()

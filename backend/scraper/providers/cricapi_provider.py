@@ -858,13 +858,28 @@ class CricApiSquadProvider:
             if explicit_vid and explicit_vid in venue_ids:
                 v_id = explicit_vid
             else:
-                ser_low = str(m.get("series_name") or "").lower()
-                v_id = next(
-                    (r[0] for r in venue_rows if r[2] and str(r[2]).lower() in ser_low),
-                    None,
-                )
+                ser_low = f"{m.get('series_name') or ''} {m.get('name') or ''} {m.get('venue') or ''} {m.get('venue_name') or ''}".lower()
+                # Explicit alias matching (e.g., Buffalo Park / East London / KuGompo City)
+                if any(k in ser_low for k in ("east london", "buffalo park", "kugompo", "kugumpo", "gompo")):
+                    await conn.execute("""
+                        INSERT OR IGNORE INTO venues (id, name, city, country, region_cluster, pitch_type, avg_first_innings_score_odi, avg_first_innings_score_t20, chase_win_pct, dew_factor, dimensions_avg_boundary_m)
+                        VALUES ('east_london', 'Buffalo Park', 'East London (KuGompo City)', 'South Africa', 'sena', 'balanced', 260, 165, 0.48, 0.20, 68.0)
+                    """)
+                    v_id = "east_london"
+                else:
+                    v_id = next(
+                        (
+                            r[0] for r in venue_rows
+                            if (r[2] and str(r[2]).lower() in ser_low)
+                            or (r[1] and str(r[1]).lower() in ser_low)
+                        ),
+                        None,
+                    )
                 if not v_id:
-                    candidate = home_venues.get(c1) or home_venues.get(c2)
+                    if "south africa" in ser_low:
+                        candidate = "centurion"
+                    else:
+                        candidate = home_venues.get(c1) or home_venues.get(c2)
                     v_id = candidate if candidate in venue_ids else venue_ids[0]
 
         series_name = m.get("series_name") or f"{c1} vs {c2} {fmt}"
@@ -1144,7 +1159,10 @@ class CricApiSquadProvider:
                         # Both teams have batted → 2nd innings in progress
                         inn_val = 2
 
-                        if t1_all_out and not t2_all_out:
+                        lo_max_ov = 50.0 if (fmt or db_m.get("format") or "").upper() == "ODI" else 20.0
+                        t1_done = t1_all_out or ((fmt or db_m.get("format") or "").upper() != "TEST" and (o1 or 0) >= lo_max_ov)
+                        t2_done = t2_all_out or ((fmt or db_m.get("format") or "").upper() != "TEST" and (o2 or 0) >= lo_max_ov)
+                        if t1_done and not t2_done:
                             # t1 (team-A in API) finished their innings; t2 currently batting
                             # → t1 is 1st innings scorer; t2 is active 2nd innings batter
                             bat_sc = t2_sc
@@ -1152,7 +1170,7 @@ class CricApiSquadProvider:
                             inn_1_team, inn_1_sc = c1, t1_sc
                             inn_2_team, inn_2_sc = c2, t2_sc
 
-                        elif t2_all_out and not t1_all_out:
+                        elif t2_done and not t1_done:
                             # t2 (team-B in API) finished their innings; t1 currently batting
                             # → t2 is 1st innings scorer; t1 is active 2nd innings batter
                             bat_sc = t1_sc
@@ -1286,6 +1304,8 @@ class CricApiSquadProvider:
                     if (fmt or db_m.get("format") or "").upper() == "TEST" and inn_val == 4 and not tgt_runs:
                         if i1_runs is not None and i2_runs is not None and db_m.get("innings_3_score") is not None:
                             tgt_runs = int(i1_runs) + int(db_m.get("innings_3_score")) - int(i2_runs) + 1
+                    elif (fmt or db_m.get("format") or "").upper() in ("ODI", "T20", "T20I") and inn_val == 2 and not tgt_runs and i1_runs is not None:
+                        tgt_runs = int(i1_runs) + 1
                     dls_tgt = ctx.revised_target if ctx.is_dls_applied else db_m.get("dls_target")
                     ov_lost = max(0.0, ctx.standard_max_overs - ctx.revised_max_overs) if ctx.is_reduced_overs else float(db_m.get("overs_lost") or 0.0)
                     weather_cond = "RAIN_DELAY" if (ctx.is_interrupted and not ctx.is_abandoned) else ("WASHED_OUT" if ctx.is_abandoned else (db_m.get("weather_condition") or "CLEAR"))

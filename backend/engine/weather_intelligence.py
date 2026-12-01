@@ -138,7 +138,8 @@ def detect_and_predict_weather_impact(
     humidity_pct: float = 65.0,
     dew_factor: Optional[float] = None,
     dew_point_c: Optional[float] = None,
-    temperature_c: float = 27.0
+    temperature_c: float = 27.0,
+    current_innings: Optional[int] = None
 ) -> Dict[str, Any]:
     """
     Comprehensive methodology for detecting weather interference and predicting revised outcomes:
@@ -290,7 +291,7 @@ def detect_and_predict_weather_impact(
         min_overs_for_result = 20.0 if fmt == "ODI" else 5.0
         is_min_overs_completed = (cur_ov_f >= min_overs_for_result)
 
-        if current_score is not None and current_overs is not None and current_wickets is not None:
+        if (current_innings is None or int(current_innings) >= 2) and current_score is not None and current_overs is not None and current_wickets is not None:
             live_dls_par = calculate_live_dls_par_score(
                 first_innings_score=s1,
                 current_second_innings_overs=cur_ov_f,

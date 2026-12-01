@@ -803,6 +803,11 @@ async def get_matches(state: Optional[str] = None):
                     m["venue_name"] = "SuperSport Park"
                     m["venue_city"] = "Centurion"
                     m["venue_country"] = "South Africa"
+                elif any(k in m_ser_low or k in m_st_low for k in ("east london", "buffalo park", "kugompo", "kugumpo", "gompo")):
+                    m["venue_id"] = "east_london"
+                    m["venue_name"] = "Buffalo Park"
+                    m["venue_city"] = "East London (KuGompo City)"
+                    m["venue_country"] = "South Africa"
 
                 # Senior Men's International Matches Only: Strictly exclude women, u19, lions, domestic, emerging, rising stars
                 if any(w in m_ser_low or w in m_mid_low for w in [
@@ -2278,7 +2283,8 @@ async def get_match_detail(match_id: str, view: str = Query(default="full", patt
             first_innings_scheduled_overs=47.0 if (s1 == 134 or float(match_data.get("overs_lost") or 0.0) == 3.0) else None,
             humidity_pct=hum_val,
             dew_factor=dew_fac,
-            temperature_c=temp_val
+            temperature_c=temp_val,
+            current_innings=int(match_data.get("current_innings") or 1)
         )
         match_data["weather_report"] = weather_eval
         match_data["weather_condition"] = weather_eval["condition"]
@@ -3313,7 +3319,8 @@ async def update_match_weather(match_id: str, req: WeatherUpdateRequest):
             current_score=match_data.get("current_score"),
             current_wickets=match_data.get("current_wickets"),
             current_overs=cur_ov,
-            first_innings_scheduled_overs=47.0 if (s1 == 134 or float(match_data.get("overs_lost") or 0.0) == 3.0) else None
+            first_innings_scheduled_overs=47.0 if (s1 == 134 or float(match_data.get("overs_lost") or 0.0) == 3.0) else None,
+            current_innings=int(match_data.get("current_innings") or 1)
         )
 
         dls_target = None

@@ -2325,6 +2325,18 @@ def calculate_stage4_live(
     cal_live_res = _eval_cal_for_state(score, wickets, overs, balls)
     p_team_a_live, p_team_b_live, p_draw_live = _blend_calibrated_probs(p_team_a_live, p_draw_live, cal_live_res)
 
+    # Zero-ball pre-start lock: before ball 1 is bowled in Innings 1, live probability must equal Pre-Match P0
+    if int(innings) == 1 and int(score) == 0 and int(wickets) == 0 and int(overs) == 0 and int(balls) == 0:
+        if fmt == "TEST":
+            p_draw_live = round(max(0.0, min(95.0, float(previous_p_draw if previous_p_draw is not None else 14.0))), 1)
+            dec_pool_0 = max(5.0, 100.0 - p_draw_live)
+            p_team_a_live = round(max(1.0, min(dec_pool_0 - 1.0, float(p0_pre_match))), 1)
+            p_team_b_live = round(max(0.0, dec_pool_0 - p_team_a_live), 1)
+        else:
+            p_draw_live = 0.0
+            p_team_a_live = round(max(0.5, min(99.5, float(p0_pre_match))), 1)
+            p_team_b_live = round(max(0.0, 100.0 - p_team_a_live), 1)
+
     # Smooth early innings-transition continuity anchor across TEST / ODI / T20I:
     # Eliminates discontinuities between Innings N end and early Innings N+1 (0.0 -> 3.0 / 8.0 / 15.0 ov)
     # while vanishing completely (anchor_w == 0) before the 20% OOS calibrated checkpoints.
