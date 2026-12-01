@@ -615,6 +615,84 @@ async def get_optimized_parameters():
     from .engine.cricsheet_auto_updater import load_runtime_optimized_parameters
     return load_runtime_optimized_parameters()
 
+def _apply_realtime_test_weather_draw_probs(
+    match_data: Dict[str, Any],
+    weather_eval: Optional[Dict[str, Any]],
+    detected_pitch: str,
+    pa_f: float,
+    pb_f: float,
+    pd_f: float,
+) -> tuple[float, float, float]:
+    """Shared real-time Test rain/time-loss draw adjustment used by both list and detail endpoints."""
+    if match_data.get("format") != "TEST" or match_data.get("state") != "LIVE_BALL_BY_BALL":
+        return pa_f, pb_f, pd_f
+    status_l = f"{match_data.get('match_status_text') or ''} {match_data.get('last_event_description') or ''}".lower()
+    rain_kw_hit = any(k in status_l for k in ("rain", "halted", "play stopped", "covers", "wet outfield", "bad light", "play suspended", "play delayed", "drizzle"))
+    w_cond_db = str(match_data.get("weather_condition") or "").upper()
+    ov_lost_db = float(match_data.get("overs_lost") or 0.0)
+    w_metrics = (weather_eval or {}).get("weather_metrics") or {}
+    rain_p_db = float(w_metrics.get("rain_probability_pct") or match_data.get("rain_probability_pct") or 0.0)
+    if not (rain_kw_hit or w_cond_db in ("RAIN_DELAY", "HEAVY_RAIN_STOPPAGE", "WASHED_OUT") or ov_lost_db > 0 or rain_p_db >= 50.0):
+        return pa_f, pb_f, pd_f
+    try:
+        from .engine.stage4_live import run_live_vectorized_monte_carlo
+        cur_ov_f = float(match_data.get("current_overs") or 0.0)
+        cur_ov_int = int(cur_ov_f)
+        cur_bl_int = int(match_data.get("current_balls") or round((cur_ov_f - cur_ov_int) * 6))
+        w_rep_live = dict(weather_eval or {})
+        if not w_rep_live:
+            w_rep_live = {
+                "rain_probability_pct": rain_p_db,
+                "precipitation_mm_hr": float(match_data.get("precipitation_mm_hr") or 0.0),
+                "cloud_cover_pct": float(match_data.get("cloud_cover_pct") or 0.0),
+            }
+        if rain_kw_hit or w_cond_db in ("RAIN_DELAY", "HEAVY_RAIN_STOPPAGE"):
+            w_rep_live["condition"] = w_cond_db if w_cond_db in ("RAIN_DELAY", "HEAVY_RAIN_STOPPAGE") else "HEAVY_RAIN_STOPPAGE"
+            if isinstance(w_rep_live.get("weather_metrics"), dict):
+                w_rep_live["weather_metrics"]["is_live_interruption"] = True
+            else:
+                w_rep_live["is_live_interruption"] = True
+        mc_pa, mc_pb, mc_pd = run_live_vectorized_monte_carlo(
+            innings=int(match_data.get("current_innings") or 1),
+            current_score=int(match_data.get("current_score") or 0),
+            current_wickets=int(match_data.get("current_wickets") or 0),
+            current_overs=cur_ov_int,
+            current_balls=cur_bl_int,
+            target_runs=match_data.get("target_runs"),
+            p0_pre_match=float(match_data.get("p0_pre_match") or 50.0),
+            team_a_batting=(match_data.get("batting_team_id") == match_data.get("team_a_id")),
+            team_a=str(match_data.get("team_a_id") or "Team A"),
+            team_b=str(match_data.get("team_b_id") or "Team B"),
+            n_sims=1200,
+            match_format="TEST",
+            live_pitch_type=detected_pitch,
+            innings_1_score=match_data.get("innings_1_score"),
+            innings_2_score=match_data.get("innings_2_score"),
+            match_day=match_data.get("stumps_day"),
+            is_stumps=bool(match_data.get("is_stumps")),
+            previous_p_team_a=pa_f,
+            previous_p_draw=pd_f,
+            overs_lost=ov_lost_db,
+            venue_name=match_data.get("venue_id"),
+            weather_report=w_rep_live,
+            commentary=status_l,
+        )
+        if mc_pd > pd_f + 1.0:
+            pd_f = round(mc_pd, 1)
+            decisive_rt = max(0.0, 100.0 - pd_f)
+            denom_rt = pa_f + pb_f
+            if denom_rt > 0:
+                pa_f = round(decisive_rt * (pa_f / denom_rt), 1)
+            else:
+                pa_f = round(mc_pa, 1)
+            pb_f = round(max(0.0, 100.0 - pd_f - pa_f), 1)
+            if weather_eval and "test_weather_impact" in weather_eval:
+                weather_eval["test_weather_impact"]["projected_draw_pct"] = pd_f
+    except Exception:
+        pass
+    return pa_f, pb_f, pd_f
+
+
 @app.get("/api/matches")
 async def get_matches(state: Optional[str] = None):
     cache_key = f"matches:{state or 'default'}"
@@ -1214,6 +1292,7 @@ async def get_matches(state: Optional[str] = None):
                     pa_f = round(float(m["p_team_a"]), 1)
                     pb_f = round(float(m["p_team_b"]), 1)
                     pd_f = round(float(m["p_draw"]) if m.get("p_draw") is not None else 0.0, 1) if m.get("format") == "TEST" else 0.0
+                    pa_f, pb_f, pd_f = _apply_realtime_test_weather_draw_probs(m, None, detected_pitch, pa_f, pb_f, pd_f)
                     if m.get("format") == "TEST" and abs((pa_f + pb_f + pd_f) - 100.0) > 0.5:
                         pd_f = round(max(0.0, min(95.0, pd_f)), 1)
                         decisive = max(0.0, 100.0 - pd_f)
@@ -2512,65 +2591,7 @@ async def get_match_detail(match_id: str, view: str = Query(default="full", patt
             pa_f = round(float(match_data["p_team_a"]), 1)
             pb_f = round(float(match_data["p_team_b"]), 1)
             pd_f = round(float(match_data.get("p_draw") or 0.0), 1) if match_data.get("format") == "TEST" else 0.0
-
-            # Real-time Test Draw Probability expansion when rain halt / weather interruption / overs lost is active
-            if match_data.get("format") == "TEST" and match_data.get("state") == "LIVE_BALL_BY_BALL":
-                status_l = f"{match_data.get('match_status_text') or ''} {match_data.get('last_event_description') or ''}".lower()
-                rain_kw_hit = any(k in status_l for k in ("rain", "halted", "play stopped", "covers", "wet outfield", "bad light", "play suspended", "play delayed", "drizzle"))
-                w_cond_db = str(match_data.get("weather_condition") or "").upper()
-                ov_lost_db = float(match_data.get("overs_lost") or 0.0)
-                rain_p_db = float((weather_eval.get("weather_metrics") or {}).get("rain_probability_pct") or match_data.get("rain_probability_pct") or 0.0)
-                if rain_kw_hit or w_cond_db in ("RAIN_DELAY", "HEAVY_RAIN_STOPPAGE", "WASHED_OUT") or ov_lost_db > 0 or rain_p_db >= 50.0:
-                    try:
-                        from .engine.stage4_live import run_live_vectorized_monte_carlo
-                        cur_ov_f = float(match_data.get("current_overs") or 0.0)
-                        cur_ov_int = int(cur_ov_f)
-                        cur_bl_int = int(match_data.get("current_balls") or round((cur_ov_f - cur_ov_int) * 6))
-                        w_rep_live = dict(weather_eval or {})
-                        if rain_kw_hit or w_cond_db in ("RAIN_DELAY", "HEAVY_RAIN_STOPPAGE"):
-                            w_rep_live["condition"] = w_cond_db if w_cond_db in ("RAIN_DELAY", "HEAVY_RAIN_STOPPAGE") else "HEAVY_RAIN_STOPPAGE"
-                            if isinstance(w_rep_live.get("weather_metrics"), dict):
-                                w_rep_live["weather_metrics"]["is_live_interruption"] = True
-                            else:
-                                w_rep_live["is_live_interruption"] = True
-                        mc_pa, mc_pb, mc_pd = run_live_vectorized_monte_carlo(
-                            innings=int(match_data.get("current_innings") or 1),
-                            current_score=int(match_data.get("current_score") or 0),
-                            current_wickets=int(match_data.get("current_wickets") or 0),
-                            current_overs=cur_ov_int,
-                            current_balls=cur_bl_int,
-                            target_runs=match_data.get("target_runs"),
-                            p0_pre_match=float(match_data.get("p0_pre_match") or 50.0),
-                            team_a_batting=(match_data.get("batting_team_id") == match_data.get("team_a_id")),
-                            team_a=str(match_data.get("team_a_id") or "Team A"),
-                            team_b=str(match_data.get("team_b_id") or "Team B"),
-                            n_sims=1200,
-                            match_format="TEST",
-                            live_pitch_type=detected_pitch,
-                            innings_1_score=match_data.get("innings_1_score"),
-                            innings_2_score=match_data.get("innings_2_score"),
-                            match_day=match_data.get("stumps_day"),
-                            is_stumps=bool(match_data.get("is_stumps")),
-                            previous_p_team_a=pa_f,
-                            previous_p_draw=pd_f,
-                            overs_lost=ov_lost_db,
-                            venue_name=match_data.get("venue_id"),
-                            weather_report=w_rep_live,
-                            commentary=status_l,
-                        )
-                        if mc_pd > pd_f + 1.0:
-                            pd_f = round(mc_pd, 1)
-                            decisive_rt = max(0.0, 100.0 - pd_f)
-                            denom_rt = pa_f + pb_f
-                            if denom_rt > 0:
-                                pa_f = round(decisive_rt * (pa_f / denom_rt), 1)
-                            else:
-                                pa_f = round(mc_pa, 1)
-                            pb_f = round(max(0.0, 100.0 - pd_f - pa_f), 1)
-                            if "test_weather_impact" in weather_eval:
-                                weather_eval["test_weather_impact"]["projected_draw_pct"] = pd_f
-                    except Exception:
-                        pass
+            pa_f, pb_f, pd_f = _apply_realtime_test_weather_draw_probs(match_data, weather_eval, detected_pitch, pa_f, pb_f, pd_f)
 
             if match_data.get("format") == "TEST" and abs((pa_f + pb_f + pd_f) - 100.0) > 0.5:
                 pd_f = round(max(0.0, min(95.0, pd_f)), 1)

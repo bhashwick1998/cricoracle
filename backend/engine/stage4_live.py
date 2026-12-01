@@ -1272,19 +1272,19 @@ def run_live_vectorized_monte_carlo(
 
         expected_weather_overs_lost = 0.0
         if is_rain_halt:
-            live_halt_loss = 15.0 + min(45.0, precip_mm_hr * 4.5 if precip_mm_hr > 0 else 10.0)
-            forecast_loss_frac = min(0.80, ((max(rain_prob_pct, 55.0) - 20.0) / 100.0) * (0.48 + 0.04 * min(10.0, precip_mm_hr)) + (0.08 if cloud_cover_pct >= 80.0 else 0.0))
+            live_halt_loss = 12.0 + min(25.0, precip_mm_hr * 3.0 if precip_mm_hr > 0 else 6.0)
+            forecast_loss_frac = min(0.50, ((max(rain_prob_pct, 55.0) - 25.0) / 100.0) * (0.35 + 0.03 * min(8.0, precip_mm_hr)) + (0.05 if cloud_cover_pct >= 80.0 else 0.0))
             expected_weather_overs_lost = max(live_halt_loss, total_overs_remaining * forecast_loss_frac)
         elif rain_prob_pct >= 45.0 or precip_mm_hr > 0.5:
-            forecast_loss_frac = min(0.70, max(0.0, (rain_prob_pct - 30.0) / 100.0) * (0.40 + 0.04 * min(10.0, precip_mm_hr)) + (0.06 if cloud_cover_pct >= 80.0 else 0.0))
+            forecast_loss_frac = min(0.45, max(0.0, (rain_prob_pct - 35.0) / 100.0) * (0.30 + 0.03 * min(8.0, precip_mm_hr)) + (0.04 if cloud_cover_pct >= 80.0 else 0.0))
             expected_weather_overs_lost = total_overs_remaining * forecast_loss_frac
 
         effective_overs_remaining = max(0.5, total_overs_remaining - expected_weather_overs_lost)
         p_washout_draw = 0.0
         if is_rain_halt:
-            p_washout_draw = min(0.85, 0.28 + max(0.0, (rain_prob_pct - 50.0) / 100.0) * 0.60 + min(0.20, precip_mm_hr * 0.03))
+            p_washout_draw = min(0.35, 0.12 + max(0.0, (rain_prob_pct - 60.0) / 100.0) * 0.30 + min(0.12, precip_mm_hr * 0.02))
         elif rain_prob_pct >= 50.0:
-            p_washout_draw = min(0.65, max(0.0, (rain_prob_pct - 45.0) / 100.0) * 0.55)
+            p_washout_draw = min(0.25, max(0.0, (rain_prob_pct - 50.0) / 100.0) * 0.25)
         if overs_lost > 0 and not is_rain_halt:
             # Explicit overs already lost also constrains remaining time
             total_overs_remaining = effective_overs_remaining
