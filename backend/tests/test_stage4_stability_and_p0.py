@@ -886,17 +886,45 @@ class TestStage4StabilityAndStage3P0(unittest.TestCase):
         self.assertEqual(res0["p_team_a"], 20.1)
         self.assertEqual(res0["p_team_b"], 79.9)
 
-        w1 = detect_and_predict_weather_impact(
+        w1_early = detect_and_predict_weather_impact(
             match_format="T20I",
             venue_id="east_london",
             rain_probability_pct=20.0,
-            current_score=45,
+            current_score=32,
             current_wickets=1,
-            current_overs=6.0,
+            current_overs=4.2,
             current_innings=1,
         )
-        self.assertIsNone(w1["limited_overs_dls"]["live_dls_par_score"])
-        self.assertIsNone(w1["limited_overs_dls"]["live_dls_lead_differential"])
+        self.assertIsNone(w1_early["limited_overs_dls"]["live_dls_par_score"])
+        self.assertFalse(w1_early["limited_overs_dls"]["first_innings_dls_active"])
+        self.assertIsNone(w1_early["limited_overs_dls"]["dls_target_projection"]["revised_dls_target"])
+
+        w1_active = detect_and_predict_weather_impact(
+            match_format="T20I",
+            venue_id="east_london",
+            rain_probability_pct=20.0,
+            current_score=100,
+            current_wickets=2,
+            current_overs=12.0,
+            current_innings=1,
+        )
+        self.assertIsNone(w1_active["limited_overs_dls"]["live_dls_par_score"])
+        self.assertIsNone(w1_active["limited_overs_dls"]["live_dls_lead_differential"])
+        self.assertTrue(w1_active["limited_overs_dls"]["first_innings_dls_active"])
+        self.assertGreater(w1_active["limited_overs_dls"]["dls_target_projection"]["revised_dls_target"], 100)
+
+        w1_odi = detect_and_predict_weather_impact(
+            match_format="ODI",
+            venue_id="east_london",
+            rain_probability_pct=20.0,
+            current_score=140,
+            current_wickets=3,
+            current_overs=25.0,
+            current_innings=1,
+        )
+        self.assertTrue(w1_odi["limited_overs_dls"]["first_innings_dls_active"])
+        self.assertGreater(w1_odi["limited_overs_dls"]["dls_target_projection"]["revised_dls_target"], 140)
+        self.assertIsNone(w1_odi["limited_overs_dls"]["live_dls_par_score"])
 
 
 if __name__ == "__main__":

@@ -5611,22 +5611,28 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
                   <div className="p-3.5 rounded-xl bg-slate-900/80 border border-slate-800">
                     <span className="text-[10px] text-slate-400 font-sans block">Batting Resources (R₂ / R₁)</span>
                     <span className="text-xl font-bold text-cyan-300 mt-1 block">
-                      {weather_report?.limited_overs_dls?.dls_target_projection?.resource_team_2_pct || 100}% / 100%
+                      {weather_report?.limited_overs_dls?.dls_target_projection?.resource_team_2_pct ?? 100}% / {weather_report?.limited_overs_dls?.dls_target_projection?.resource_team_1_pct ?? 100}%
                     </span>
                     <span className="text-[10px] text-slate-400 font-sans mt-0.5 block">DLS resource ratio</span>
                   </div>
 
                   <div className="p-3.5 rounded-xl bg-slate-900/80 border border-emerald-800/80 bg-emerald-950/20">
-                    <span className="text-[10px] text-emerald-300 font-sans block">DLS Revised Target</span>
+                    <span className="text-[10px] text-emerald-300 font-sans block">
+                      {Number(match.current_innings || 1) === 1 ? "DLS Target (If Rain Stops Now)" : "DLS Revised Target"}
+                    </span>
                     <span className="text-2xl font-black text-emerald-400 mt-1 block">
                       {Number(match.current_innings || 1) >= 2
                         ? (weather_report?.limited_overs_dls?.dls_target_projection?.revised_dls_target || match.dls_target || match.target_runs || "N/A")
-                        : "1st Inn"}
+                        : (weather_report?.limited_overs_dls?.first_innings_dls_active
+                            ? weather_report?.limited_overs_dls?.dls_target_projection?.revised_dls_target
+                            : "Pending")}
                     </span>
                     <span className="text-[10px] text-emerald-300/80 font-sans mt-0.5 block">
                       {Number(match.current_innings || 1) >= 2
                         ? `Req Rate: ${weather_report?.limited_overs_dls?.dls_target_projection?.required_run_rate || "N/A"} rpo`
-                        : "Applies in 2nd Innings Chase"}
+                        : (weather_report?.limited_overs_dls?.first_innings_dls_active
+                            ? `For ${weather_report?.limited_overs_dls?.dls_target_projection?.revised_overs_team_2} ov • Req: ${weather_report?.limited_overs_dls?.dls_target_projection?.required_run_rate} rpo`
+                            : `Activates after ${match.format === "ODI" ? "20.0" : "5.0"} ov`)}
                     </span>
                   </div>
 

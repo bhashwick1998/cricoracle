@@ -283,40 +283,79 @@ def detect_and_predict_weather_impact(
             g50_par=245 if fmt == "ODI" else 165
         )
 
-        # Live Par Score if in 2nd innings
+        cur_ov_f = float(current_overs or 0.0)
+        # Convert cricket overs notation (e.g. 12.3 = 12 overs 3 balls) to decimal overs (12.5)
+        ov_int = int(cur_ov_f)
+        ov_balls = int(round((cur_ov_f - ov_int) * 10.0))
+        cur_ov_dec = ov_int + (ov_balls / 6.0 if 0 <= ov_balls <= 5 else (cur_ov_f - ov_int))
+        min_overs_for_result = 20.0 if fmt == "ODI" else 5.0
+        is_min_overs_completed = (cur_ov_dec >= min_overs_for_result)
+
+        # Live Par Score if in 2nd innings; 1st-innings ball-by-ball DLS target if >= min_overs_for_result
         live_dls_par = None
         dls_differential = None
         r_rem = 0.0
-        cur_ov_f = float(current_overs or 0.0)
-        min_overs_for_result = 20.0 if fmt == "ODI" else 5.0
-        is_min_overs_completed = (cur_ov_f >= min_overs_for_result)
+        first_innings_dls_active = False
 
-        if (current_innings is None or int(current_innings) >= 2) and current_score is not None and current_overs is not None and current_wickets is not None:
-            live_dls_par = calculate_live_dls_par_score(
-                first_innings_score=s1,
-                current_second_innings_overs=cur_ov_f,
-                current_wickets_lost=current_wickets,
-                total_scheduled_overs_team_2=scheduled_overs_2nd,
-                first_innings_scheduled_overs=sched_1,
-                g50_par=245 if fmt == "ODI" else 165
-            )
-            dls_differential = current_score - live_dls_par
-            rem_ov = max(0.0, scheduled_overs_2nd - cur_ov_f)
-            r_rem = interpolate_dls_resource(rem_ov, current_wickets)
-
-        is_official_concluded = is_min_overs_completed and (is_live_interruption or overs_lost >= 15.0)
-
-        if is_official_concluded and dls_differential is not None:
-            if dls_differential > 0:
-                dls_verdict_str = f"Official DLS Result: Chasing team won by {dls_differential} runs (DLS Method • {cur_ov_f} ov completed - No Draw possible)"
-            elif dls_differential < 0:
-                dls_verdict_str = f"Official DLS Result: Defending team won by {abs(dls_differential)} runs (DLS Method • {cur_ov_f} ov completed - No Draw possible)"
+        if current_innings is not None and int(current_innings) == 1:
+            if is_min_overs_completed and current_score is not None:
+                r1_start = interpolate_dls_resource(sched_1, 0)
+                rem_1 = max(0.0, sched_1 - cur_ov_dec)
+                r1_lost = interpolate_dls_resource(rem_1, int(current_wickets or 0))
+                r1_used = max(0.1, round(r1_start - r1_lost, 2))
+                r2_avail = interpolate_dls_resource(cur_ov_dec, 0)
+                if r2_avail < r1_used:
+                    inn1_dls_target = math.floor(int(current_score) * (r2_avail / r1_used)) + 1
+                else:
+                    inn1_dls_target = int(current_score) + math.floor((r2_avail - r1_used) * (245.0 / 100.0)) + 1
+                dls_calc = {
+                    "first_innings_score": int(current_score),
+                    "scheduled_overs_team_1": sched_1,
+                    "revised_overs_team_2": round(cur_ov_dec, 2),
+                    "resource_team_1_pct": r1_used,
+                    "resource_team_2_pct": r2_avail,
+                    "revised_dls_target": inn1_dls_target,
+                    "runs_deducted": 0,
+                    "required_run_rate": round(inn1_dls_target / max(0.1, cur_ov_dec), 2),
+                }
+                first_innings_dls_active = True
+                dls_verdict_str = (
+                    f"1st Innings DLS Target (if rain halts play at {cur_ov_f} ov): "
+                    f"{inn1_dls_target} runs in {round(cur_ov_dec, 1)} ov "
+                    f"(R₁ used {r1_used}% vs R₂ {r2_avail}%)"
+                )
             else:
-                dls_verdict_str = f"Official DLS Result: Match Tied on DLS Par ({live_dls_par} runs • {cur_ov_f} ov completed)"
-        elif dls_differential is not None:
-            dls_verdict_str = f"Chasing team is {abs(dls_differential):+} runs {'AHEAD OF' if dls_differential >= 0 else 'BEHIND'} DLS Par ({live_dls_par})"
+                dls_calc["revised_dls_target"] = None
+                dls_calc["required_run_rate"] = None
+                dls_verdict_str = f"1st Innings: DLS Target activates after {int(min_overs_for_result)}.0 overs (currently {cur_ov_f} ov)"
+            is_official_concluded = False
         else:
-            dls_verdict_str = f"Revised DLS Target: {dls_calc['revised_dls_target']} in {scheduled_overs_2nd} overs"
+            if current_score is not None and current_overs is not None and current_wickets is not None:
+                live_dls_par = calculate_live_dls_par_score(
+                    first_innings_score=s1,
+                    current_second_innings_overs=cur_ov_f,
+                    current_wickets_lost=current_wickets,
+                    total_scheduled_overs_team_2=scheduled_overs_2nd,
+                    first_innings_scheduled_overs=sched_1,
+                    g50_par=245 if fmt == "ODI" else 165
+                )
+                dls_differential = current_score - live_dls_par
+                rem_ov = max(0.0, scheduled_overs_2nd - cur_ov_f)
+                r_rem = interpolate_dls_resource(rem_ov, current_wickets)
+
+            is_official_concluded = is_min_overs_completed and (is_live_interruption or overs_lost >= 15.0)
+
+            if is_official_concluded and dls_differential is not None:
+                if dls_differential > 0:
+                    dls_verdict_str = f"Official DLS Result: Chasing team won by {dls_differential} runs (DLS Method • {cur_ov_f} ov completed - No Draw possible)"
+                elif dls_differential < 0:
+                    dls_verdict_str = f"Official DLS Result: Defending team won by {abs(dls_differential)} runs (DLS Method • {cur_ov_f} ov completed - No Draw possible)"
+                else:
+                    dls_verdict_str = f"Official DLS Result: Match Tied on DLS Par ({live_dls_par} runs • {cur_ov_f} ov completed)"
+            elif dls_differential is not None:
+                dls_verdict_str = f"Chasing team is {abs(dls_differential):+} runs {'AHEAD OF' if dls_differential >= 0 else 'BEHIND'} DLS Par ({live_dls_par})"
+            else:
+                dls_verdict_str = f"Revised DLS Target: {dls_calc['revised_dls_target']} in {scheduled_overs_2nd} overs"
 
         result["limited_overs_dls"] = {
             "original_overs": sched_1,
@@ -326,6 +365,7 @@ def detect_and_predict_weather_impact(
             "dls_target_projection": dls_calc,
             "live_dls_par_score": live_dls_par,
             "live_dls_lead_differential": dls_differential,
+            "first_innings_dls_active": first_innings_dls_active,
             "resource_remaining_pct": r_rem,
             "is_min_overs_completed": is_min_overs_completed,
             "is_official_concluded": is_official_concluded,
