@@ -838,6 +838,27 @@ class TestStage4StabilityAndStage3P0(unittest.TestCase):
         self.assertGreaterEqual(rain_res["p_draw"], 45.0)
         self.assertAlmostEqual(rain_res["p_team_a"] + rain_res["p_team_b"] + rain_res["p_draw"], 100.0, delta=0.3)
 
+    def test_wall_clock_rain_halt_timer_ticks_and_preserves_overs_lost(self):
+        import asyncio
+        import aiosqlite
+        from datetime import datetime, timezone, timedelta
+        from backend.scraper.providers.cricapi_provider import update_test_rain_halt_timer, _RAIN_HALT_TIMERS
+
+        async def _run():
+            _RAIN_HALT_TIMERS.pop("m_timer_test", None)
+            async with aiosqlite.connect(":memory:") as conn:
+                t0 = datetime(2026, 12, 1, 10, 0, 0, tzinfo=timezone.utc)
+                ol0 = await update_test_rain_halt_timer(conn, "m_timer_test", True, False, 0.0, now_utc=t0)
+                self.assertEqual(ol0, 0.0)
+                ol60 = await update_test_rain_halt_timer(conn, "m_timer_test", True, False, ol0, now_utc=t0 + timedelta(minutes=60))
+                self.assertEqual(ol60, 15.0)
+                # Play resumes -> timer clears and preserves 15.0 overs lost
+                ol_resumed = await update_test_rain_halt_timer(conn, "m_timer_test", False, False, ol60, now_utc=t0 + timedelta(minutes=65))
+                self.assertGreaterEqual(ol_resumed, 15.0)
+                self.assertNotIn("m_timer_test", _RAIN_HALT_TIMERS)
+
+        asyncio.run(_run())
+
 
 if __name__ == "__main__":
     unittest.main()

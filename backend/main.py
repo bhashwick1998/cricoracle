@@ -630,6 +630,11 @@ def _apply_realtime_test_weather_draw_probs(
     rain_kw_hit = any(k in status_l for k in ("rain", "halted", "play stopped", "covers", "wet outfield", "bad light", "play suspended", "play delayed", "drizzle"))
     w_cond_db = str(match_data.get("weather_condition") or "").upper()
     ov_lost_db = float(match_data.get("overs_lost") or 0.0)
+    try:
+        from .scraper.providers.cricapi_provider import get_active_rain_halt_overs_lost
+        ov_lost_db = get_active_rain_halt_overs_lost(str(match_data.get("id") or ""), ov_lost_db)
+    except Exception:
+        pass
     w_metrics = (weather_eval or {}).get("weather_metrics") or {}
     rain_p_db = float(w_metrics.get("rain_probability_pct") or match_data.get("rain_probability_pct") or 0.0)
     if not (rain_kw_hit or w_cond_db in ("RAIN_DELAY", "HEAVY_RAIN_STOPPAGE", "WASHED_OUT") or ov_lost_db > 0 or rain_p_db >= 50.0):

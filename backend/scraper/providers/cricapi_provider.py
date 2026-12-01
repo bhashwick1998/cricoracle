@@ -19,6 +19,81 @@ from ...engine.cricapi_match_parser import parse_cricapi_match_state, MatchState
 
 logger = logging.getLogger("cricapi_provider")
 
+# Wall-clock Test rain/bad-light halt timer (15 overs/hr = 0.25 overs/min)
+_RAIN_HALT_TIMERS: Dict[str, Dict[str, Any]] = {}
+
+
+def get_active_rain_halt_overs_lost(
+    match_id: str,
+    current_overs_lost: float = 0.0,
+    now_utc: Optional[datetime] = None,
+) -> float:
+    """Returns effective overs_lost including live elapsed wall-clock minutes for an active rain halt."""
+    timer = _RAIN_HALT_TIMERS.get(match_id)
+    if not timer:
+        return float(current_overs_lost or 0.0)
+    now = now_utc or datetime.now(timezone.utc)
+    started_at = timer["started_at"]
+    elapsed_min = max(0.0, (now - started_at).total_seconds() / 60.0)
+    ticked = round(float(timer.get("base_overs_lost") or 0.0) + elapsed_min * 0.25, 1)
+    return min(450.0, max(float(current_overs_lost or 0.0), ticked))
+
+
+async def update_test_rain_halt_timer(
+    conn,
+    match_id: str,
+    is_rain_halt: bool,
+    is_stumps: bool,
+    current_overs_lost: float,
+    now_utc: Optional[datetime] = None,
+) -> float:
+    """Starts, ticks, or clears a persistent wall-clock rain-halt timer for Test matches."""
+    now = now_utc or datetime.now(timezone.utc)
+    base_ol = float(current_overs_lost or 0.0)
+    try:
+        await conn.execute(
+            "CREATE TABLE IF NOT EXISTS rain_halt_timers (match_id TEXT PRIMARY KEY, started_at TEXT NOT NULL, base_overs_lost REAL NOT NULL DEFAULT 0.0)"
+        )
+    except Exception:
+        pass
+
+    if is_rain_halt and not is_stumps:
+        timer = _RAIN_HALT_TIMERS.get(match_id)
+        if not timer:
+            try:
+                async with conn.execute("SELECT started_at, base_overs_lost FROM rain_halt_timers WHERE match_id = ?", (match_id,)) as cur:
+                    row = await cur.fetchone()
+                if row:
+                    r_d = dict(row) if not isinstance(row, tuple) else {"started_at": row[0], "base_overs_lost": row[1]}
+                    timer = {
+                        "started_at": datetime.fromisoformat(str(r_d["started_at"])),
+                        "base_overs_lost": float(r_d["base_overs_lost"] or base_ol),
+                    }
+                    _RAIN_HALT_TIMERS[match_id] = timer
+            except Exception:
+                timer = None
+        if not timer:
+            timer = {"started_at": now, "base_overs_lost": base_ol}
+            _RAIN_HALT_TIMERS[match_id] = timer
+            try:
+                await conn.execute(
+                    "INSERT OR REPLACE INTO rain_halt_timers (match_id, started_at, base_overs_lost) VALUES (?, ?, ?)",
+                    (match_id, now.isoformat(), base_ol),
+                )
+            except Exception:
+                pass
+        return get_active_rain_halt_overs_lost(match_id, base_ol, now_utc=now)
+    else:
+        if match_id in _RAIN_HALT_TIMERS:
+            # Finalize any elapsed minutes before clearing
+            base_ol = get_active_rain_halt_overs_lost(match_id, base_ol, now_utc=now)
+            _RAIN_HALT_TIMERS.pop(match_id, None)
+        try:
+            await conn.execute("DELETE FROM rain_halt_timers WHERE match_id = ?", (match_id,))
+        except Exception:
+            pass
+        return base_ol
+
 # Dual API Key Architecture: Primary Paid (2,000 hits/day) + Fallback Free
 PRIMARY_CRICAPI_KEY = os.environ.get("CRICAPI_KEY_PAID", "0cee2b6c-fc19-4253-a6f7-1db11fef9b82")
 FALLBACK_CRICAPI_KEY = os.environ.get("CRICAPI_KEY_FREE", os.environ.get("CRICAPI_KEY", "d0e9f357-ae08-4700-9634-1a26bc27501b"))
@@ -1214,6 +1289,14 @@ class CricApiSquadProvider:
                     dls_tgt = ctx.revised_target if ctx.is_dls_applied else db_m.get("dls_target")
                     ov_lost = max(0.0, ctx.standard_max_overs - ctx.revised_max_overs) if ctx.is_reduced_overs else float(db_m.get("overs_lost") or 0.0)
                     weather_cond = "RAIN_DELAY" if (ctx.is_interrupted and not ctx.is_abandoned) else ("WASHED_OUT" if ctx.is_abandoned else (db_m.get("weather_condition") or "CLEAR"))
+                    if (fmt or db_m.get("format") or "").upper() == "TEST":
+                        ov_lost = await update_test_rain_halt_timer(
+                            conn=conn,
+                            match_id=mid,
+                            is_rain_halt=bool(ctx.is_interrupted and not ctx.is_abandoned),
+                            is_stumps=bool(is_stumps),
+                            current_overs_lost=ov_lost,
+                        )
 
                     i3_runs = runs if inn_val == 3 else db_m.get("innings_3_score")
                     i3_wkts = wkts if inn_val == 3 else db_m.get("innings_3_wickets")
