@@ -6,6 +6,7 @@ import MatchCard, { MatchData } from "@/components/MatchCard";
 import LiveScoreTicker from "@/components/LiveScoreTicker";
 import MatchScheduleTable from "@/components/MatchScheduleTable";
 import { apiUrl, getWsUrl, getPollIntervalMs } from "@/lib/apiConfig";
+import { getAdminHeaders } from "@/lib/adminAuth";
 import {
   Layers,
   Radio,
@@ -197,7 +198,7 @@ export default function HomePage() {
   const handleSyncSources = async () => {
     setIsSyncing(true);
     try {
-      await fetch(apiUrl("/api/scraper/sync"), { method: "POST" });
+      await fetch(apiUrl("/api/scraper/sync"), { method: "POST", headers: getAdminHeaders() });
       await fetchMatches();
     } finally {
       setIsSyncing(false);
@@ -206,7 +207,7 @@ export default function HomePage() {
 
   const handleResetData = async () => {
     try {
-      await fetch(apiUrl("/api/simulator/reset"), { method: "POST" });
+      await fetch(apiUrl("/api/simulator/reset"), { method: "POST", headers: getAdminHeaders() });
       await fetchMatches();
     } catch (e) {
       console.error(e);
@@ -216,7 +217,7 @@ export default function HomePage() {
   const handleUrlIngest = async (url: string) => {
     await fetch(apiUrl("/api/scraper/url"), {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: getAdminHeaders({ "Content-Type": "application/json" }),
       body: JSON.stringify({ url }),
     });
     await fetchMatches();
@@ -226,7 +227,7 @@ export default function HomePage() {
     try {
       const res = await fetch(apiUrl(`/api/matches/${matchId}/state`), {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: getAdminHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify({ state: newState }),
       });
       if (res.ok) {
@@ -244,6 +245,7 @@ export default function HomePage() {
     try {
       const res = await fetch(apiUrl(`/api/matches/${matchId}/delivery`), {
         method: "POST",
+        headers: getAdminHeaders(),
       });
       if (res.ok) {
         const data = await res.json();

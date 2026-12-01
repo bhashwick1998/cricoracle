@@ -2082,8 +2082,8 @@ def calculate_stage4_live(
             dew_intelligence = dew_eval_auto
             if eff_dew_factor <= 0.0 and dew_eval_auto.get("dew_factor_calibrated") is not None:
                 eff_dew_factor = float(dew_eval_auto["dew_factor_calibrated"])
-        except Exception:
-            pass
+        except Exception as exc:
+            logging.getLogger("stage4_live").debug("LiveDewDetector fallback: %s", exc)
     elif eff_dew_factor <= 0.0 and isinstance(dew_intelligence, dict) and dew_intelligence.get("dew_factor_calibrated") is not None:
         eff_dew_factor = float(dew_intelligence["dew_factor_calibrated"])
 
@@ -2297,7 +2297,8 @@ def calculate_stage4_live(
                     deliveries=deliveries,
                     scheduled_overs=resolved_sched_ov,
                 )
-        except Exception:
+        except Exception as exc:
+            logging.getLogger("stage4_live").debug("Stage4 calibrator fallback: %s", exc)
             return None
         return None
 

@@ -926,6 +926,21 @@ class TestStage4StabilityAndStage3P0(unittest.TestCase):
         self.assertGreater(w1_odi["limited_overs_dls"]["dls_target_projection"]["revised_dls_target"], 140)
         self.assertIsNone(w1_odi["limited_overs_dls"]["live_dls_par_score"])
 
+    def test_admin_endpoints_require_auth(self):
+        from fastapi.testclient import TestClient
+        from backend.main import app
+
+        client = TestClient(app)
+        unauth = client.post("/api/simulator/reset")
+        self.assertEqual(unauth.status_code, 401)
+        unauth_sub = client.post(
+            "/api/matches/m_nz_ind_2026_test_2/concussion-sub",
+            json={"team_id": "IND", "injured_player_id": "p1", "substitute_player_id": "p2", "reason": "test"},
+        )
+        self.assertEqual(unauth_sub.status_code, 401)
+        wrong_auth = client.post("/api/scraper/sync", headers={"X-Admin-Auth": "bad:creds"})
+        self.assertEqual(wrong_auth.status_code, 401)
+
 
 if __name__ == "__main__":
     unittest.main()

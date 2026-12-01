@@ -42,6 +42,14 @@ export function logoutAdmin(): void {
   }
 }
 
+export function getAdminHeaders(extra?: Record<string, string>): Record<string, string> {
+  const base: Record<string, string> = extra ? { ...extra } : {};
+  if (isAdminAuthenticated()) {
+    base["X-Admin-Auth"] = `${EXPECTED_USER}:${EXPECTED_PASS}`;
+  }
+  return base;
+}
+
 export function useAdminAuth() {
   const [isAdmin, setIsAdmin] = useState<boolean>(false);
 

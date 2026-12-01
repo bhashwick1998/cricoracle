@@ -4,7 +4,7 @@ import React, { useState, useEffect, useRef, use } from "react";
 import Link from "next/link";
 import TeamFlag from "@/components/TeamFlag";
 import { getTeamMeta, formatDateTime, formatKickoffCountdown } from "@/lib/teamUtils";
-import { useAdminAuth } from "@/lib/adminAuth";
+import { useAdminAuth, getAdminHeaders } from "@/lib/adminAuth";
 
 const formatCommentaryLine = (text: string) =>
   String(text || "").replace(/^(\d+\.\d+)([WNB])(?=[A-Za-z])/, "$1 $2 • ");
@@ -278,7 +278,7 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
     try {
       const res = await fetch(apiUrl(`/api/matches/${id}/bind-cricbuzz`), {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: getAdminHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify({ cricbuzz_id: cricbuzzId })
       });
       const json = await res.json();
@@ -298,7 +298,7 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
   const handleSyncSquad = async () => {
     setSyncingSquad(true);
     try {
-      const res = await fetch(apiUrl(`/api/matches/${id}/sync-squad`), { method: "POST" });
+      const res = await fetch(apiUrl(`/api/matches/${id}/sync-squad`), { method: "POST", headers: getAdminHeaders() });
       if (res.ok) {
         await fetchMatchDetail(false, true);
       }
@@ -312,7 +312,7 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
   const handleSyncLiveScore = async () => {
     setSyncingLive(true);
     try {
-      const res = await fetch(apiUrl(`/api/matches/${id}/sync-live`), { method: "POST" });
+      const res = await fetch(apiUrl(`/api/matches/${id}/sync-live`), { method: "POST", headers: getAdminHeaders() });
       if (res.ok) {
         await fetchMatchDetail(false, true);
       }
@@ -329,7 +329,7 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
     try {
       const res = await fetch(apiUrl(`/api/matches/${id}/weather`), {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: getAdminHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify({
           weather_condition: condition,
           rain_probability_pct: rainProb,
@@ -389,7 +389,7 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
     try {
       const res = await fetch(apiUrl(`/api/matches/${id}/concussion-sub`), {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: getAdminHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify({
           team_id: teamId,
           injured_player_id: injuredId,
@@ -607,7 +607,7 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
     if (isAutoSim && matchState !== "COMPLETED") {
       timer = setInterval(async () => {
         try {
-          const res = await fetch(apiUrl(`/api/matches/${id}/delivery`), { method: "POST" });
+          const res = await fetch(apiUrl(`/api/matches/${id}/delivery`), { method: "POST", headers: getAdminHeaders() });
           const resData = await res.json();
           if (resData?.match?.state === "COMPLETED" || resData?.status === "match_already_completed") {
             setIsAutoSim(false);
@@ -629,7 +629,7 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
     if (data?.match?.state === "COMPLETED") return;
     setStepLoading(true);
     try {
-      const res = await fetch(apiUrl(`/api/matches/${id}/delivery`), { method: "POST" });
+      const res = await fetch(apiUrl(`/api/matches/${id}/delivery`), { method: "POST", headers: getAdminHeaders() });
       const resData = await res.json();
       if (resData?.match?.state === "COMPLETED" || resData?.status === "match_already_completed") {
         setIsAutoSim(false);
@@ -643,7 +643,7 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
   const handleResetToBallOne = async () => {
     try {
       setIsAutoSim(false);
-      await fetch(apiUrl(`/api/matches/${id}/reset-to-ball-one`), { method: "POST" });
+      await fetch(apiUrl(`/api/matches/${id}/reset-to-ball-one`), { method: "POST", headers: getAdminHeaders() });
       await fetchMatchDetail(false, true);
     } catch (e) {
       console.error("Failed to reset match to ball one:", e);
@@ -660,7 +660,7 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
       }
       await fetch(apiUrl(`/api/matches/${id}/state`), {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: getAdminHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify({ state: newState })
       });
       await fetchMatchDetail(false, true);
@@ -1248,9 +1248,14 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
                         <span className="w-2 h-2 rounded-full bg-rose-500 animate-ping" />
                       )}
                       {isInningsBreak
-                        ? `☕ INNINGS BREAK • TARGET ${match.target_runs || (match.innings_1_score ? match.innings_1_score + 1 : 200)}`
+                        ? (() => {
+                            const breakTarget = match.target_runs ?? (match.innings_1_score ? match.innings_1_score + 1 : null);
+                            return breakTarget != null ? `☕ INNINGS BREAK • TARGET ${breakTarget}` : "☕ INNINGS BREAK";
+                          })()
                         : isRainInterrupted
-                        ? `🌧️ RAIN STOPPAGE • DLS PAR ${(match as any).dls_par_score || 109}`
+                        ? (match.format !== "TEST" && Number(match.current_innings || 1) >= 2 && (match as any).dls_par_score != null && Number((match as any).dls_par_score) > 0
+                            ? `🌧️ RAIN STOPPAGE • DLS PAR ${(match as any).dls_par_score}`
+                            : "🌧️ RAIN STOPPAGE")
                         : isStumps
                         ? String(match.stumps_label || "STUMPS • CLOSE OF PLAY").replace(/^🌙\s*/, "")
                         : isStopped

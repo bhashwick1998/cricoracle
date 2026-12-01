@@ -189,9 +189,10 @@ export default function MatchCard({ match, onStateChange, onStepDelivery, sandbo
     switch (match.state) {
       case "LIVE_BALL_BY_BALL":
         if (isInningsBreak) {
+          const breakTarget = match.target_runs ?? (match.innings_1_score ? match.innings_1_score + 1 : null);
           return {
             pill: "☕ INNINGS BREAK",
-            gear: `TARGET ${match.target_runs || (match.innings_1_score ? match.innings_1_score + 1 : 200)}`,
+            gear: breakTarget != null ? `TARGET ${breakTarget}` : "INNINGS BREAK",
             bg: "bg-amber-950/90 text-amber-300 border-amber-500/80 shadow-md animate-pulse",
             dot: "bg-amber-400"
           };
@@ -205,9 +206,11 @@ export default function MatchCard({ match, onStateChange, onStepDelivery, sandbo
           };
         }
         if (isRainInterrupted) {
+          const dlsPar = (match as any).dls_par_score;
+          const showDlsPar = match.format !== "TEST" && Number(match.current_innings || 1) >= 2 && dlsPar != null && Number(dlsPar) > 0;
           return {
             pill: "🌧️ RAIN STOPPAGE",
-            gear: `DLS PAR: ${(match as any).dls_par_score || 109}`,
+            gear: showDlsPar ? `DLS PAR: ${dlsPar}` : (match.format === "TEST" ? "TEST RAIN DELAY" : "COVERS ON"),
             bg: "bg-sky-950/90 text-sky-300 border-sky-500/80 shadow-md animate-pulse",
             dot: "bg-sky-400"
           };
@@ -606,9 +609,16 @@ export default function MatchCard({ match, onStateChange, onStepDelivery, sandbo
                   {isCompleted
                     ? "LIVE TELEMETRY COMPLETED"
                     : isInningsBreak
-                    ? `☕ INNINGS BREAK • TARGET ${match.target_runs || (match.innings_1_score ? match.innings_1_score + 1 : 200)}`
+                    ? (() => {
+                        const breakTarget = match.target_runs ?? (match.innings_1_score ? match.innings_1_score + 1 : null);
+                        return breakTarget != null ? `☕ INNINGS BREAK • TARGET ${breakTarget}` : "☕ INNINGS BREAK";
+                      })()
                     : isRainInterrupted
-                    ? `🌧️ RAIN STOPPAGE • DLS PAR ${(match as any).dls_par_score || 109}`
+                    ? (() => {
+                        const dlsPar = (match as any).dls_par_score;
+                        const showDlsPar = match.format !== "TEST" && Number(match.current_innings || 1) >= 2 && dlsPar != null && Number(dlsPar) > 0;
+                        return showDlsPar ? `🌧️ RAIN STOPPAGE • DLS PAR ${dlsPar}` : "🌧️ RAIN STOPPAGE";
+                      })()
                     : matchStatusText
                     ? matchStatusText
                     : isStumps
@@ -670,11 +680,13 @@ export default function MatchCard({ match, onStateChange, onStepDelivery, sandbo
                     </div>
                     <div className="text-xs text-slate-300 font-mono-numbers mt-0.5 flex items-center gap-2">
                       <span>Current: {match.current_score}/{match.current_wickets} ({match.current_overs} ov)</span>
-                      <span className="text-emerald-400 font-bold">
-                        DLS Par: {(match as any).dls_par_score || 109} ({Number(match.current_score) - Number((match as any).dls_par_score || 109) >= 0
-                          ? `+${Number(match.current_score) - Number((match as any).dls_par_score || 109)} Ahead`
-                          : `${Number(match.current_score) - Number((match as any).dls_par_score || 109)} Behind`})
-                      </span>
+                      {match.format !== "TEST" && Number(match.current_innings || 1) >= 2 && (match as any).dls_par_score != null && Number((match as any).dls_par_score) > 0 && (
+                        <span className="text-emerald-400 font-bold">
+                          DLS Par: {(match as any).dls_par_score} ({Number(match.current_score) - Number((match as any).dls_par_score) >= 0
+                            ? `+${Number(match.current_score) - Number((match as any).dls_par_score)} Ahead`
+                            : `${Number(match.current_score) - Number((match as any).dls_par_score)} Behind`})
+                        </span>
+                      )}
                     </div>
                   </div>
                 ) : hasInn1 && match.current_innings >= 2 ? (
@@ -816,9 +828,11 @@ export default function MatchCard({ match, onStateChange, onStepDelivery, sandbo
                     <span className="px-2.5 py-1 rounded-lg bg-sky-900/80 border border-sky-500/50 text-sky-200 text-xs font-black uppercase inline-block">
                       Rain Delay
                     </span>
-                    <div className="text-xs text-cyan-300 font-bold font-mono-numbers mt-1">
-                      DLS Par: {(match as any).dls_par_score || 109}
-                    </div>
+                    {match.format !== "TEST" && Number(match.current_innings || 1) >= 2 && (match as any).dls_par_score != null && Number((match as any).dls_par_score) > 0 && (
+                      <div className="text-xs text-cyan-300 font-bold font-mono-numbers mt-1">
+                        DLS Par: {(match as any).dls_par_score}
+                      </div>
+                    )}
                   </div>
                 ) : isStumps ? (
                   <>
@@ -1003,9 +1017,9 @@ export default function MatchCard({ match, onStateChange, onStepDelivery, sandbo
                             match.current_innings === 3 ? (
                               <span>
                                 {battingTeam.short} 2nd Inn: {match.current_score}/{match.current_wickets} •{" "}
-                                {Number(inn3Prog?.overall_match_deficit || 0) > 0 || (match.match_status_text || "").toLowerCase().includes("trail")
-                                  ? `Trail by ${inn3Prog?.overall_match_deficit || 233} runs • ${bowlingTeam.short} yet to play`
-                                  : `Lead by ${inn3Prog?.overall_match_lead || 45} runs • Setting Target`}
+                                {Number(inn3Prog?.overall_match_deficit ?? 0) > 0 || (match.match_status_text || "").toLowerCase().includes("trail")
+                                  ? `Trail by ${inn3Prog?.overall_match_deficit ?? 0} runs • ${bowlingTeam.short} yet to play`
+                                  : `Lead by ${inn3Prog?.overall_match_lead ?? 0} runs • Setting Target`}
                               </span>
                             ) : match.current_innings === 2 && (match as any).innings_1_score ? (() => {
                               const curBat = (match as any).batting_team_id === match.team_b_id ? metaB : metaA;
@@ -1020,9 +1034,17 @@ export default function MatchCard({ match, onStateChange, onStepDelivery, sandbo
                             })() : (
                               <span>Setting Target • 4th Innings</span>
                             )
-                          ) : isChase2ndInn ? (
-                            <span>Target: {match.target_runs || 0} • Need {Math.max(0, (match.target_runs || 0) - match.current_score)} off {Math.max(0, (match.format === "T20I" ? 120 : 300) - (Number(match.current_overs) * 6 + Number(match.current_balls)))} balls • CRR: {(Number(match.current_score) / Math.max(1, Number(match.current_overs) + Number(match.current_balls) / 6)).toFixed(2)}</span>
-                          ) : (
+                          ) : isChase2ndInn ? (() => {
+                            const maxOversFmt = Number((match as any).scheduled_overs) > 0
+                              ? Number((match as any).scheduled_overs)
+                              : (match.format === "ODI" ? 50 : 20);
+                            const maxBallsFmt = Math.round(maxOversFmt * 6);
+                            const ballsUsed = Number(match.current_overs || 0) * 6 + Number(match.current_balls || 0);
+                            const ovFloat = Number(match.current_overs || 0) + Number(match.current_balls || 0) / 6;
+                            return (
+                              <span>Target: {match.target_runs || 0} • Need {Math.max(0, (match.target_runs || 0) - match.current_score)} off {Math.max(0, maxBallsFmt - ballsUsed)} balls • CRR: {(ovFloat > 0 ? Number(match.current_score) / ovFloat : 0).toFixed(2)}</span>
+                            );
+                          })() : (
                             <span>Par Score: ~{match.par_score_projected || 175}</span>
                           )}
                         </div>

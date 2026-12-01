@@ -28,7 +28,7 @@ from datetime import datetime, timezone, timedelta
 from typing import List, Dict, Any, Optional, Tuple
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect, HTTPException, Body, Request, Query
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect, HTTPException, Body, Request, Query, Depends, Header
 from fastapi.responses import PlainTextResponse, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
@@ -478,6 +478,19 @@ app.add_middleware(
 )
 
 # Request Models
+ADMIN_AUTH_TOKEN = os.environ.get("CRICORACLE_ADMIN_TOKEN", "cbw:mayon1")
+
+
+def require_admin(
+    x_admin_auth: Optional[str] = Header(default=None),
+    authorization: Optional[str] = Header(default=None),
+) -> None:
+    """Enforces admin-only access on mutating / data-feeding endpoints."""
+    token = x_admin_auth or (authorization.removeprefix("Bearer ").strip() if authorization else None)
+    if token != ADMIN_AUTH_TOKEN:
+        raise HTTPException(status_code=401, detail="Admin authentication required")
+
+
 class StateTransitionRequest(BaseModel):
     state: str
 
@@ -592,7 +605,7 @@ async def cron_sync_live_cricapi():
         "timestamp": datetime.now(timezone.utc).isoformat(),
     }
 
-@app.post("/api/admin/recalibrate-parameters")
+@app.post("/api/admin/recalibrate-parameters", dependencies=[Depends(require_admin)])
 async def recalibrate_parameters():
     """
     Downloads latest Cricsheet matches, updates database venue/team stats,
@@ -3028,7 +3041,7 @@ async def get_score_parameter_optimization_benchmark(recalculate: bool = False):
     from .ml.parameter_optimizer import get_cached_optimization_benchmark
     return get_cached_optimization_benchmark(force_refresh=recalculate)
 
-@app.post("/api/matches/{match_id}/state")
+@app.post("/api/matches/{match_id}/state", dependencies=[Depends(require_admin)])
 async def transition_state(match_id: str, req: StateTransitionRequest):
     """
     Manually transitions match through the 4 states:
@@ -3045,7 +3058,7 @@ async def transition_state(match_id: str, req: StateTransitionRequest):
     invalidate_match_response_cache(match_id)
     return {"status": "ok", "match": updated}
 
-@app.post("/api/matches/{match_id}/sync-squad")
+@app.post("/api/matches/{match_id}/sync-squad", dependencies=[Depends(require_admin)])
 async def sync_match_squad(match_id: str):
     """
     Extracts authentic available squad from external sources (ESPNcricinfo, Cricbuzz, official registries),
@@ -3055,7 +3068,7 @@ async def sync_match_squad(match_id: str):
     invalidate_match_response_cache(match_id)
     return res
 
-@app.post("/api/matches/{match_id}/ingest-squad-text")
+@app.post("/api/matches/{match_id}/ingest-squad-text", dependencies=[Depends(require_admin)])
 async def ingest_squad_text(match_id: str, req: SquadTextIngestRequest):
     """
     Parses and ingests declared squad text in Cricbuzz format (e.g. BATTERS, ALL ROUNDERS)
@@ -3100,7 +3113,7 @@ async def get_cricpulse_rankings(format: str = "ODI", role: str = "BATTER", lens
     """Master player rankings with 18 multi-factor attributes and percentile badges."""
     return await cricpulse_provider.get_player_rankings(format, role, lens, phase, limit)
 
-@app.post("/api/matches/{match_id}/sync-live")
+@app.post("/api/matches/{match_id}/sync-live", dependencies=[Depends(require_admin)])
 async def sync_match_live_score(match_id: str):
     """
     Extracts authentic real live match score, wickets, overs, striker, and bowler from external live feeds,
@@ -3199,7 +3212,7 @@ async def get_concussion_candidates(match_id: str, player_id: str, preview_sub_i
     finally:
         await conn.close()
 
-@app.post("/api/matches/{match_id}/concussion-sub")
+@app.post("/api/matches/{match_id}/concussion-sub", dependencies=[Depends(require_admin)])
 async def apply_concussion_sub(match_id: str, req: ConcussionSubRequest):
     """
     Applies official ICC Concussion Replacement (ICC Playing Condition 1.2.7):
@@ -3281,7 +3294,7 @@ async def apply_concussion_sub(match_id: str, req: ConcussionSubRequest):
     finally:
         await conn.close()
 
-@app.post("/api/matches/{match_id}/weather")
+@app.post("/api/matches/{match_id}/weather", dependencies=[Depends(require_admin)])
 async def update_match_weather(match_id: str, req: WeatherUpdateRequest):
     """
     Updates weather conditions, rain delay, and calculates DLS revised targets / par scores.
@@ -3455,7 +3468,7 @@ async def get_live_cricket_score(score: Optional[str] = None, id: Optional[str] 
         return PlainTextResponse(content=tree_view, media_type="text/plain; charset=utf-8")
     return data
 
-@app.post("/api/matches/{match_id}/bind-cricbuzz")
+@app.post("/api/matches/{match_id}/bind-cricbuzz", dependencies=[Depends(require_admin)])
 async def bind_cricbuzz_match(match_id: str, req: BindCricbuzzRequest):
     """
     Scrapes live Cricbuzz match scorecard using BeautifulSoup,
@@ -3465,7 +3478,7 @@ async def bind_cricbuzz_match(match_id: str, req: BindCricbuzzRequest):
     invalidate_match_response_cache(match_id)
     return res
 
-@app.post("/api/matches/{match_id}/delivery")
+@app.post("/api/matches/{match_id}/delivery", dependencies=[Depends(require_admin)])
 async def step_delivery(match_id: str):
     """
     Triggers arrival of next live delivery, executes Stage 4 live inference, logs delivery,
@@ -3475,7 +3488,7 @@ async def step_delivery(match_id: str):
     invalidate_match_response_cache(match_id)
     return res
 
-@app.post("/api/matches/{match_id}/reset-to-ball-one")
+@app.post("/api/matches/{match_id}/reset-to-ball-one", dependencies=[Depends(require_admin)])
 async def reset_match_to_ball_one(match_id: str):
     """
     Rewinds match to Ball 1 of 1st innings so the user can stream delivery-by-delivery from the very start.
@@ -3485,7 +3498,7 @@ async def reset_match_to_ball_one(match_id: str):
     await ws_manager.broadcast({"type": "MATCH_RESET", "match_id": match_id})
     return res
 
-@app.post("/api/scraper/sync")
+@app.post("/api/scraper/sync", dependencies=[Depends(require_admin)])
 async def trigger_scraper_sync():
     """
     Forces immediate poll of schedules, squads, Playing XIs and scores from sources.
@@ -3495,7 +3508,7 @@ async def trigger_scraper_sync():
     await ws_manager.broadcast({"type": "SYNC_COMPLETED", "fixtures_count": len(fixtures)})
     return {"status": "ok", "message": f"Successfully synced {len(fixtures)} international fixtures."}
 
-@app.post("/api/scraper/url")
+@app.post("/api/scraper/url", dependencies=[Depends(require_admin)])
 async def ingest_url(req: ScrapeUrlRequest):
     """
     Extracts match details from pasted URL and adds/updates match.
@@ -3505,7 +3518,7 @@ async def ingest_url(req: ScrapeUrlRequest):
     await ws_manager.broadcast({"type": "URL_INGESTED", "data": res})
     return {"status": "ok", "extracted": res}
 
-@app.post("/api/simulator/reset")
+@app.post("/api/simulator/reset", dependencies=[Depends(require_admin)])
 async def reset_seed_data():
     """
     Resets all matches and deliveries back to fresh seeded benchmark.
@@ -3515,7 +3528,7 @@ async def reset_seed_data():
     await ws_manager.broadcast({"type": "RESET_ALL"})
     return {"status": "ok", "message": "Database reset to benchmark multi-stage matches."}
 
-@app.post("/api/series/propagate-squads")
+@app.post("/api/series/propagate-squads", dependencies=[Depends(require_admin)])
 async def api_propagate_series_squads():
     """
     Propagates official 15-player squads across all matches of bilateral tour series.
@@ -3736,7 +3749,7 @@ async def get_model_learning_ledger():
     finally:
         await conn.close()
 
-@app.post("/api/models/trigger-learning/{match_id}")
+@app.post("/api/models/trigger-learning/{match_id}", dependencies=[Depends(require_admin)])
 async def trigger_model_learning(match_id: str):
     """
     Manually triggers the online self-learning loop for a completed or simulated match.
@@ -3791,7 +3804,7 @@ def api_parse_cricapi_match_state(payload: Dict[str, Any]):
     ctx = parse_cricapi_match_state(payload)
     return ctx.model_dump()
 
-@app.post("/api/cricapi/sync-live")
+@app.post("/api/cricapi/sync-live", dependencies=[Depends(require_admin)])
 async def sync_cricapi_live_to_matches():
     """
     Syncs live senior international matches from CricketData.org (paid key) into SQLite,
@@ -3809,7 +3822,7 @@ async def sync_cricapi_live_to_matches():
         await conn.close()
 
 
-@app.post("/api/cricapi/sync-schedule-xi")
+@app.post("/api/cricapi/sync-schedule-xi", dependencies=[Depends(require_admin)])
 async def sync_cricapi_schedule_xi(cricapi_id: Optional[str] = None, force: bool = False):
     """
     Syncs CricAPI schedule, venue, and confirmed Playing 11 into SQLite, computing Stage 3

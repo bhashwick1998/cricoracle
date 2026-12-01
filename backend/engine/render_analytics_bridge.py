@@ -10,10 +10,13 @@ Connects CricOracle with Render.com's Senior International Cricket Intelligence 
 import os
 import re
 import json
+import logging
 import tempfile
 import urllib.request
 from datetime import datetime, timezone
 from typing import Dict, Any, Optional, List, Tuple
+
+logger = logging.getLogger("render_analytics_bridge")
 
 RENDER_BASE_URL = "https://cricket-analytics-ghpv.onrender.com"
 DATA_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), "data")
@@ -150,8 +153,8 @@ def _load_lookup() -> Dict[str, Any]:
             with open(LOOKUP_FILE, 'r', encoding='utf-8') as f:
                 _memory_lookup = json.load(f)
                 return _memory_lookup
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning("Failed to load lookup cache %s: %s", LOOKUP_FILE, exc)
     _memory_lookup = {}
     return _memory_lookup
 
@@ -166,8 +169,8 @@ def _load_players_cache(fmt: str = "TEST") -> Dict[str, Any]:
             with open(file_path, 'r', encoding='utf-8') as f:
                 _memory_players[fmt_key] = json.load(f)
                 return _memory_players[fmt_key]
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning("Failed to load players cache %s: %s", file_path, exc)
     _memory_players[fmt_key] = {}
     return _memory_players[fmt_key]
 
@@ -182,8 +185,8 @@ def _load_adapt_cache(fmt: str = "TEST") -> Dict[str, Any]:
             with open(file_path, 'r', encoding='utf-8') as f:
                 _memory_adapt[fmt_key] = json.load(f)
                 return _memory_adapt[fmt_key]
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning("Failed to load adapt cache %s: %s", file_path, exc)
     _memory_adapt[fmt_key] = {}
     return _memory_adapt[fmt_key]
 
@@ -196,8 +199,8 @@ def _load_duels_cache() -> Dict[str, Any]:
             with open(DUELS_CACHE_FILE, 'r', encoding='utf-8') as f:
                 _memory_duels = json.load(f)
                 return _memory_duels
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning("Failed to load duels cache %s: %s", DUELS_CACHE_FILE, exc)
     _memory_duels = {}
     return _memory_duels
 
@@ -209,11 +212,12 @@ def _save_duels_cache(cache: Dict[str, Any]):
             with os.fdopen(fd, 'w', encoding='utf-8') as f:
                 json.dump(cache, f, indent=2)
             os.replace(tmp_name, DUELS_CACHE_FILE)
-        except Exception:
+        except Exception as exc:
+            logger.warning("Failed writing duels cache %s: %s", DUELS_CACHE_FILE, exc)
             if os.path.exists(tmp_name):
                 os.remove(tmp_name)
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.warning("Failed preparing duels cache dir %s: %s", DATA_DIR, exc)
 
 def resolve_render_player_id(player_name_or_id: str, team_country: Optional[str] = None) -> Optional[str]:
     """
