@@ -792,6 +792,52 @@ class TestStage4StabilityAndStage3P0(unittest.TestCase):
         self.assertIn("Target Projected: 129 runs", sp["live_projection"]["live_status_narrative"])
         self.assertEqual(sp["live_whiteball_progression"]["innings_1"]["projected_target"], 129)
 
+    def test_test_innings_4_rain_halt_increases_draw_probability(self):
+        from backend.engine.stage4_live import calculate_stage4_live
+
+        common_kwargs = dict(
+            innings=4,
+            score=115,
+            wickets=1,
+            overs=52,
+            balls=0,
+            target=418,
+            striker={"name": "S Gill", "balls_faced": 45, "batting_hand": "right", "bat_score": 68.0},
+            non_striker={"name": "Y Jaiswal", "balls_faced": 60, "batting_hand": "left", "bat_score": 72.0},
+            bowler={"name": "T Southee", "bowling_style": "RFM", "bowl_score": 70.0},
+            team_a_batting=False,
+            p0_pre_match=48.0,
+            previous_p_team_a=36.0,
+            dugout_players=[],
+            bowlers_list=[],
+            match_format="TEST",
+            live_pitch_type="balanced",
+            innings_1_score=356,
+            innings_2_score=246,
+            match_day=5,
+            is_stumps=False,
+            previous_p_draw=2.0,
+            is_progress_step=True,
+        )
+        dry_res = calculate_stage4_live(**common_kwargs, overs_lost=0.0, weather_report=None, commentary="Day 5: 1st Session")
+        rain_res = calculate_stage4_live(
+            **common_kwargs,
+            overs_lost=24.0,
+            weather_report={
+                "condition": "HEAVY_RAIN_STOPPAGE",
+                "weather_metrics": {
+                    "is_live_interruption": True,
+                    "rain_probability_pct": 88.0,
+                    "precipitation_mm_hr": 4.2,
+                    "cloud_cover_pct": 95.0,
+                },
+            },
+            commentary="Day 5: Play halted due to rain, covers on",
+        )
+        self.assertGreater(rain_res["p_draw"], dry_res["p_draw"] + 20.0)
+        self.assertGreaterEqual(rain_res["p_draw"], 45.0)
+        self.assertAlmostEqual(rain_res["p_team_a"] + rain_res["p_team_b"] + rain_res["p_draw"], 100.0, delta=0.3)
+
 
 if __name__ == "__main__":
     unittest.main()

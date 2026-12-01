@@ -1208,6 +1208,9 @@ class CricApiSquadProvider:
                     )
 
                     tgt_runs = ctx.revised_target or ctx.target_runs or db_m.get("target_runs")
+                    if (fmt or db_m.get("format") or "").upper() == "TEST" and inn_val == 4 and not tgt_runs:
+                        if i1_runs is not None and i2_runs is not None and db_m.get("innings_3_score") is not None:
+                            tgt_runs = int(i1_runs) + int(db_m.get("innings_3_score")) - int(i2_runs) + 1
                     dls_tgt = ctx.revised_target if ctx.is_dls_applied else db_m.get("dls_target")
                     ov_lost = max(0.0, ctx.standard_max_overs - ctx.revised_max_overs) if ctx.is_reduced_overs else float(db_m.get("overs_lost") or 0.0)
                     weather_cond = "RAIN_DELAY" if (ctx.is_interrupted and not ctx.is_abandoned) else ("WASHED_OUT" if ctx.is_abandoned else (db_m.get("weather_condition") or "CLEAR"))
@@ -1398,7 +1401,14 @@ class CricApiSquadProvider:
 
                             # Live Weather + Dew Intelligence
                             is_dn_prov = bool(db_m.get("is_day_night")) if db_m.get("is_day_night") is not None else (match_format != "TEST")
-                            live_w_bundle = get_venue_live_weather_bundle(v_name_hint, match_format)
+                            live_w_bundle = get_venue_live_weather_bundle(v_name_hint, match_format) or {}
+                            if isinstance(live_w_bundle, dict):
+                                if ctx.is_interrupted and not ctx.is_abandoned:
+                                    live_w_bundle["is_live_interruption"] = True
+                                    live_w_bundle["condition"] = weather_cond
+                                    live_w_bundle["rain_probability_pct"] = max(float(live_w_bundle.get("rain_probability_pct") or 0.0), 80.0)
+                                elif db_m.get("rain_probability_pct") is not None:
+                                    live_w_bundle.setdefault("rain_probability_pct", float(db_m.get("rain_probability_pct") or 0.0))
                             inn1_sum_prov = {"runs": i1_runs, "overs": float(i1_ovs or (20.0 if "T20" in match_format else 50.0))} if i1_runs else None
                             dew_eval_prov = LiveDewDetector.detect_live_dew(
                                 venue_id=v_name_hint or v_id,
@@ -1433,7 +1443,7 @@ class CricApiSquadProvider:
                                 wickets=wkts,
                                 overs=ovs,
                                 balls=balls,
-                                target=tgt_runs if match_format != "TEST" else None,
+                                target=tgt_runs if (match_format != "TEST" or inn_val == 4) else None,
                                 striker=active_dugout[0] if active_dugout else {"balls_faced": 10, "batting_hand": "right"},
                                 non_striker=active_dugout[1] if len(active_dugout) > 1 else {"balls_faced": 5, "batting_hand": "right"},
                                 bowler=eff_bowlers[0] if eff_bowlers else {"bowling_style": "RF"},
@@ -1470,7 +1480,12 @@ class CricApiSquadProvider:
                                 weather_report=live_w_bundle,
                             )
 
-                            if (is_stumps or not step_prog) and not first_live_hydration:
+                            rain_draw_bump = (
+                                match_format == "TEST"
+                                and (ctx.is_interrupted or weather_cond in ("RAIN_DELAY", "HEAVY_RAIN_STOPPAGE"))
+                                and float(stage4_res.get("p_draw") or 0.0) > float(db_m.get("p_draw") or 0.0) + 1.0
+                            )
+                            if (is_stumps or not step_prog) and not first_live_hydration and not rain_draw_bump:
                                 from ...engine.stage4_live import resolve_break_frozen_probs
                                 new_p_a, new_p_b, new_p_draw = resolve_break_frozen_probs(db_m, stage4_res, match_format)
                                 new_wpa = 0.0
@@ -1478,7 +1493,7 @@ class CricApiSquadProvider:
                                 new_p_a = stage4_res.get("p_team_a", float(db_m.get("p_team_a") or 50.0))
                                 new_p_b = stage4_res.get("p_team_b", float(db_m.get("p_team_b") or 50.0))
                                 new_p_draw = stage4_res.get("p_draw", 0.0) if match_format == "TEST" else 0.0
-                                new_wpa = 0.0 if (is_stumps or (innings_changed and runs == 0 and wkts == 0)) else stage4_res.get("wpa", 0.0)
+                                new_wpa = 0.0 if (is_stumps or not step_prog or (innings_changed and runs == 0 and wkts == 0)) else stage4_res.get("wpa", 0.0)
                             new_par = stage4_res.get("par_score_projected", stage4_res.get("projected_score", float(db_m.get("par_score_projected") or 0)))
                             new_par_min = stage4_res.get("par_score_min", db_m.get("par_score_min"))
                             new_par_max = stage4_res.get("par_score_max", db_m.get("par_score_max"))

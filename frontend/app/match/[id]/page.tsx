@@ -4,6 +4,7 @@ import React, { useState, useEffect, useRef, use } from "react";
 import Link from "next/link";
 import TeamFlag from "@/components/TeamFlag";
 import { getTeamMeta, formatDateTime, formatKickoffCountdown } from "@/lib/teamUtils";
+import { useAdminAuth } from "@/lib/adminAuth";
 
 const formatCommentaryLine = (text: string) =>
   String(text || "").replace(/^(\d+\.\d+)([WNB])(?=[A-Za-z])/, "$1 $2 • ");
@@ -110,8 +111,11 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
   const [squadFilter, setSquadFilter] = useState<"all" | "xi" | "bench">("all");
   const [weatherSimLoading, setWeatherSimLoading] = useState(false);
   const [weatherFeedback, setWeatherFeedback] = useState<string | null>(null);
+  const { isAdmin } = useAdminAuth();
   const [selectedInjuredPlayerId, setSelectedInjuredPlayerId] = useState<string>("");
   const [concussionCandidates, setConcussionCandidates] = useState<any[]>([]);
+  const [selectedPreviewSubId, setSelectedPreviewSubId] = useState<string>("");
+  const [autoConcussionPreview, setAutoConcussionPreview] = useState<any>(null);
   const [concussionLoadingCandidates, setConcussionLoadingCandidates] = useState(false);
   const [concussionSubmitting, setConcussionSubmitting] = useState(false);
   const [concussionSuccess, setConcussionSuccess] = useState<string | null>(null);
@@ -352,7 +356,11 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
       const res = await fetch(apiUrl(`/api/matches/${id}/concussion-candidates?player_id=${playerId}`));
       if (res.ok) {
         const json = await res.json();
-        setConcussionCandidates(json.ranked_substitutes || []);
+        const cands = json.ranked_substitutes || [];
+        setConcussionCandidates(cands);
+        const autoSub = json.auto_selected_replacement || cands[0] || null;
+        setAutoConcussionPreview(autoSub);
+        setSelectedPreviewSubId(autoSub?.candidate_id ? String(autoSub.candidate_id) : "");
       }
     } catch (e) {
       console.error("Failed to load concussion candidates:", e);
@@ -360,6 +368,20 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
       setConcussionLoadingCandidates(false);
     }
   };
+
+  useEffect(() => {
+    if (activeTab === "self_learning" && !learningLedgerData && !learningLedgerLoading) {
+      fetchLearningLedger();
+    }
+  }, [activeTab]);
+
+  useEffect(() => {
+    if (activeTab !== "nlp") return;
+    const timer = setTimeout(() => {
+      handleRunNlpParse();
+    }, 450);
+    return () => clearTimeout(timer);
+  }, [activeTab, nlpInputText, nlpPlayerName, nlpExpectedRuns]);
 
   const handleExecuteConcussionSub = async (teamId: string, injuredId: string, subId: string) => {
     setConcussionSubmitting(true);
@@ -1407,32 +1429,34 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
             </div>
           </div>
 
-          {/* Automated Multi-Stage Engine State Machine Controls */}
-          <div className="mt-5 pt-4 border-t border-slate-800 flex flex-wrap items-center justify-between gap-3 text-xs">
-            <div className="flex items-center gap-2 text-slate-400">
-              <Sliders className="w-4 h-4 text-cyan-400" />
-              <span className="font-semibold text-slate-300">Model Progression Stage:</span>
+          {/* Automated Multi-Stage Engine State Machine Controls (Admin Only) */}
+          {isAdmin && (
+            <div className="mt-5 pt-4 border-t border-slate-800 flex flex-wrap items-center justify-between gap-3 text-xs">
+              <div className="flex items-center gap-2 text-slate-400">
+                <Sliders className="w-4 h-4 text-cyan-400" />
+                <span className="font-semibold text-slate-300">Model Progression Stage:</span>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {[
+                  { key: "XI_AND_TOSS_LOCKED", label: "3. XI & Toss Locked" },
+                  { key: "LIVE_BALL_BY_BALL", label: "4. Live In-Play" },
+                ].map((s) => (
+                  <button
+                    key={s.key}
+                    onClick={() => handleTransitionState(s.key)}
+                    disabled={stateTransitioning}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition border ${
+                      match.state === s.key
+                        ? "bg-cyan-500/20 text-cyan-300 border-cyan-500"
+                        : "bg-slate-900 text-slate-400 hover:text-slate-200 border-slate-800"
+                    }`}
+                  >
+                    {s.label}
+                  </button>
+                ))}
+              </div>
             </div>
-            <div className="flex flex-wrap items-center gap-1.5">
-              {[
-                { key: "XI_AND_TOSS_LOCKED", label: "3. XI & Toss Locked" },
-                { key: "LIVE_BALL_BY_BALL", label: "4. Live In-Play" },
-              ].map((s) => (
-                <button
-                  key={s.key}
-                  onClick={() => handleTransitionState(s.key)}
-                  disabled={stateTransitioning}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition border ${
-                    match.state === s.key
-                      ? "bg-cyan-500/20 text-cyan-300 border-cyan-500"
-                      : "bg-slate-900 text-slate-400 hover:text-slate-200 border-slate-800"
-                  }`}
-                >
-                  {s.label}
-                </button>
-              ))}
-            </div>
-          </div>
+          )}
 
           {/* Multi-Stage Engine Intelligence Pipeline (Stage 1 Macro Prior -> Stage 2 Squad Depth -> Stage 3 Locked P₀ -> Stage 4 Live WinViz) */}
           <div className="mt-5 p-5 rounded-2xl bg-gradient-to-br from-slate-950/90 via-[#0a101f] to-slate-900/90 border border-slate-800 shadow-xl space-y-3">
@@ -6601,14 +6625,16 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
                   Always extracts the official available squad released by cricket boards for the <span className="text-cyan-300 font-bold">{match.format}</span> format, mapped via Entity Resolution & Debutant Priors.
                 </p>
               </div>
-              <button
-                onClick={handleSyncSquad}
-                disabled={syncingSquad}
-                className="px-3 py-1.5 rounded-xl bg-cyan-600/20 hover:bg-cyan-600 text-cyan-300 hover:text-white border border-cyan-500/40 text-xs font-bold flex items-center gap-1.5 transition shrink-0 shadow-sm"
-              >
-                <RefreshCw className={`w-3.5 h-3.5 ${syncingSquad ? "animate-spin" : ""}`} />
-                <span>{syncingSquad ? "Extracting..." : "Re-Sync from Sources"}</span>
-              </button>
+              {isAdmin && (
+                <button
+                  onClick={handleSyncSquad}
+                  disabled={syncingSquad}
+                  className="px-3 py-1.5 rounded-xl bg-cyan-600/20 hover:bg-cyan-600 text-cyan-300 hover:text-white border border-cyan-500/40 text-xs font-bold flex items-center gap-1.5 transition shrink-0 shadow-sm"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${syncingSquad ? "animate-spin" : ""}`} />
+                  <span>{syncingSquad ? "Extracting..." : "Re-Sync from Sources"}</span>
+                </button>
+              )}
             </div>
 
             {/* Concussion Substitution Success Alert */}
@@ -6716,7 +6742,7 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
               <div className="grid grid-cols-1 md:grid-cols-3 gap-3 items-end mb-4">
                 <div className="space-y-1">
                   <label className="text-[11px] font-bold text-slate-300 uppercase tracking-wider block">
-                    1. Select Injured Playing XI Player:
+                    1. Select Player to Compare / Replace:
                   </label>
                   <select
                     value={selectedInjuredPlayerId}
@@ -6727,56 +6753,131 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
                       } else {
                         setSelectedInjuredPlayerId("");
                         setConcussionCandidates([]);
+                        setAutoConcussionPreview(null);
+                        setSelectedPreviewSubId("");
                       }
                     }}
                     className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-white text-xs font-semibold focus:outline-none focus:border-purple-500"
                   >
-                    <option value="">-- Choose Injured Playing XI Player --</option>
+                    <option value="">-- Choose Squad / Playing XI Player --</option>
                     {(selectedSquadTab === "team_a" ? team_a_squad : team_b_squad)
-                      .filter((p: any) => p.is_confirmed_xi === 1 || (match.state === "SQUAD_ANNOUNCED" && p.is_probable_xi === 1))
                       .map((p: any) => (
                         <option key={p.id || p.player_id} value={p.id || p.player_id}>
-                          {p.name} ({p.role?.replace(/_/g, " ")} • {p.bowling_style || "N/A"})
+                          {p.name} ({p.is_confirmed_xi === 1 ? "Playing XI" : "Bench"} • {p.role?.replace(/_/g, " ")} • {p.bowling_style || "N/A"})
                         </option>
                       ))}
                   </select>
                 </div>
 
-                <div className="space-y-1">
-                  <label className="text-[11px] font-bold text-slate-300 uppercase tracking-wider block">
-                    2. Medical Assessment / Referee Notes:
-                  </label>
-                  <input
-                    type="text"
-                    value={concussionNotes}
-                    onChange={(e) => setConcussionNotes(e.target.value)}
-                    placeholder="e.g. Helmet strike at 32.4 overs, diagnosed concussion"
-                    className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-white text-xs placeholder-slate-500 focus:outline-none focus:border-purple-500"
-                  />
-                </div>
+                {isAdmin && (
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-bold text-slate-300 uppercase tracking-wider block">
+                      2. Medical Assessment / Referee Notes:
+                    </label>
+                    <input
+                      type="text"
+                      value={concussionNotes}
+                      onChange={(e) => setConcussionNotes(e.target.value)}
+                      placeholder="e.g. Helmet strike at 32.4 overs, diagnosed concussion"
+                      className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-white text-xs placeholder-slate-500 focus:outline-none focus:border-purple-500"
+                    />
+                  </div>
+                )}
 
                 <div>
-                  <button
-                    onClick={() => {
-                      if (selectedInjuredPlayerId) {
-                        handleFetchConcussionCandidates(selectedInjuredPlayerId);
-                      }
-                    }}
-                    disabled={!selectedInjuredPlayerId || concussionLoadingCandidates}
-                    className="w-full px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-bold transition flex items-center justify-center gap-1.5 shadow-md shadow-purple-600/20 disabled:opacity-50"
-                  >
-                    <RefreshCw className={`w-3.5 h-3.5 ${concussionLoadingCandidates ? "animate-spin" : ""}`} />
-                    <span>{concussionLoadingCandidates ? "Evaluating Reserves..." : "Calculate Like-for-Like Compatibility"}</span>
-                  </button>
+                  {isAdmin ? (
+                    <button
+                      onClick={() => {
+                        if (selectedInjuredPlayerId) {
+                          handleFetchConcussionCandidates(selectedInjuredPlayerId);
+                        }
+                      }}
+                      disabled={!selectedInjuredPlayerId || concussionLoadingCandidates}
+                      className="w-full px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-bold transition flex items-center justify-center gap-1.5 shadow-md shadow-purple-600/20 disabled:opacity-50"
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 ${concussionLoadingCandidates ? "animate-spin" : ""}`} />
+                      <span>{concussionLoadingCandidates ? "Evaluating Reserves..." : "Calculate Like-for-Like Compatibility"}</span>
+                    </button>
+                  ) : (
+                    <div className="px-3 py-2 rounded-xl bg-purple-950/40 border border-purple-800/50 text-[11px] text-purple-200 flex items-center gap-2">
+                      <RefreshCw className={`w-3.5 h-3.5 text-purple-400 ${concussionLoadingCandidates ? "animate-spin" : ""}`} />
+                      <span>
+                        {concussionLoadingCandidates
+                          ? "Auto-evaluating like-for-like & win probability impact..."
+                          : "Read-Only Comparison Mode • Select any player to auto-compare"}
+                      </span>
+                    </div>
+                  )}
                 </div>
               </div>
+
+              {/* Auto-Detected Replacement & Win Probability / Score Projection Preview */}
+              {concussionCandidates.length > 0 && (() => {
+                const activePreview =
+                  concussionCandidates.find((c: any) => String(c.candidate_id) === String(selectedPreviewSubId)) ||
+                  autoConcussionPreview ||
+                  concussionCandidates[0];
+                const replacedPlayer = (selectedSquadTab === "team_a" ? team_a_squad : team_b_squad).find(
+                  (p: any) => String(p.id || p.player_id) === String(selectedInjuredPlayerId)
+                );
+                const prev = activePreview?.projection_preview;
+                return activePreview && prev ? (
+                  <div className="mt-4 p-4 rounded-2xl bg-gradient-to-r from-purple-950/60 via-slate-900/90 to-cyan-950/50 border border-purple-500/40 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <div className="flex items-center gap-2">
+                        <span className="px-2 py-0.5 rounded bg-purple-500/20 text-purple-300 border border-purple-500/40 text-[10px] font-bold uppercase">
+                          Auto-Detected Replacement Impact
+                        </span>
+                        <span className="text-slate-300">
+                          <strong className="text-rose-300">{replacedPlayer?.name || "Selected Player"}</strong>
+                          {" ──► "}
+                          <strong className="text-emerald-300">{activePreview.candidate_name}</strong>
+                          <span className="text-slate-400 ml-1.5 text-[11px]">
+                            ({activePreview.similarity_pct}% match • {activePreview.is_confirmed_xi === 1 ? "In Playing XI" : "Bench Reserve"})
+                          </span>
+                        </span>
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs font-mono">
+                      <div className="p-2.5 rounded-xl bg-slate-950/70 border border-slate-800">
+                        <div className="text-[10px] text-slate-400 font-sans">{match.team_a_id} Win Prob</div>
+                        <div className="text-sm font-black text-white">
+                          {prev.p_team_a}%{" "}
+                          <span className={`text-[10px] ${prev.win_prob_delta >= 0 ? "text-emerald-400" : "text-rose-400"}`}>
+                            ({prev.win_prob_delta >= 0 ? "+" : ""}{prev.win_prob_delta}%)
+                          </span>
+                        </div>
+                      </div>
+                      <div className="p-2.5 rounded-xl bg-slate-950/70 border border-slate-800">
+                        <div className="text-[10px] text-slate-400 font-sans">{match.team_b_id} Win Prob</div>
+                        <div className="text-sm font-black text-white">{prev.p_team_b}%</div>
+                      </div>
+                      {match.format === "TEST" && (
+                        <div className="p-2.5 rounded-xl bg-slate-950/70 border border-slate-800">
+                          <div className="text-[10px] text-slate-400 font-sans">Draw Prob</div>
+                          <div className="text-sm font-black text-amber-300">{prev.p_draw}%</div>
+                        </div>
+                      )}
+                      <div className="p-2.5 rounded-xl bg-slate-950/70 border border-slate-800">
+                        <div className="text-[10px] text-slate-400 font-sans">Projected Score</div>
+                        <div className="text-sm font-black text-cyan-300">
+                          ~{prev.projected_score}{" "}
+                          <span className={`text-[10px] ${prev.score_delta >= 0 ? "text-emerald-400" : "text-rose-400"}`}>
+                            ({prev.score_delta >= 0 ? "+" : ""}{prev.score_delta})
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                ) : null;
+              })()}
 
               {/* Ranked Candidates Table */}
               {concussionCandidates.length > 0 && (
                 <div className="mt-4 pt-3 border-t border-slate-800 space-y-3">
                   <div className="flex items-center justify-between text-xs">
                     <span className="font-bold text-white">
-                      Ranked Bench Substitutes for {(selectedSquadTab === "team_a" ? team_a_squad : team_b_squad).find((p: any) => (p.id || p.player_id) === selectedInjuredPlayerId)?.name}:
+                      Ranked Squad &amp; Bench Comparisons for {(selectedSquadTab === "team_a" ? team_a_squad : team_b_squad).find((p: any) => (p.id || p.player_id) === selectedInjuredPlayerId)?.name}:
                     </span>
                     <span className="text-slate-400 text-[11px]">
                       Threshold for Referee Approval: <strong className="text-emerald-400 font-mono">≥ 72.0% Similarity</strong>
@@ -6786,24 +6887,37 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
                   <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
                     {concussionCandidates.map((cand: any) => {
                       const isApproved = cand.referee_status === "APPROVED_LIKE_FOR_LIKE";
+                      const isPreviewSelected = String(cand.candidate_id) === String(selectedPreviewSubId);
                       return (
                         <div
                           key={cand.candidate_id}
-                          className={`p-3.5 rounded-2xl border transition flex flex-col justify-between ${
-                            isApproved
+                          onClick={() => setSelectedPreviewSubId(String(cand.candidate_id))}
+                          className={`p-3.5 rounded-2xl border transition flex flex-col justify-between cursor-pointer ${
+                            isPreviewSelected
+                              ? "bg-slate-900 border-purple-500 ring-1 ring-purple-500/50 shadow-lg shadow-purple-950/40"
+                              : isApproved
                               ? "bg-slate-900/90 border-emerald-600/70 shadow-lg shadow-emerald-950/30"
-                              : "bg-slate-900/60 border-slate-800 opacity-80"
+                              : "bg-slate-900/60 border-slate-800 opacity-85 hover:opacity-100"
                           }`}
                         >
                           <div>
                             <div className="flex items-center justify-between text-xs mb-1.5">
-                              <span className={`px-2 py-0.5 rounded text-[10px] font-bold font-mono border ${
-                                isApproved
-                                  ? "bg-emerald-950 text-emerald-300 border-emerald-800"
-                                  : "bg-amber-950 text-amber-300 border-amber-800"
-                              }`}>
-                                {isApproved ? "✓ APPROVED LIKE-FOR-LIKE" : "⚠ REQUIRES SANCTION"}
-                              </span>
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <span className={`px-2 py-0.5 rounded text-[10px] font-bold font-mono border ${
+                                  isApproved
+                                    ? "bg-emerald-950 text-emerald-300 border-emerald-800"
+                                    : "bg-amber-950 text-amber-300 border-amber-800"
+                                }`}>
+                                  {isApproved ? "✓ APPROVED LIKE-FOR-LIKE" : "⚠ REQUIRES SANCTION"}
+                                </span>
+                                <span className={`px-1.5 py-0.5 rounded text-[9px] font-bold border ${
+                                  cand.is_confirmed_xi === 1
+                                    ? "bg-cyan-950/70 text-cyan-300 border-cyan-800"
+                                    : "bg-slate-800 text-slate-300 border-slate-700"
+                                }`}>
+                                  {cand.is_confirmed_xi === 1 ? "Playing XI" : "Bench"}
+                                </span>
+                              </div>
                               <span className="font-mono font-black text-sm text-white">
                                 {cand.similarity_pct}%
                               </span>
@@ -6822,21 +6936,28 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
                             </div>
                           </div>
 
-                          <button
-                            onClick={() => {
-                              const tId = (selectedSquadTab === "team_a" ? match.team_a_id : match.team_b_id);
-                              handleExecuteConcussionSub(tId, selectedInjuredPlayerId, cand.candidate_id);
-                            }}
-                            disabled={concussionSubmitting}
-                            className={`w-full py-1.5 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 shadow ${
-                              isApproved
-                                ? "bg-emerald-600 hover:bg-emerald-500 text-white shadow-emerald-600/20"
-                                : "bg-amber-600 hover:bg-amber-500 text-white"
-                            }`}
-                          >
-                            <UserCheck className="w-3.5 h-3.5" />
-                            <span>{concussionSubmitting ? "Executing Sub..." : "Sub In Player"}</span>
-                          </button>
+                          {isAdmin ? (
+                            <button
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                const tId = (selectedSquadTab === "team_a" ? match.team_a_id : match.team_b_id);
+                                handleExecuteConcussionSub(tId, selectedInjuredPlayerId, cand.candidate_id);
+                              }}
+                              disabled={concussionSubmitting}
+                              className={`w-full py-1.5 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 shadow ${
+                                isApproved
+                                  ? "bg-emerald-600 hover:bg-emerald-500 text-white shadow-emerald-600/20"
+                                  : "bg-amber-600 hover:bg-amber-500 text-white"
+                              }`}
+                            >
+                              <UserCheck className="w-3.5 h-3.5" />
+                              <span>{concussionSubmitting ? "Executing Sub..." : "Sub In Player"}</span>
+                            </button>
+                          ) : (
+                            <div className="w-full py-1.5 rounded-xl bg-slate-950/70 border border-slate-800 text-[10px] font-bold text-center text-slate-300">
+                              {isPreviewSelected ? "✓ Previewing Impact Above" : "Click to Compare Impact"}
+                            </div>
+                          )}
                         </div>
                       );
                     })}
@@ -7289,16 +7410,18 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2">
-                  <button
-                    onClick={() => fetchLearningLedger()}
-                    disabled={learningLedgerLoading}
-                    className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-black text-xs font-black transition flex items-center gap-1.5 shadow-lg shadow-amber-500/20 disabled:opacity-50"
-                  >
-                    <RefreshCw className={`w-3.5 h-3.5 ${learningLedgerLoading ? "animate-spin" : ""}`} />
-                    <span>Sync Learning Ledger</span>
-                  </button>
-                </div>
+                {isAdmin && (
+                  <div className="flex items-center gap-2">
+                    <button
+                      onClick={() => fetchLearningLedger()}
+                      disabled={learningLedgerLoading}
+                      className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-black text-xs font-black transition flex items-center gap-1.5 shadow-lg shadow-amber-500/20 disabled:opacity-50"
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 ${learningLedgerLoading ? "animate-spin" : ""}`} />
+                      <span>Sync Learning Ledger</span>
+                    </button>
+                  </div>
+                )}
               </div>
 
               {/* Top 4 Real-time Learning Metric Gauges */}
@@ -7527,15 +7650,17 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
                     <span>Scrape Cricbuzz</span>
                   </button>
 
-                  <button
-                    onClick={handleBindCricbuzz}
-                    disabled={cricbuzzLoading}
-                    title="Scrapes and updates the active live match in CricOracle with real-time WinViz recalculation"
-                    className="px-4 py-2.5 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-bold transition flex items-center justify-center gap-2 shadow-lg shadow-cyan-600/20"
-                  >
-                    <Zap className="w-3.5 h-3.5" />
-                    <span>Bind to Live Telemetry</span>
-                  </button>
+                  {isAdmin && (
+                    <button
+                      onClick={handleBindCricbuzz}
+                      disabled={cricbuzzLoading}
+                      title="Scrapes and updates the active live match in CricOracle with real-time WinViz recalculation"
+                      className="px-4 py-2.5 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-bold transition flex items-center justify-center gap-2 shadow-lg shadow-cyan-600/20"
+                    >
+                      <Zap className="w-3.5 h-3.5" />
+                      <span>Bind to Live Telemetry</span>
+                    </button>
+                  )}
                 </div>
 
                 {/* Quick Match ID Presets */}
@@ -7706,16 +7831,18 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
                   </p>
                 </div>
 
-                <div className="flex items-center gap-3">
-                  <button
-                    onClick={() => handleRunNlpParse()}
-                    disabled={nlpLoading}
-                    className="px-4 py-2.5 rounded-xl font-bold text-xs bg-violet-600 hover:bg-violet-500 text-white shadow-lg shadow-violet-600/30 transition flex items-center gap-2 disabled:opacity-50"
-                  >
-                    <RefreshCw className={`w-3.5 h-3.5 ${nlpLoading ? "animate-spin" : ""}`} />
-                    <span>{nlpLoading ? "Parsing..." : "Re-Analyze Input"}</span>
-                  </button>
-                </div>
+                {isAdmin && (
+                  <div className="flex items-center gap-3">
+                    <button
+                      onClick={() => handleRunNlpParse()}
+                      disabled={nlpLoading}
+                      className="px-4 py-2.5 rounded-xl font-bold text-xs bg-violet-600 hover:bg-violet-500 text-white shadow-lg shadow-violet-600/30 transition flex items-center gap-2 disabled:opacity-50"
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 ${nlpLoading ? "animate-spin" : ""}`} />
+                      <span>{nlpLoading ? "Parsing..." : "Re-Analyze Input"}</span>
+                    </button>
+                  </div>
+                )}
               </div>
             </div>
 

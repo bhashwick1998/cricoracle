@@ -1205,6 +1205,8 @@ def run_live_vectorized_monte_carlo(
     rng_override_seed: Optional[str] = None,
     batting_squad: Optional[List[Dict[str, Any]]] = None,
     bowling_squad: Optional[List[Dict[str, Any]]] = None,
+    weather_report: Optional[Dict[str, Any]] = None,
+    commentary: Optional[str] = None,
 ) -> Tuple[float, float, float]:
     """
     Sub-15ms vectorized Monte Carlo match simulation from current delivery to finish.
@@ -1251,6 +1253,43 @@ def run_live_vectorized_monte_carlo(
         total_overs_remaining = days_remaining * 90.0 + overs_rem_today
         if overs_lost > 0:
             total_overs_remaining = max(1.0, total_overs_remaining - float(overs_lost))
+
+        # Real-Time Weather & Time-Loss Draw Physics for Test Matches
+        w_metrics = (weather_report or {}).get("weather_metrics") or (weather_report or {})
+        w_cond = str((weather_report or {}).get("condition") or w_metrics.get("condition") or "").upper()
+        comm_l = str(commentary or "").lower()
+        rain_keywords = ("rain", "halted", "play stopped", "covers", "wet outfield", "bad light", "play suspended", "play delayed", "drizzle", "downpour", "washed out")
+        is_rain_halt = bool(
+            w_metrics.get("is_live_interruption")
+            or w_cond in ("RAIN_DELAY", "HEAVY_RAIN_STOPPAGE", "WASHED_OUT")
+            or any(kw in comm_l for kw in rain_keywords)
+        )
+        rain_prob_pct = float(w_metrics.get("rain_probability_pct") or 0.0)
+        precip_mm_hr = float(w_metrics.get("precipitation_mm_hr") or 0.0)
+        cloud_cover_pct = float(w_metrics.get("cloud_cover_pct") or 0.0)
+        if is_rain_halt and rain_prob_pct < 75.0:
+            rain_prob_pct = 75.0
+
+        expected_weather_overs_lost = 0.0
+        if is_rain_halt:
+            live_halt_loss = 15.0 + min(45.0, precip_mm_hr * 4.5 if precip_mm_hr > 0 else 10.0)
+            forecast_loss_frac = min(0.80, ((max(rain_prob_pct, 55.0) - 20.0) / 100.0) * (0.48 + 0.04 * min(10.0, precip_mm_hr)) + (0.08 if cloud_cover_pct >= 80.0 else 0.0))
+            expected_weather_overs_lost = max(live_halt_loss, total_overs_remaining * forecast_loss_frac)
+        elif rain_prob_pct >= 45.0 or precip_mm_hr > 0.5:
+            forecast_loss_frac = min(0.70, max(0.0, (rain_prob_pct - 30.0) / 100.0) * (0.40 + 0.04 * min(10.0, precip_mm_hr)) + (0.06 if cloud_cover_pct >= 80.0 else 0.0))
+            expected_weather_overs_lost = total_overs_remaining * forecast_loss_frac
+
+        effective_overs_remaining = max(0.5, total_overs_remaining - expected_weather_overs_lost)
+        p_washout_draw = 0.0
+        if is_rain_halt:
+            p_washout_draw = min(0.85, 0.28 + max(0.0, (rain_prob_pct - 50.0) / 100.0) * 0.60 + min(0.20, precip_mm_hr * 0.03))
+        elif rain_prob_pct >= 50.0:
+            p_washout_draw = min(0.65, max(0.0, (rain_prob_pct - 45.0) / 100.0) * 0.55)
+        if overs_lost > 0 and not is_rain_halt:
+            # Explicit overs already lost also constrains remaining time
+            total_overs_remaining = effective_overs_remaining
+        elif expected_weather_overs_lost > 0:
+            total_overs_remaining = effective_overs_remaining
 
         # Day-1 surface par & multi-day deterioration calibration across 5 canonical pitch archetypes
         pitch_type = canonicalize_pitch_type(live_pitch_type)
@@ -1310,6 +1349,9 @@ def run_live_vectorized_monte_carlo(
             tempo_mod = max(0.55, min(1.25, 1.0 - max(0.0, crr_test - 3.35) * 0.22 + max(0.0, 2.75 - crr_test) * 0.18))
             wkt_survival_boost = 0.05 if (current_wickets <= 1 and curr_ov_f >= 14.0) else (-0.03 * max(0, current_wickets - 2))
             draw_base = max(0.03, min(0.75, (0.50 * phys_draw + 0.50 * pitch_draw_prior) * parity_mod * tempo_mod + wkt_survival_boost))
+
+            if p_washout_draw > 0:
+                draw_base = 1.0 - (1.0 - draw_base) * (1.0 - p_washout_draw)
 
             p_draw_val = round(max(2.0, min(92.0, draw_base * 100.0)), 1)
             decisive_pool = 100.0 - p_draw_val
@@ -1383,6 +1425,8 @@ def run_live_vectorized_monte_carlo(
             expected_overs_needed = (wickets_remaining * active_opw) + (10.0 * base_overs_per_wicket)
             overs_deficit = expected_overs_needed - total_overs_remaining
             draw_base = 1.0 / (1.0 + math.exp(-overs_deficit / 35.0))
+            if p_washout_draw > 0:
+                draw_base = 1.0 - (1.0 - draw_base) * (1.0 - p_washout_draw)
             p_draw_val = round(max(2.0, min(98.0, draw_base * 100.0)), 1)
             if previous_p_draw is not None and curr_ov_f < 15.0 and current_wickets == 0:
                 draw_anchor_w = max(0.0, (1.0 - curr_ov_f / 15.0) * 0.75)
@@ -1508,8 +1552,12 @@ def run_live_vectorized_monte_carlo(
             rho = (8.0 * rem_wkts) / overs_avail
             excess_bottleneck = max(0.0, rho - 1.0)
 
-            base_draw = min(40.0, max(8.0, 18.2 + (overs_lost / 15.0) * 8.0))
-            draw_pct = round(min(62.0, max(6.0, (base_draw + excess_bottleneck * 63.5) * pitch_draw_mod)), 1)
+            eff_ov_lost_3 = float(overs_lost) + float(expected_weather_overs_lost)
+            base_draw = min(45.0, max(8.0, 18.2 + (eff_ov_lost_3 / 15.0) * 8.0))
+            draw_base_3 = min(0.88, max(0.06, ((base_draw + excess_bottleneck * 63.5) * pitch_draw_mod) / 100.0))
+            if p_washout_draw > 0:
+                draw_base_3 = 1.0 - (1.0 - draw_base_3) * (1.0 - p_washout_draw)
+            draw_pct = round(min(92.0, max(6.0, draw_base_3 * 100.0)), 1)
             p_draw_val = draw_pct
             decisive_pct = round(100.0 - draw_pct, 1)
 
@@ -1591,6 +1639,8 @@ def run_live_vectorized_monte_carlo(
 
             p_decisive = min(0.98, p_chase_raw + p_bowl_win_raw * (1.0 - p_chase_raw))
             draw_base = max(0.02, 1.0 - p_decisive)
+            if p_washout_draw > 0 and current_score < target:
+                draw_base = 1.0 - (1.0 - draw_base) * (1.0 - p_washout_draw)
 
             p_draw_val = round(max(2.0, min(98.0, draw_base * 100.0)), 1)
             decisive_pool = 100.0 - p_draw_val
@@ -2166,6 +2216,8 @@ def calculate_stage4_live(
         historical_venue_par=eff_hist_venue_par,
         batting_squad=eff_bat_squad,
         bowling_squad=eff_bowl_squad,
+        weather_report=weather_report,
+        commentary=commentary,
     )
 
     fmt = match_format.upper()

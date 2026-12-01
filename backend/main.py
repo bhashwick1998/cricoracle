@@ -2512,6 +2512,66 @@ async def get_match_detail(match_id: str, view: str = Query(default="full", patt
             pa_f = round(float(match_data["p_team_a"]), 1)
             pb_f = round(float(match_data["p_team_b"]), 1)
             pd_f = round(float(match_data.get("p_draw") or 0.0), 1) if match_data.get("format") == "TEST" else 0.0
+
+            # Real-time Test Draw Probability expansion when rain halt / weather interruption / overs lost is active
+            if match_data.get("format") == "TEST" and match_data.get("state") == "LIVE_BALL_BY_BALL":
+                status_l = f"{match_data.get('match_status_text') or ''} {match_data.get('last_event_description') or ''}".lower()
+                rain_kw_hit = any(k in status_l for k in ("rain", "halted", "play stopped", "covers", "wet outfield", "bad light", "play suspended", "play delayed", "drizzle"))
+                w_cond_db = str(match_data.get("weather_condition") or "").upper()
+                ov_lost_db = float(match_data.get("overs_lost") or 0.0)
+                rain_p_db = float((weather_eval.get("weather_metrics") or {}).get("rain_probability_pct") or match_data.get("rain_probability_pct") or 0.0)
+                if rain_kw_hit or w_cond_db in ("RAIN_DELAY", "HEAVY_RAIN_STOPPAGE", "WASHED_OUT") or ov_lost_db > 0 or rain_p_db >= 50.0:
+                    try:
+                        from .engine.stage4_live import run_live_vectorized_monte_carlo
+                        cur_ov_f = float(match_data.get("current_overs") or 0.0)
+                        cur_ov_int = int(cur_ov_f)
+                        cur_bl_int = int(match_data.get("current_balls") or round((cur_ov_f - cur_ov_int) * 6))
+                        w_rep_live = dict(weather_eval or {})
+                        if rain_kw_hit or w_cond_db in ("RAIN_DELAY", "HEAVY_RAIN_STOPPAGE"):
+                            w_rep_live["condition"] = w_cond_db if w_cond_db in ("RAIN_DELAY", "HEAVY_RAIN_STOPPAGE") else "HEAVY_RAIN_STOPPAGE"
+                            if isinstance(w_rep_live.get("weather_metrics"), dict):
+                                w_rep_live["weather_metrics"]["is_live_interruption"] = True
+                            else:
+                                w_rep_live["is_live_interruption"] = True
+                        mc_pa, mc_pb, mc_pd = run_live_vectorized_monte_carlo(
+                            innings=int(match_data.get("current_innings") or 1),
+                            current_score=int(match_data.get("current_score") or 0),
+                            current_wickets=int(match_data.get("current_wickets") or 0),
+                            current_overs=cur_ov_int,
+                            current_balls=cur_bl_int,
+                            target_runs=match_data.get("target_runs"),
+                            p0_pre_match=float(match_data.get("p0_pre_match") or 50.0),
+                            team_a_batting=(match_data.get("batting_team_id") == match_data.get("team_a_id")),
+                            team_a=str(match_data.get("team_a_id") or "Team A"),
+                            team_b=str(match_data.get("team_b_id") or "Team B"),
+                            n_sims=1200,
+                            match_format="TEST",
+                            live_pitch_type=detected_pitch,
+                            innings_1_score=match_data.get("innings_1_score"),
+                            innings_2_score=match_data.get("innings_2_score"),
+                            match_day=match_data.get("stumps_day"),
+                            is_stumps=bool(match_data.get("is_stumps")),
+                            previous_p_team_a=pa_f,
+                            previous_p_draw=pd_f,
+                            overs_lost=ov_lost_db,
+                            venue_name=match_data.get("venue_id"),
+                            weather_report=w_rep_live,
+                            commentary=status_l,
+                        )
+                        if mc_pd > pd_f + 1.0:
+                            pd_f = round(mc_pd, 1)
+                            decisive_rt = max(0.0, 100.0 - pd_f)
+                            denom_rt = pa_f + pb_f
+                            if denom_rt > 0:
+                                pa_f = round(decisive_rt * (pa_f / denom_rt), 1)
+                            else:
+                                pa_f = round(mc_pa, 1)
+                            pb_f = round(max(0.0, 100.0 - pd_f - pa_f), 1)
+                            if "test_weather_impact" in weather_eval:
+                                weather_eval["test_weather_impact"]["projected_draw_pct"] = pd_f
+                    except Exception:
+                        pass
+
             if match_data.get("format") == "TEST" and abs((pa_f + pb_f + pd_f) - 100.0) > 0.5:
                 pd_f = round(max(0.0, min(95.0, pd_f)), 1)
                 decisive = max(0.0, 100.0 - pd_f)
@@ -3019,9 +3079,11 @@ async def sync_match_live_score(match_id: str):
     return res
 
 @app.get("/api/matches/{match_id}/concussion-candidates")
-async def get_concussion_candidates(match_id: str, player_id: str):
+async def get_concussion_candidates(match_id: str, player_id: str, preview_sub_id: Optional[str] = None):
     """
-    Ranks bench reserves for a specified injured player according to ICC PC 1.2.7 like-for-like standards.
+    Ranks squad players (both bench reserves and Playing XI for comparison) for a specified player
+    according to ICC PC 1.2.7 like-for-like standards, and returns read-only what-if win probability
+    & score projection impact for the selected/top replacement without mutating the database.
     """
     conn = await get_db()
     try:
@@ -3040,22 +3102,65 @@ async def get_concussion_candidates(match_id: str, player_id: str):
                 raise HTTPException(status_code=404, detail="Player not found")
             inj_player = dict(p_row)
 
-        # Get available bench players of same team
-        bench_query = """
-            SELECT p.* FROM match_squads ms
+        # Get all non-subbed-out squad players of same team (both bench and Playing XI for comparison)
+        squad_query = """
+            SELECT p.*, ms.is_confirmed_xi FROM match_squads ms
             JOIN players p ON ms.player_id = p.id
-            WHERE ms.match_id = ? AND ms.team_id = ? AND ms.is_confirmed_xi = 0 AND ms.is_subbed_out = 0
+            WHERE ms.match_id = ? AND ms.team_id = ? AND ms.id != ? AND p.id != ? AND COALESCE(ms.is_subbed_out, 0) = 0
         """
-        async with conn.execute(bench_query, (match_id, inj_player["team_id"])) as c_b:
-            bench_players = [dict(r) for r in await c_b.fetchall()]
+        async with conn.execute(squad_query, (match_id, inj_player["team_id"], player_id, inj_player["id"])) as c_b:
+            squad_candidates = [dict(r) for r in await c_b.fetchall()]
 
+        xi_map = {str(p["id"]): int(p.get("is_confirmed_xi") or 0) for p in squad_candidates}
         m_format = match_data.get("format", "TEST")
         g_arch = get_ground_pitch_archetype(match_data.get("venue_id", ""), m_format)
-        ranked = rank_concussion_substitutes(inj_player, bench_players, g_arch)
+        ranked = rank_concussion_substitutes(inj_player, squad_candidates, g_arch)
+
+        # Annotate each candidate with Playing XI vs Bench status and read-only projection delta
+        base_pa = float(match_data.get("p_team_a") or 50.0)
+        base_pb = float(match_data.get("p_team_b") or 50.0)
+        base_pd = float(match_data.get("p_draw") or 0.0) if m_format == "TEST" else 0.0
+        base_proj = float(match_data.get("par_score_projected") or (320.0 if m_format == "TEST" else (270.0 if m_format == "ODI" else 170.0)))
+        is_team_a = (inj_player["team_id"] == match_data.get("team_a_id"))
+        inj_bat = float(inj_player.get("bat_score") or inj_player.get("t20_batting_avg") or 30.0)
+        inj_bowl = float(inj_player.get("bowl_score") or 50.0)
+
+        cand_by_id = {str(p["id"]): p for p in squad_candidates}
+        for cand in ranked:
+            cid = str(cand.get("candidate_id"))
+            cand["is_confirmed_xi"] = xi_map.get(cid, 0)
+            cp = cand_by_id.get(cid, {})
+            c_bat = float(cp.get("bat_score") or cp.get("t20_batting_avg") or 30.0)
+            c_bowl = float(cp.get("bowl_score") or 50.0)
+            bat_diff = (c_bat - inj_bat) * 0.28
+            bowl_diff = (c_bowl - inj_bowl) * 0.14
+            net_rating_shift = round((bat_diff + bowl_diff) * 0.18, 2)
+            signed_shift = net_rating_shift if is_team_a else -net_rating_shift
+            decisive_pool = max(5.0, 100.0 - base_pd) if m_format == "TEST" else 100.0
+            new_pa = round(max(1.0, min(decisive_pool - 1.0, base_pa + signed_shift)), 1)
+            new_pb = round(max(0.0, decisive_pool - new_pa), 1)
+            score_delta = round(bat_diff * 0.45, 1)
+            cand["projection_preview"] = {
+                "p_team_a": new_pa,
+                "p_team_b": new_pb,
+                "p_draw": round(base_pd, 1),
+                "projected_score": round(base_proj + score_delta),
+                "score_delta": score_delta,
+                "win_prob_delta": round(new_pa - base_pa, 1),
+            }
+
+        # Sort bench reserves first if equal, keeping similarity order primary
+        active_preview = None
+        if preview_sub_id:
+            active_preview = next((c for c in ranked if str(c.get("candidate_id")) == str(preview_sub_id)), None)
+        if not active_preview and ranked:
+            # Prefer highest-ranked bench substitute for auto-replacement preview
+            active_preview = next((c for c in ranked if c.get("is_confirmed_xi") == 0), ranked[0])
 
         return {
             "injured_player": inj_player,
             "ranked_substitutes": ranked,
+            "auto_selected_replacement": active_preview,
             "ground_pitch_archetype": g_arch,
             "format": m_format
         }

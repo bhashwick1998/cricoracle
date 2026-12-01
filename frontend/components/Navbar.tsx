@@ -9,8 +9,12 @@ import {
   Layers,
   CheckCircle2,
   Menu,
-  X
+  X,
+  Lock,
+  LogOut,
+  ShieldCheck
 } from "lucide-react";
+import { useAdminAuth } from "@/lib/adminAuth";
 
 interface NavbarProps {
   onSync?: () => Promise<void>;
@@ -31,6 +35,23 @@ export default function Navbar({
   onSelectTab
 }: NavbarProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const { isAdmin, loginAdmin, logoutAdmin } = useAdminAuth();
+  const [showAdminModal, setShowAdminModal] = useState(false);
+  const [adminUser, setAdminUser] = useState("");
+  const [adminPass, setAdminPass] = useState("");
+  const [adminError, setAdminError] = useState<string | null>(null);
+
+  const handleAdminSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (loginAdmin(adminUser, adminPass)) {
+      setShowAdminModal(false);
+      setAdminUser("");
+      setAdminPass("");
+      setAdminError(null);
+    } else {
+      setAdminError("Invalid admin credentials");
+    }
+  };
 
   const handleSelectTab = (tab: string) => {
     onSelectTab(tab);
@@ -103,13 +124,37 @@ export default function Navbar({
               </span>
             </div>
 
-            <button
-              onClick={onReset}
-              title="Reset matches to benchmark initial state"
-              className="p-2 rounded-xl bg-slate-800/60 hover:bg-slate-700 text-slate-400 hover:text-slate-200 border border-slate-700/50 transition shrink-0"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-            </button>
+            {isAdmin ? (
+              <>
+                <button
+                  onClick={onReset}
+                  title="Reset matches to benchmark initial state"
+                  className="p-2 rounded-xl bg-slate-800/60 hover:bg-slate-700 text-slate-400 hover:text-slate-200 border border-slate-700/50 transition shrink-0"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                </button>
+                <div className="hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-emerald-950/60 border border-emerald-700/60 text-emerald-300 text-[11px] font-bold">
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                  <span>Admin</span>
+                  <button
+                    onClick={logoutAdmin}
+                    title="Logout Admin"
+                    className="ml-1 text-slate-400 hover:text-white"
+                  >
+                    <LogOut className="w-3 h-3" />
+                  </button>
+                </div>
+              </>
+            ) : (
+              <button
+                onClick={() => setShowAdminModal(true)}
+                title="Admin Login"
+                className="p-2 rounded-xl bg-slate-900/60 hover:bg-slate-800 text-slate-500 hover:text-slate-300 border border-slate-800/60 transition shrink-0"
+                aria-label="Admin Login"
+              >
+                <Lock className="w-3.5 h-3.5" />
+              </button>
+            )}
 
             {/* Mobile Hamburger Toggle Button */}
             <button
@@ -145,6 +190,58 @@ export default function Navbar({
           </div>
         )}
       </header>
+
+      {showAdminModal && (
+        <div className="fixed inset-0 z-[100] bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="w-full max-w-xs rounded-2xl bg-[#0d1322] border border-slate-700 p-5 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <ShieldCheck className="w-4 h-4 text-cyan-400" />
+                <h3 className="text-sm font-bold text-white">Admin Access</h3>
+              </div>
+              <button
+                onClick={() => {
+                  setShowAdminModal(false);
+                  setAdminError(null);
+                }}
+                className="text-slate-400 hover:text-white text-xs"
+              >
+                ✕
+              </button>
+            </div>
+            <form onSubmit={handleAdminSubmit} className="space-y-3">
+              <div>
+                <label className="text-[11px] font-semibold text-slate-400 block mb-1">Username</label>
+                <input
+                  type="text"
+                  value={adminUser}
+                  onChange={(e) => setAdminUser(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-white text-xs focus:outline-none focus:border-cyan-500"
+                  placeholder="Enter username"
+                  autoFocus
+                />
+              </div>
+              <div>
+                <label className="text-[11px] font-semibold text-slate-400 block mb-1">Password</label>
+                <input
+                  type="password"
+                  value={adminPass}
+                  onChange={(e) => setAdminPass(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-white text-xs focus:outline-none focus:border-cyan-500"
+                  placeholder="Enter password"
+                />
+              </div>
+              {adminError && <p className="text-[11px] text-rose-400 font-semibold">{adminError}</p>}
+              <button
+                type="submit"
+                className="w-full py-2 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-bold transition"
+              >
+                Sign In
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
     </>
   );
 }
