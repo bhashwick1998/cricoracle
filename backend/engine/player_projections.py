@@ -2439,6 +2439,9 @@ def predict_live_innings_score_monte_carlo(
             wkt_exp = 0.22 if curr_wkts <= 3 else 0.40
             wkt_factor = (wickets_left / 10.0) ** wkt_exp
             depletion = max(0.42, min(1.04, wkt_factor * (0.64 + 0.36 * coverage)))
+            if balls_left <= 30 and wickets_left >= 4:
+                # Having >=4 wickets in hand for the final <=5 overs means full death-hitting license
+                depletion = max(depletion, min(1.06, 0.88 + 0.03 * wickets_left))
 
         # Variable B: Batter vs Bowler Matchup Matrix (Render.com /api/duel cache; zero blocking HTTP in MC)
         duel_factor = 1.0
@@ -2549,6 +2552,8 @@ def predict_live_innings_score_monte_carlo(
         eff_kalman_mult = 1.0 + (kalman_drift_mult - 1.0) * 0.25
         has_lo_squad = len(batting_squad) >= 6
         eff_tank_mult = tank_mult if has_lo_squad else (1.00 if curr_wkts <= 1 else (0.96 if curr_wkts <= 3 else 0.90))
+        if fmt != "ODI" and balls_left <= 30 and wickets_left >= 5:
+            eff_tank_mult = max(eff_tank_mult, 1.02)
 
         # Observed Powerplay CRR carry-over (decisive in T20I r=+0.808; tempered by wickets in ODI)
         crr_lo = (curr_score / max(1.0, effective_overs)) if effective_overs >= 1.5 else rr_pp
@@ -2563,7 +2568,7 @@ def predict_live_innings_score_monte_carlo(
             surface_adj = 0.94 if (pitch_type == "bouncy" and curr_wkts >= 2) else 1.00
         else:  # T20 / T20I
             crr_shrink = min(0.70, effective_overs / (effective_overs + 2.2))
-            wkt_carry_damp = 0.95 if curr_wkts <= 1 else (0.80 if curr_wkts <= 3 else 0.45)
+            wkt_carry_damp = 0.95 if curr_wkts <= 1 else (0.80 if curr_wkts <= 3 else (0.85 if (balls_left <= 30 and wickets_left >= 5) else 0.45))
             pp_crr_delta = 0.44 * crr_shrink * wkt_carry_damp * max(-2.6, min(3.4, crr_excess))
             mid_crr_delta = 0.38 * crr_shrink * wkt_carry_damp * max(-2.2, min(3.0, crr_excess))
             death_crr_delta = 0.32 * crr_shrink * wkt_carry_damp * max(-2.0, min(2.8, crr_excess))
