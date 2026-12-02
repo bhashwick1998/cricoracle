@@ -941,6 +941,17 @@ class TestStage4StabilityAndStage3P0(unittest.TestCase):
         wrong_auth = client.post("/api/scraper/sync", headers={"X-Admin-Auth": "bad:creds"})
         self.assertEqual(wrong_auth.status_code, 401)
 
+    def test_resolve_venue_from_text_does_not_misclassify_oval_grounds_as_the_oval(self):
+        from backend.scraper.providers.cricapi_provider import CricApiSquadProvider
+
+        p = CricApiSquadProvider(api_key="test", fallback_key="test")
+        self.assertEqual(p.resolve_venue_from_text("Manuka Oval, Canberra"), "canberra")
+        self.assertEqual(p.resolve_venue_from_text("Adelaide Oval, Adelaide"), "adelaide")
+        self.assertEqual(p.resolve_venue_from_text("Kensington Oval, Bridgetown"), "kensington_oval")
+        self.assertEqual(p.resolve_venue_from_text("Buffalo Park, East London"), "east_london")
+        self.assertEqual(p.resolve_venue_from_text("Kennington Oval, London"), "the_oval")
+        self.assertEqual(p.resolve_venue_from_text("The Oval, London"), "the_oval")
+
 
 if __name__ == "__main__":
     unittest.main()
