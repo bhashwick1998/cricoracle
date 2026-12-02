@@ -1146,6 +1146,8 @@ class CricApiSquadProvider:
                     w2 = int(t2_sc.get("wickets") or 0)
                     r1 = t1_sc.get("runs")
                     r2 = t2_sc.get("runs")
+                    o1 = float(t1_sc.get("overs") or 0.0)
+                    o2 = float(t2_sc.get("overs") or 0.0)
                     has_t1 = bool((m.get("raw_t1s") or "").strip()) if "raw_t1s" in m else (r1 is not None)
                     has_t2 = bool((m.get("raw_t2s") or "").strip()) if "raw_t2s" in m else (r2 is not None and (r2 > 0 or w1 >= 10))
 
@@ -1182,7 +1184,7 @@ class CricApiSquadProvider:
                             bat_team, bat_sc = c2, t2_sc
                         else:
                             bat_team, bat_sc = c1, t1_sc
-                    elif has_t1 and has_t2 and ((r2 or 0) > 0 or t1_all_out):
+                    elif has_t1 and has_t2 and ((r2 or 0) > 0 or t1_all_out or o2 > 0 or (fmt.upper() != "TEST" and o1 >= (50.0 if fmt.upper() == "ODI" else 20.0))):
                         # Both teams have batted → 2nd innings in progress
                         inn_val = 2
 

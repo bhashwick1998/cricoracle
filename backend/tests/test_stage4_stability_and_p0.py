@@ -992,6 +992,56 @@ class TestStage4StabilityAndStage3P0(unittest.TestCase):
         self.assertGreater(res["p_team_a"], 65.0)
         self.assertLess(res["p_team_b"], 35.0)
 
+    def test_cricapi_sync_live_t20i_innings2_does_not_fail_on_overs_vars(self):
+        import asyncio
+        import tempfile
+        import aiosqlite
+        from pathlib import Path
+        from unittest.mock import patch
+        from backend.database.db import init_db
+        from backend.scraper.providers.cricapi_provider import CricApiSquadProvider
+
+        async def _run():
+            with tempfile.TemporaryDirectory() as tmpdir:
+                db_path = Path(tmpdir) / "test_t20_sync.db"
+                with patch("backend.database.db.DB_PATH", db_path):
+                    await init_db()
+                provider = CricApiSquadProvider(api_key="test_paid", fallback_key="test_free")
+                provider._cached_live_scores = [
+                    {
+                        "cricapi_id": "c2978f95-2e4d-4e65-ae7e-b644f53c57e5",
+                        "series_name": "England tour of Australia, 2026",
+                        "team_a_code": "AUS",
+                        "team_b_code": "ENG",
+                        "team_a_name": "Australia [AUS]",
+                        "team_b_name": "England [ENG]",
+                        "team_a_score": {"runs": 164, "wickets": 10, "overs": 19, "balls": 4},
+                        "team_b_score": {"runs": 29, "wickets": 5, "overs": 5, "balls": 3},
+                        "raw_t1s": "164/10 (19.4)",
+                        "raw_t2s": "29/5 (5.3)",
+                        "status_text": "England need 136 runs in 87 balls",
+                        "match_type": "t20",
+                        "date_time_gmt": "2026-12-02T08:15:00",
+                        "ms": "live",
+                    }
+                ]
+                provider._cached_live_scores_time = 9999999999.0
+                with patch.object(provider, "fetch_match_toss_and_venue", return_value={}):
+                    async with aiosqlite.connect(str(db_path)) as conn:
+                        conn.row_factory = aiosqlite.Row
+                        updated = await provider.sync_live_senior_mens_matches(conn)
+                        self.assertEqual(updated, ["m_cricapi_aus_eng_c2978f95-2e4d-4e"])
+                        async with conn.execute("SELECT state, current_innings, current_score, current_wickets, p_team_a, p_team_b FROM matches WHERE id = ?", (updated[0],)) as cur:
+                            row = dict(await cur.fetchone())
+                        self.assertEqual(row["state"], "LIVE_BALL_BY_BALL")
+                        self.assertEqual(row["current_innings"], 2)
+                        self.assertEqual(row["current_score"], 29)
+                        self.assertEqual(row["current_wickets"], 5)
+                        self.assertGreater(row["p_team_a"], 75.0)
+                        self.assertLess(row["p_team_b"], 25.0)
+
+        asyncio.run(_run())
+
 
 if __name__ == "__main__":
     unittest.main()
