@@ -373,7 +373,9 @@ async def lifespan(app: FastAPI):
             logger.error(f"Error during startup live match auto-discovery: {disc_err}")
 
     from .engine.render_cache_updater import start_background_cache_scheduler, stop_background_cache_scheduler
+    from .engine.replay_manager import start_replay_scheduler
     start_background_cache_scheduler()
+    start_replay_scheduler(get_db, invalidate_match_response_cache, ws_manager)
     asyncio.create_task(bg_initial_discovery())
     yield
     # Shutdown

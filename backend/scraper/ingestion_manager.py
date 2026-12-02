@@ -698,6 +698,7 @@ class IngestionManager:
                 LEFT JOIN teams ta ON m.team_a_id = ta.id
                 LEFT JOIN teams tb ON m.team_b_id = tb.id
                 WHERE m.state IN ('LIVE_BALL_BY_BALL', 'IN_PLAY')
+                  AND m.id NOT LIKE 'm_replay_%'
             """) as c:
                 live_in_db = [dict(r) for r in await c.fetchall()]
 

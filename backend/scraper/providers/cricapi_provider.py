@@ -1045,6 +1045,7 @@ class CricApiSquadProvider:
                 SELECT * FROM matches
                 WHERE ((team_a_id = ? AND team_b_id = ?) OR (team_a_id = ? AND team_b_id = ?))
                   AND state != 'COMPLETED'
+                  AND id NOT LIKE 'm_replay_%'
                   AND UPPER(format) = ?
                 ORDER BY CASE WHEN id NOT LIKE 'm_cricapi_%' THEN 0 ELSE 1 END,
                          CASE WHEN state = 'LIVE_BALL_BY_BALL' THEN 0 ELSE 1 END,
@@ -1782,6 +1783,7 @@ class CricApiSquadProvider:
                 LEFT JOIN teams ta ON m.team_a_id = ta.id
                 LEFT JOIN teams tb ON m.team_b_id = tb.id
                 WHERE m.state IN ('LIVE_BALL_BY_BALL', 'IN_PLAY')
+                  AND m.id NOT LIKE 'm_replay_%'
             """) as cur:
                 db_live_rows = await cur.fetchall()
 
