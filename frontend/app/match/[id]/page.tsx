@@ -7,7 +7,10 @@ import { getTeamMeta, formatDateTime, formatKickoffCountdown } from "@/lib/teamU
 import { useAdminAuth, getAdminHeaders } from "@/lib/adminAuth";
 
 const formatCommentaryLine = (text: string) =>
-  String(text || "").replace(/^(\d+\.\d+)([WNB])(?=[A-Za-z])/, "$1 $2 • ");
+  String(text || "")
+    .replace(/\s*[A-Za-z][A-Za-z\s.'-]*\[\s*$/, "")
+    .replace(/^(\d+\.\d+)(?=[A-Za-z])/, "$1 ")
+    .trim();
 
 const getReadableSeriesColor = (primaryColor: string | undefined, fallback: string) => {
   const c = String(primaryColor || "").toLowerCase();
@@ -2174,7 +2177,9 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
                                   Range: {d.active_team_score_range}
                                 </span>
                                 <span className="text-[9px] text-emerald-300/90 block mt-1 font-sans italic border-t border-slate-800/80 pt-1">
-                                  💡 Indicating total possible if batting continues until 10 wickets fall
+                                  {match.current_innings === 2 && match.format !== "TEST" && match.target_runs
+                                    ? `💡 Projected chase finish vs target ${match.target_runs}`
+                                    : "💡 Indicating total possible if batting continues until 10 wickets fall"}
                                 </span>
                               </div>
                               {d.current_score_str && (
