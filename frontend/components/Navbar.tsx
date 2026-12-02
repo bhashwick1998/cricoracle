@@ -101,21 +101,22 @@ export default function Navbar({
               </span>
               Live Matches
             </button>
-            <a
-              href="https://analytics.cricoracle.site/"
-              className={`px-3 py-1.5 rounded-xl transition flex items-center gap-1.5 border shadow-sm ${
-                activeTab === "ANALYTICS"
-                  ? "bg-cyan-600/25 text-cyan-300 border-cyan-500"
-                  : "bg-slate-900/60 text-slate-300 hover:text-white border-slate-800"
-              }`}
-            >
-              <BarChart3 className="w-3.5 h-3.5 text-cyan-400" />
-              Analytics
-            </a>
           </nav>
 
           {/* Action Toolbar */}
           <div className="flex items-center gap-2 sm:gap-3">
+            {/* Always-visible Analytics Link on Top Bar */}
+            <a
+              href="https://analytics.cricoracle.site/"
+              className={`px-2.5 sm:px-3 py-1.5 rounded-xl transition flex items-center gap-1.5 text-xs font-semibold border shadow-sm shrink-0 ${
+                activeTab === "ANALYTICS"
+                  ? "bg-cyan-600/25 text-cyan-300 border-cyan-500"
+                  : "bg-cyan-950/50 hover:bg-cyan-900/60 text-cyan-300 border-cyan-700/60"
+              }`}
+            >
+              <BarChart3 className="w-3.5 h-3.5 text-cyan-400" />
+              <span>Analytics</span>
+            </a>
             {/* Live Telemetry Pulse */}
             <div
               className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-semibold border ${
