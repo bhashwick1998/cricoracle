@@ -2827,7 +2827,7 @@ async def get_match_detail(match_id: str, view: str = Query(default="full", patt
             match_data["min_overs_remaining"] = 0.0
             match_data["overs_left_today"] = 0.0
             match_data["total_match_overs_remaining"] = 0.0
-        elif match_id == "m_aus_eng_2026_t20_2":
+        elif match_id == "m_aus_eng_2026_t20_2" and match_data.get("state") == "UPCOMING_NO_SQUAD" and int(match_data.get("current_score") or 0) == 0 and int(match_data.get("current_wickets") or 0) == 0:
             match_data["state"] = "UPCOMING_NO_SQUAD"
             match_data["p_team_a"] = 57.1
             match_data["p_team_b"] = 42.9

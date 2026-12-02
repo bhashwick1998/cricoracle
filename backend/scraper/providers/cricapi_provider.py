@@ -1354,9 +1354,15 @@ class CricApiSquadProvider:
                     i4_wkts = wkts if inn_val == 4 else db_m.get("innings_4_wickets")
                     i4_ovs = round(float(ovs) + float(balls) / 10.0, 1) if inn_val == 4 else db_m.get("innings_4_overs")
 
+                    live_start_iso = None
+                    raw_dt_gmt = str(m.get("date_time_gmt") or "").strip()
+                    if raw_dt_gmt:
+                        live_start_iso = raw_dt_gmt if raw_dt_gmt.endswith("Z") or "+" in raw_dt_gmt else f"{raw_dt_gmt}Z"
+
                     await conn.execute("""
                         UPDATE matches SET
                             state = 'LIVE_BALL_BY_BALL',
+                            scheduled_start = COALESCE(?, scheduled_start),
                             format = COALESCE(?, format),
                             venue_id = COALESCE(?, venue_id),
                             toss_winner_id = COALESCE(?, toss_winner_id),
@@ -1391,7 +1397,7 @@ class CricApiSquadProvider:
                             innings_4_overs = ?
                         WHERE id = ?
                     """, (
-                        fmt, mi_vid, mi_tw_code, mi_tc_norm,
+                        live_start_iso, fmt, mi_vid, mi_tw_code, mi_tc_norm,
                         inn_val, runs, wkts, ovs, balls, tgt_runs, dls_tgt, ov_lost, weather_cond,
                         status_text, status_text, is_stumps, s_day, s_lbl,
                         i1_team, i1_runs, i1_wkts, i1_ovs,
