@@ -1826,13 +1826,18 @@ def run_live_vectorized_monte_carlo(
 
         p_dot, p_1, p_2, p_4, p_6, p_wkt = base_p
 
-        # Anchor deck_scale mildly to observed 1st-innings scoring tempo when available
+        # Anchor deck_scale to observed 1st-innings scoring tempo & live chase momentum with wickets in hand
         if innings_1_score is not None and float(innings_1_score) > 0:
             base_rpo = (p_1 + 2.0 * p_2 + 4.0 * p_4 + 6.0 * p_6) * 6.0
             inn1_rpo = float(innings_1_score) / max(1.0, std_match_ov)
             if base_rpo > 0:
-                obs_ratio = max(0.84, min(1.16, inn1_rpo / base_rpo))
-                deck_scale = deck_scale * (0.65 + 0.35 * obs_ratio)
+                obs_ratio = max(0.82, min(1.28, inn1_rpo / base_rpo))
+                deck_scale = deck_scale * (0.55 + 0.45 * obs_ratio)
+                if balls_bowled >= 18 and wickets_remaining >= 7:
+                    crr_chase = current_score / max(1.0, balls_bowled / 6.0)
+                    if crr_chase > base_rpo:
+                        tempo_boost = min(1.14, 1.0 + ((crr_chase - base_rpo) / base_rpo) * 0.20 * (wickets_remaining / 10.0))
+                        deck_scale *= tempo_boost
 
         # Top-order collapse penalty in early chase overs (e.g. 3/2 in 2.2 ov)
         if current_wickets >= 2:
