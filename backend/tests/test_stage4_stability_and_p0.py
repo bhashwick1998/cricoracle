@@ -1154,6 +1154,24 @@ class TestStage4StabilityAndStage3P0(unittest.TestCase):
         self.assertTrue(w1_odi["limited_overs_dls"]["first_innings_dls_active"])
         self.assertEqual(w1_odi["limited_overs_dls"]["dls_target_projection"]["revised_dls_target"], 168)
 
+    def test_t20i_chase_monotonic_across_rrr_10_boundary(self):
+        from backend.engine.stage4_live import run_live_vectorized_monte_carlo
+
+        # At 3.5 ov (62/0, RRR=10.14 > 10.0) vs 4.0 ov (68/0 after a 6, RRR=9.88 <= 10.0),
+        # hitting a six must increase (never crash) the chasing team's win probability.
+        r_before = run_live_vectorized_monte_carlo(
+            innings=2, current_score=62, current_wickets=0, current_overs=3, current_balls=5,
+            target_runs=226, innings_1_score=225, p0_pre_match=45.0, team_a_batting=False,
+            team_a="NZ", team_b="IND", n_sims=3000, match_format="T20I", live_pitch_type="flat",
+        )
+        r_after = run_live_vectorized_monte_carlo(
+            innings=2, current_score=68, current_wickets=0, current_overs=4, current_balls=0,
+            target_runs=226, innings_1_score=225, p0_pre_match=45.0, team_a_batting=False,
+            team_a="NZ", team_b="IND", n_sims=3000, match_format="T20I", live_pitch_type="flat",
+        )
+        self.assertGreaterEqual(r_after[1], r_before[1])
+        self.assertLess(abs(r_after[1] - r_before[1]), 15.0)
+
 
 if __name__ == "__main__":
     unittest.main()

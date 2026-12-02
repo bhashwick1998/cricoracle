@@ -1860,23 +1860,21 @@ def run_live_vectorized_monte_carlo(
             p_wkt *= 0.82
             p_dot *= 0.88
 
-        # 3. RRR Pressure & Ground Trajectory with Curtailed Match Tolerance:
-        rrr_threshold = 7.0 if fmt == "ODI" else 10.0
+        # 3. Smooth, cliff-free RRR Pressure & Ground Trajectory with Curtailed Match Tolerance:
         rrr_div = 6.0 if fmt == "ODI" else 9.0
-        # Dynamic RRR Tolerance in Curtailed Matches:
-        # In rain-shortened shootouts with 10 wickets in hand, teams comfortably absorb higher RRR
         compression_ratio = min(1.0, max(0.20, revised_match_overs / std_match_ov))
         comp_rrr_boost = 1.0 + 0.30 * (1.0 - compression_ratio)
-        rrr_threshold *= comp_rrr_boost
         rrr_div *= comp_rrr_boost
 
-        if rrr > rrr_threshold:
-            # On flat decks, forced boundary hitting succeeds more often than on dusty tracks
-            hit_success = 1.18 if pitch_type == "flat" else (0.80 if pitch_type == "dusty" else 1.0)
-            p_6 *= min(1.8, (rrr / rrr_div) * hit_success)
-            p_4 *= min(1.3, (rrr / rrr_div) * hit_success)
-            p_wkt *= min(2.0, (rrr / max(1.0, rrr_div - 0.5)) * (1.35 if pitch_type == "dusty" else 1.0))
-            p_dot *= 0.85
+        rrr_excess = max(0.0, (rrr - rrr_div) / max(1.0, rrr_div))
+        if rrr_excess > 0.0:
+            hit_success = 1.08 if pitch_type == "flat" else (0.85 if pitch_type == "dusty" else 1.0)
+            agg_boost = min(0.18, rrr_excess * 0.25 * hit_success)
+            risk_boost = min(0.55, rrr_excess * (0.65 if pitch_type == "dusty" else 0.45))
+            p_6 *= (1.0 + agg_boost)
+            p_4 *= (1.0 + agg_boost * 0.6)
+            p_wkt *= (1.0 + risk_boost)
+            p_dot *= max(0.88, 1.0 - agg_boost * 0.4)
 
         # Atmospheric Physics: Outfield Friction Drag converts ground 4s to 1s & 2s (aerial 6s unaffected)
         if outfield_friction_pct > 0.0:
