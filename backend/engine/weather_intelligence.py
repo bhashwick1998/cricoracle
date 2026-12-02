@@ -102,23 +102,25 @@ def calculate_live_dls_par_score(
     """
     overs_remaining = max(0.0, total_scheduled_overs_team_2 - current_second_innings_overs)
 
-    # Resolve Team 1 Resource (R1)
+    # Resolve Team 1 Resource (R1) using ICC DLS Standard Edition table
     if first_innings_resource_pct is not None:
-        r1 = first_innings_resource_pct
-    elif first_innings_scheduled_overs <= 47.0:
-        # Standard ICC DLS table: rain restriction during 1st innings to 47 overs gives R1 = 95.0%
-        r1 = 95.0 if first_innings_scheduled_overs == 47.0 else round(100.0 - (50.0 - first_innings_scheduled_overs) * 1.67, 1)
-    elif first_innings_scheduled_overs < 50.0:
-        r1 = interpolate_dls_resource(first_innings_scheduled_overs, 0)
+        r1 = float(first_innings_resource_pct)
     else:
-        r1 = interpolate_dls_resource(50.0, 0) # 100.0%
+        r1 = interpolate_dls_resource(first_innings_scheduled_overs, 0)
+    if r1 <= 0.0:
+        r1 = 100.0
 
     r2_initial = interpolate_dls_resource(total_scheduled_overs_team_2, 0)
     r2_remaining = interpolate_dls_resource(overs_remaining, current_wickets_lost)
-    r2_used = r2_initial - r2_remaining
+    r2_used = max(0.0, r2_initial - r2_remaining)
 
-    # Live DLS Par score strictly represents the proportion of Team 1 runs expected for resources used
-    par_score = math.floor(first_innings_score * (r2_used / r1))
+    # ICC DLS Standard Edition Par Score:
+    # - When R2_used <= R1: floor(S1 * (R2_used / R1))
+    # - When R2_used > R1 (e.g. 1st innings curtailed, 2nd innings has more resources): floor(S1 + (R2_used - R1) * G50 / 100)
+    if r2_used > r1:
+        par_score = math.floor(first_innings_score + (r2_used - r1) * (g50_par / 100.0))
+    else:
+        par_score = math.floor(first_innings_score * (r2_used / r1))
     return max(0, par_score)
 
 def detect_and_predict_weather_impact(
@@ -280,7 +282,7 @@ def detect_and_predict_weather_impact(
             first_innings_score=s1,
             first_innings_overs=sched_1,
             revised_second_innings_overs=scheduled_overs_2nd,
-            g50_par=245 if fmt == "ODI" else 165
+            g50_par=245
         )
 
         cur_ov_f = float(current_overs or 0.0)
@@ -333,14 +335,14 @@ def detect_and_predict_weather_impact(
             if current_score is not None and current_overs is not None and current_wickets is not None:
                 live_dls_par = calculate_live_dls_par_score(
                     first_innings_score=s1,
-                    current_second_innings_overs=cur_ov_f,
+                    current_second_innings_overs=cur_ov_dec,
                     current_wickets_lost=current_wickets,
                     total_scheduled_overs_team_2=scheduled_overs_2nd,
                     first_innings_scheduled_overs=sched_1,
-                    g50_par=245 if fmt == "ODI" else 165
+                    g50_par=245
                 )
                 dls_differential = current_score - live_dls_par
-                rem_ov = max(0.0, scheduled_overs_2nd - cur_ov_f)
+                rem_ov = max(0.0, scheduled_overs_2nd - cur_ov_dec)
                 r_rem = interpolate_dls_resource(rem_ov, current_wickets)
 
             is_official_concluded = is_min_overs_completed and (is_live_interruption or overs_lost >= 15.0)

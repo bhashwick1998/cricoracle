@@ -173,7 +173,7 @@ def detect_live_restrictions_and_dls(match_data: Dict[str, Any]) -> Dict[str, An
     s1 = match_data.get("innings_1_score")
     s2 = match_data.get("current_score")
     wkts2 = match_data.get("current_wickets") or 0
-    ov2 = float(match_data.get("current_overs") or 0.0)
+    ov2 = float(match_data.get("current_overs") or 0.0) + (float(match_data.get("current_balls") or 0.0) / 6.0)
     cur_inn = int(match_data.get("current_innings") or 1)
 
     # Detect initial rain restriction on 1st innings
@@ -217,7 +217,7 @@ def detect_live_restrictions_and_dls(match_data: Dict[str, Any]) -> Dict[str, An
             current_wickets_lost=int(wkts2),
             total_scheduled_overs_team_2=revised_chase_overs,
             first_innings_scheduled_overs=initial_scheduled_1st,
-            g50_par=245 if fmt == "ODI" else 165
+            g50_par=245
         )
         dls_diff = int(s2) - int(dls_par)
 

@@ -1100,6 +1100,60 @@ class TestStage4StabilityAndStage3P0(unittest.TestCase):
 
         asyncio.run(_run())
 
+    def test_dls_t20i_and_odi_first_innings_target_and_second_innings_par_accuracy(self):
+        from backend.engine.weather_intelligence import calculate_live_dls_par_score, detect_and_predict_weather_impact
+
+        # T20I 2nd innings: AUS 164, ENG 75/6 at 12.0 ov -> R1=56.6%, R2_rem(8,6)=16.24% -> Par=floor(164*40.36/56.6)=116
+        par_t20 = calculate_live_dls_par_score(
+            first_innings_score=164,
+            current_second_innings_overs=12.0,
+            current_wickets_lost=6,
+            total_scheduled_overs_team_2=20.0,
+            first_innings_scheduled_overs=20.0,
+            g50_par=245,
+        )
+        self.assertEqual(par_t20, 116)
+
+        # Decimal overs conversion for 12.3 (12.5 ov) vs 12.0 ov
+        w_t20_12_3 = detect_and_predict_weather_impact(
+            match_format="T20I",
+            venue_id="canberra",
+            rain_probability_pct=10.0,
+            first_innings_score=164,
+            current_score=78,
+            current_wickets=6,
+            current_overs=12.3,
+            current_innings=2,
+        )
+        # 12.5 ov used -> 7.5 ov left -> R2_rem(7.5, 6)=15.5 -> R2_used=41.1 -> floor(164*41.1/56.6)=119
+        self.assertEqual(w_t20_12_3["limited_overs_dls"]["live_dls_par_score"], 119)
+
+        # 1st innings T20I at 5.0 ov: 45/1 -> R1_used = 56.6 - R(15,1)=12.8%, R2(5,0)=17.2% -> Target = 45 + floor((17.2-12.8)*2.45) + 1 = 56
+        w1_t20 = detect_and_predict_weather_impact(
+            match_format="T20I",
+            venue_id="canberra",
+            rain_probability_pct=50.0,
+            current_score=45,
+            current_wickets=1,
+            current_overs=5.0,
+            current_innings=1,
+        )
+        self.assertTrue(w1_t20["limited_overs_dls"]["first_innings_dls_active"])
+        self.assertEqual(w1_t20["limited_overs_dls"]["dls_target_projection"]["revised_dls_target"], 56)
+
+        # 1st innings ODI at 20.0 ov: 110/2 -> R1_used = 100.0 - R(30,2)=33.3%, R2(20,0)=56.6% -> Target = 110 + floor((56.6-33.3)*2.45) + 1 = 168
+        w1_odi = detect_and_predict_weather_impact(
+            match_format="ODI",
+            venue_id="canberra",
+            rain_probability_pct=50.0,
+            current_score=110,
+            current_wickets=2,
+            current_overs=20.0,
+            current_innings=1,
+        )
+        self.assertTrue(w1_odi["limited_overs_dls"]["first_innings_dls_active"])
+        self.assertEqual(w1_odi["limited_overs_dls"]["dls_target_projection"]["revised_dls_target"], 168)
+
 
 if __name__ == "__main__":
     unittest.main()
