@@ -404,9 +404,8 @@ def _resolve_stage3_pars(
     bat_c = normalize_team_code(bat_team)
     bowl_c = normalize_team_code(bowl_team)
     v_str = str(venue_name or "")
-    bat_sig = tuple(str(p.get("name") or p.get("id") or "") for p in bat_xi[:3])
-    bowl_sig = tuple(str(p.get("name") or p.get("id") or "") for p in bowl_xi[:3])
-    sig = (fmt, bat_c, bowl_c, v_str.lower(), live_pitch_type, len(bat_xi), len(bowl_xi), bat_sig, bowl_sig)
+    # Never switch between partial surviving-batter subsets and full XI mid-innings; use team/venue Stage 3 prior consistently.
+    sig = (fmt, bat_c, bowl_c, v_str.lower(), live_pitch_type)
     cached = _S3_DUAL_MEMO.get(sig)
     if cached is not None:
         return cached
@@ -418,8 +417,8 @@ def _resolve_stage3_pars(
         fmt=fmt,
         team_a_id=bat_c,
         team_b_id=bowl_c,
-        xi_a=bat_xi,
-        xi_b=bowl_xi,
+        xi_a=[],
+        xi_b=[],
         venue_name=v_str,
         priors=priors,
     )
@@ -851,8 +850,8 @@ def _eval_expert_pair(
     w_idx = int(max(0, min(9, round(feats["wickets"]))))
     if "rem_tbl" in expert:
         fracs = sorted(expert["rem_tbl"].keys())
-        near_f = min(fracs, key=lambda fr: abs(fr - feats["prog"]))
-        rem_frac = float(expert["rem_tbl"][near_f][w_idx])
+        vals = [float(expert["rem_tbl"][fr][w_idx]) for fr in fracs]
+        rem_frac = float(np.interp(float(feats["prog"]), fracs, vals))
     else:
         rem_frac = float(expert["rem_w"][w_idx])
 

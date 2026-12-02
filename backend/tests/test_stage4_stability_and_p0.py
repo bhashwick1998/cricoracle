@@ -1235,6 +1235,67 @@ class TestStage4StabilityAndStage3P0(unittest.TestCase):
         self.assertGreater(full_4_1["p_team_b"], 65.0)
         self.assertLess(full_4_1["p_team_b"], 96.0)
 
+    def test_stage4_anti_cliff_and_non_wicket_continuity(self):
+        from backend.engine.stage4_calibrator import predict_innings1_calibrated
+        from backend.engine.stage4_live import calculate_stage4_live, evaluate_quality_resource_tanks
+
+        # 1. Smooth rem_tbl across 0.45 (9.0->9.1) and 0.65 (13.0->13.1) midpoints
+        for ov1, ov2, sc1, wk1 in ((9.0, 9 + 1 / 6.0, 86, 2), (13.0, 13 + 1 / 6.0, 133, 3)):
+            c1 = predict_innings1_calibrated(
+                fmt="T20I", score=sc1, wickets=wk1, overs_f=ov1, p0_bat_dec=0.252,
+                bat_team="NZ", bowl_team="IND", venue_name="Hagley Oval, Christchurch", live_pitch_type="flat",
+            )
+            c2 = predict_innings1_calibrated(
+                fmt="T20I", score=sc1 + 1, wickets=wk1, overs_f=ov2, p0_bat_dec=0.252,
+                bat_team="NZ", bowl_team="IND", venue_name="Hagley Oval, Christchurch", live_pitch_type="flat",
+            )
+            self.assertLessEqual(abs(c2["proj_score"] - c1["proj_score"]), 4)
+            self.assertLessEqual(abs(c2["p_bat_win"] - c1["p_bat_win"]), 0.025)
+
+        # 2. Named bowlers without overs/quota telemetry must not trigger death_bowlers_exhausted
+        tanks_192 = evaluate_quality_resource_tanks(
+            wickets=6, dugout_players=[{"name": "B Kumar", "role": "bowler"}] * 3,
+            bowlers=[{"name": "AF Milne", "role": "bowler"}, {"name": "NG Smith", "role": "bowler"}],
+            overs_bowled=19 + 2 / 6.0, match_format="T20I", current_innings=2,
+        )
+        self.assertFalse(tanks_192["death_bowlers_exhausted"])
+
+        # 3. Over-1 bridge and non-wicket 1-ball step bounds
+        r01 = calculate_stage4_live(
+            innings=1, score=0, wickets=0, overs=0, balls=1, target=0,
+            striker={"name": "A"}, non_striker={"name": "B"}, bowler={"name": "C"},
+            dugout_players=[], bowlers_list=[], team_a="NZ", team_b="IND", team_a_batting=True,
+            p0_pre_match=25.2, previous_p_team_a=25.2, match_format="T20I", live_pitch_type="flat",
+            prev_innings=1, prev_score=0, prev_wickets=0, prev_overs=0, prev_balls=0, is_progress_step=True,
+        )
+        self.assertLessEqual(abs(r01["p_team_a"] - 25.2), 2.5)
+
+        r182 = calculate_stage4_live(
+            innings=2, score=210, wickets=6, overs=18, balls=2, target=226, innings_1_score=225,
+            striker={"name": "Nithish Kumar Reddy", "role": "all_rounder"},
+            non_striker={"name": "Naman Dhir", "role": "bowler"},
+            bowler={"name": "AF Milne", "role": "bowler"},
+            dugout_players=[{"name": "B Kumar", "role": "bowler"}, {"name": "Arshdeep Singh", "role": "bowler"}],
+            bowlers_list=[{"name": "AF Milne", "role": "bowler"}],
+            team_a="NZ", team_b="IND", team_a_batting=False, p0_pre_match=25.2, previous_p_team_a=50.5,
+            match_format="T20I", live_pitch_type="flat", venue_name="Hagley Oval, Christchurch",
+            prev_innings=2, prev_score=210, prev_wickets=6, prev_overs=18, prev_balls=1, is_progress_step=True,
+        )
+        self.assertLessEqual(abs(r182["p_team_a"] - 50.5), 5.6)
+
+        r193 = calculate_stage4_live(
+            innings=2, score=224, wickets=6, overs=19, balls=3, target=226, innings_1_score=225,
+            striker={"name": "Nithish Kumar Reddy", "role": "all_rounder"},
+            non_striker={"name": "Naman Dhir", "role": "bowler"},
+            bowler={"name": "AF Milne", "role": "bowler"},
+            dugout_players=[{"name": "B Kumar", "role": "bowler"}],
+            bowlers_list=[{"name": "AF Milne", "role": "bowler"}],
+            team_a="NZ", team_b="IND", team_a_batting=False, p0_pre_match=25.2, previous_p_team_a=22.4,
+            match_format="T20I", live_pitch_type="flat", venue_name="Hagley Oval, Christchurch",
+            prev_innings=2, prev_score=223, prev_wickets=6, prev_overs=19, prev_balls=2, is_progress_step=True,
+        )
+        self.assertLessEqual(r193["p_team_a"] - 22.4, 1.6)
+
 
 if __name__ == "__main__":
     unittest.main()

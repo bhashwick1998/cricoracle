@@ -763,7 +763,7 @@ def evaluate_quality_resource_tanks(
     else:
         batting_tank_pct = round(min(100.0, max(0.0, (total_quality_points / max(1.0, baseline_team_quality)) * 100.0)), 1)
 
-    batting_quality_mult = round(max(0.40, min(1.60, 0.40 + 0.60 * (batting_tank_pct / 100.0))), 2)
+    batting_quality_mult = round(max(0.62, min(1.45, 0.62 + 0.45 * (batting_tank_pct / 100.0))), 2)
 
     # 2. Bowling Tank Evaluation (Optimized Format-Specific Quota Tank)
     strike_bowler_quality = 75.0
@@ -855,12 +855,13 @@ def evaluate_quality_resource_tanks(
         # Dynamic Death Bowler Horizon (Overs 15-20 in 20 ov, scaled to last 20-25% in curtailed games)
         death_start_ov = max_overs * (0.80 if fmt == "ODI" else 0.75)
         death_overs_remaining = max(0.0, max_overs - max(death_start_ov, float(overs_bowled)))
-        has_bowler_metadata = any(
-            isinstance(b, dict) and (b.get("name") or b.get("id") or b.get("role") or b.get("death_bowling_rating"))
+        all_tracked_bowlers = strike_bowlers + part_timers
+        has_quota_telemetry = any(
+            isinstance(b, dict) and ("quota_remaining" in b or "overs_bowled" in b)
             for b in (bowlers or [])
         )
         death_specialists = [
-            b for b in (bowlers or [])
+            b for b in all_tracked_bowlers
             if float(b.get("death_bowling_rating") or 0.0) >= 65.0
             or float(b.get("phase_death") or 0.0) >= 60.0
             or float(b.get("clutch_death_bowl") or 0.0) >= 62.0
@@ -868,7 +869,7 @@ def evaluate_quality_resource_tanks(
             or any(k in str(b.get("role", "")).lower() for k in ["frontline", "death", "spearhead"])
         ]
         death_quota_left = sum(float(b.get("quota_remaining", 0.0) or 0.0) for b in death_specialists)
-        if has_bowler_metadata and death_overs_remaining > 0 and death_quota_left < (death_overs_remaining - 0.5):
+        if has_quota_telemetry and death_overs_remaining > 0 and death_quota_left < (death_overs_remaining - 0.5):
             death_bowlers_exhausted = True
             death_deficit = round(death_overs_remaining - death_quota_left, 1)
         else:
@@ -1229,7 +1230,7 @@ def run_live_vectorized_monte_carlo(
     rng = np.random.default_rng(_deterministic_rng_seed(rng_override_seed or seed_key))
 
     adapt_diff = (team_a_pitch_adapt - team_b_pitch_adapt) / 100.0
-    duel_edge = (duel_win_shift if team_a_batting else -duel_win_shift)
+    duel_edge = (duel_win_shift if team_a_batting else -duel_win_shift) * 0.25
     batting_pitch_edge = (adapt_diff if team_a_batting else -adapt_diff) * 12.0 + duel_edge
 
     from .cricsheet_pitch_intelligence import canonicalize_pitch_type, resolve_venue_dossier_context, get_country_pitch_phase_rates, normalize_team_code
@@ -2673,6 +2674,59 @@ def calculate_stage4_live(
             "rain_rule_valid": curr_ov_float >= min_ov
         }
         par_proj = proj_chase_final
+
+    # First-over bridge from pre-match P0 and 1-ball non-wicket continuity guard (limited overs)
+    is_terminal_state = (int(wickets) >= 10) or (
+        int(innings) == 2 and target is not None and int(score) >= int(target)
+    )
+    if fmt_upper != "TEST" and not bool(is_stumps) and not is_terminal_state:
+        if int(innings) == 1 and 0.0 < curr_ov_float < 1.0 and int(wickets) == 0 and int(score) < 20:
+            w_p0 = max(0.0, 1.0 - curr_ov_float) * 0.85
+            p_team_a_live = round(max(1.0, min(99.0, w_p0 * float(p0_pre_match) + (1.0 - w_p0) * float(p_team_a_live))), 1)
+            p_team_b_live = round(100.0 - p_team_a_live, 1)
+
+        if (
+            bool(is_progress_step)
+            and previous_p_team_a is not None
+            and prev_innings == innings
+            and prev_score is not None
+            and prev_wickets is not None
+            and prev_overs is not None
+            and prev_balls is not None
+            and int(wickets) == int(prev_wickets)
+            and int(score) >= int(prev_score)
+        ):
+            curr_b_tot = int(overs) * 6 + int(balls)
+            prev_b_tot = int(prev_overs) * 6 + int(prev_balls)
+            balls_elapsed = curr_b_tot - prev_b_tot
+            if 0 <= balls_elapsed <= 2:
+                r_step = int(score) - int(prev_score)
+                rem_b_tot = max(0, int(round((resolved_sched_ov or std_ov_div) * 6)) - curr_b_tot)
+                prev_pa_f = float(previous_p_team_a)
+                delta_pa = float(p_team_a_live) - prev_pa_f
+                is_t20_f = "T20" in fmt_upper
+                if r_step <= 2 and (int(innings) == 1 or rem_b_tot > 12):
+                    max_q = 3.5 if is_t20_f else 2.5
+                    if abs(delta_pa) > max_q:
+                        p_team_a_live = round(max(0.5, min(99.5, prev_pa_f + (max_q if delta_pa > 0 else -max_q))), 1)
+                elif int(innings) == 2 and rem_b_tot <= 12:
+                    if r_step == 0 and abs(delta_pa) > 5.5:
+                        p_team_a_live = round(max(0.5, min(99.5, prev_pa_f + (5.5 if delta_pa > 0 else -5.5))), 1)
+                    elif r_step in (1, 2) and target is not None:
+                        max_neg = 1.5 if (int(target) - int(score)) <= rem_b_tot * 1.5 else 3.5
+                        bat_delta = delta_pa if team_a_batting else -delta_pa
+                        if bat_delta < -max_neg:
+                            adj_pa = (prev_pa_f - max_neg) if team_a_batting else (prev_pa_f + max_neg)
+                            p_team_a_live = round(max(0.5, min(99.5, adj_pa)), 1)
+                p_team_b_live = round(100.0 - p_team_a_live, 1)
+
+        if int(innings) == 2 and "eff_target" in locals() and int(score) < int(eff_target):
+            chase_win_p_sync = float(p_team_a_live if team_a_batting else p_team_b_live) / 100.0
+            proj_chase_sync = min(eff_target, max(score, int(round(chase_win_p_sync * eff_target + (1.0 - chase_win_p_sync) * fall_short_total))))
+            par_min = max(score, int(proj_chase_sync - (8 if wkts_left <= 2 else 15)))
+            par_max = min(eff_target, max(par_min, int(proj_chase_sync + (8 if wkts_left <= 2 else 15))))
+            par_proj = proj_chase_sync
+            target_chase_dynamics["par_score_projected"] = proj_chase_sync
 
     finisher_note = f" • {resource_tanks.get('finisher_count', 0)} explosive finishers in dugout" if resource_tanks.get("finisher_count", 0) > 0 else ""
     death_bw_note = " • Defending death-bowlers exhausted" if resource_tanks.get("death_bowlers_exhausted") else ""
