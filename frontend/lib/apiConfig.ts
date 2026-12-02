@@ -18,6 +18,9 @@ export function getApiBaseUrl(): string {
   }
   const configured = normalizeOrigin(process.env.NEXT_PUBLIC_API_URL);
   if (configured) return configured;
+  if (typeof window !== "undefined") {
+    return "https://cricoracle-backend-xzcw.onrender.com";
+  }
   return "";
 }
 
