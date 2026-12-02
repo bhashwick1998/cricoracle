@@ -1,0 +1,22 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "main": ".open-next/worker.js",
+  "name": "cricoracle-frontend",
+  "compatibility_date": "2025-05-05",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "assets": {
+    "directory": ".open-next/assets",
+    "binding": "ASSETS"
+  },
+  "services": [
+    {
+      "binding": "WORKER_SELF_REFERENCE",
+      "service": "cricoracle-frontend"
+    }
+  ],
+  "vars": {
+    "NEXT_PUBLIC_API_URL": "https://cricoracle-backend-xzcw.onrender.com",
+    "BACKEND_URL": "https://cricoracle-backend-xzcw.onrender.com",
+    "NEXT_PUBLIC_SITE_URL": "https://www.cricoracle.site"
+  }
+}
