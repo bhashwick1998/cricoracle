@@ -119,6 +119,31 @@ async def init_db():
         await add_col("match_squads", "bowling_economy", "REAL DEFAULT 0.0")
         await add_col("venues", "avg_first_innings_score_test", "INTEGER DEFAULT 310")
 
+        await conn.execute("""
+            CREATE TABLE IF NOT EXISTS team_recent_results (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                match_id TEXT NOT NULL,
+                format TEXT NOT NULL,
+                team_id TEXT NOT NULL,
+                opponent_id TEXT NOT NULL,
+                winner_id TEXT,
+                result TEXT NOT NULL,
+                match_date TEXT NOT NULL,
+                source TEXT DEFAULT 'cricsheet',
+                created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                UNIQUE(match_id, team_id)
+            )
+        """)
+        await conn.execute("""
+            CREATE INDEX IF NOT EXISTS idx_team_recent_results_lookup
+                ON team_recent_results(team_id, format, match_date DESC, id DESC)
+        """)
+        try:
+            from backend.engine.cricsheet_pitch_intelligence import refresh_team_results_cache_from_db
+            await refresh_team_results_cache_from_db(conn)
+        except Exception as _tr_err:
+            logger.debug(f"Could not preload team_recent_results cache: {_tr_err}")
+
         # Clean up legacy synthetic scorecard filler rows & out-of-format over artifacts
         await conn.execute("""
             DELETE FROM match_deliveries

@@ -716,6 +716,21 @@ class IngestionManager:
                             match_status_text = COALESCE(?, match_status_text)
                         WHERE id = ?
                     """, (res_text, m['id']))
+                    try:
+                        from ..engine.cricsheet_pitch_intelligence import record_completed_match_result_async
+                        await record_completed_match_result_async(
+                            conn=conn,
+                            match_id=m['id'],
+                            match_format=m.get('format') or 'T20I',
+                            team_a_id=m.get('team_a_id') or '',
+                            team_b_id=m.get('team_b_id') or '',
+                            winning_team_id=comp_eval.get('winning_team_id'),
+                            result_description=res_text,
+                            match_date=str(m.get('scheduled_start') or '')[:10] or None,
+                            source='auto_discover',
+                        )
+                    except Exception:
+                        pass
                     await conn.commit()
                     updated_match_ids.append(m['id'])
                     if self.broadcast_func:
@@ -2470,6 +2485,21 @@ class IngestionManager:
                     p_a, p_b, p_draw = 0.0, 100.0, 0.0
                 elif completion.get("is_draw"):
                     p_a, p_b, p_draw = 0.0, 0.0, 100.0
+                try:
+                    from ..engine.cricsheet_pitch_intelligence import record_completed_match_result_async
+                    await record_completed_match_result_async(
+                        conn=conn,
+                        match_id=match_id,
+                        match_format=match_format,
+                        team_a_id=match.get("team_a_id") or "",
+                        team_b_id=match.get("team_b_id") or "",
+                        winning_team_id=completion.get("winning_team_id"),
+                        result_description=st_text,
+                        match_date=str(match.get("scheduled_start") or "")[:10] or None,
+                        source="cricbuzz_live",
+                    )
+                except Exception:
+                    pass
             elif is_stumps_val:
                 new_state = "LIVE_BALL_BY_BALL"
             elif len(all_innings) == 0 and runs == 0 and overs == 0 and balls == 0:

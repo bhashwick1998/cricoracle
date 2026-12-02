@@ -1717,20 +1717,151 @@ TEAM_ROLLING_MOMENTUM_DATABASE: Dict[str, Dict[str, Dict[str, Any]]] = {
     }
 }
 
+TEAM_RECENT_RESULTS_CACHE: Dict[Tuple[str, str], List[Dict[str, Any]]] = {}
+_CRICSHEET_H2H_CACHE_PATH = os.path.join(os.path.dirname(__file__), "..", "data", "cricsheet_h2h_cache.json")
+_CRICSHEET_H2H_CACHE_DATA: Dict[str, Any] = {}
+
+
+def _norm_fmt_results(match_format: Optional[str]) -> str:
+    f = str(match_format or "ODI").strip().upper()
+    if f in ("T20", "IT20", "T20I"):
+        return "T20I"
+    if f in ("ODI", "ODM"):
+        return "ODI"
+    if f in ("TEST", "MDM", "MDM_TEST"):
+        return "TEST"
+    return f or "ODI"
+
+
+def _load_cricsheet_h2h_cache() -> Dict[str, Any]:
+    global _CRICSHEET_H2H_CACHE_DATA
+    if _CRICSHEET_H2H_CACHE_DATA:
+        return _CRICSHEET_H2H_CACHE_DATA
+    try:
+        if os.path.exists(_CRICSHEET_H2H_CACHE_PATH):
+            with open(_CRICSHEET_H2H_CACHE_PATH, "r", encoding="utf-8") as fh:
+                data = json.load(fh)
+            if isinstance(data, dict):
+                _CRICSHEET_H2H_CACHE_DATA = data
+    except Exception:
+        pass
+    return _CRICSHEET_H2H_CACHE_DATA
+
+
+def save_cricsheet_h2h_cache(data: Dict[str, Any]) -> None:
+    global _CRICSHEET_H2H_CACHE_DATA
+    _CRICSHEET_H2H_CACHE_DATA = dict(data or {})
+    try:
+        os.makedirs(os.path.dirname(_CRICSHEET_H2H_CACHE_PATH), exist_ok=True)
+        with open(_CRICSHEET_H2H_CACHE_PATH, "w", encoding="utf-8") as fh:
+            json.dump(_CRICSHEET_H2H_CACHE_DATA, fh, indent=2)
+    except Exception:
+        pass
+
+
+async def refresh_team_results_cache_from_db(conn) -> None:
+    """Loads recent match outcomes from SQLite team_recent_results into in-memory lookup cache."""
+    global TEAM_RECENT_RESULTS_CACHE
+    try:
+        async with conn.execute(
+            """
+            SELECT match_id, format, team_id, opponent_id, winner_id, result, match_date, source
+            FROM team_recent_results
+            ORDER BY match_date DESC, id DESC
+            """
+        ) as cur:
+            rows = await cur.fetchall()
+        grouped: Dict[Tuple[str, str], List[Dict[str, Any]]] = {}
+        for r in rows:
+            mid, fmt, tid, opp, wid, res, mdate, src = r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7]
+            key = (normalize_team_code(tid), _norm_fmt_results(fmt))
+            bucket = grouped.setdefault(key, [])
+            if len(bucket) < 20:
+                bucket.append({
+                    "match_id": mid,
+                    "format": _norm_fmt_results(fmt),
+                    "team_id": normalize_team_code(tid),
+                    "opponent_id": normalize_team_code(opp),
+                    "winner_id": normalize_team_code(wid) if wid else None,
+                    "result": str(res or "NR").upper(),
+                    "match_date": str(mdate or ""),
+                    "source": src or "db",
+                })
+        TEAM_RECENT_RESULTS_CACHE = grouped
+    except Exception:
+        pass
+
+
+async def record_completed_match_result_async(
+    conn,
+    match_id: str,
+    match_format: str,
+    team_a_id: str,
+    team_b_id: str,
+    winning_team_id: Optional[str] = None,
+    result_description: Optional[str] = None,
+    match_date: Optional[str] = None,
+    source: str = "live_match",
+) -> None:
+    """Persists a completed match outcome for both teams in team_recent_results and refreshes cache."""
+    from datetime import datetime, timezone
+    fmt = _norm_fmt_results(match_format)
+    ca = normalize_team_code(team_a_id)
+    cb = normalize_team_code(team_b_id)
+    if not match_id or not ca or not cb or ca == cb:
+        return
+    win_code = normalize_team_code(winning_team_id) if winning_team_id else None
+    desc_low = str(result_description or "").lower()
+    if win_code == ca:
+        res_a, res_b = "WIN", "LOSS"
+    elif win_code == cb:
+        res_a, res_b = "LOSS", "WIN"
+    elif any(k in desc_low for k in ("draw", "drawn")):
+        res_a, res_b = "DRAW", "DRAW"
+    elif any(k in desc_low for k in ("tied", "tie")):
+        res_a, res_b = "TIE", "TIE"
+    else:
+        res_a, res_b = "NR", "NR"
+
+    m_date = str(match_date or "").strip()[:10]
+    if not m_date:
+        m_date = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+
+    try:
+        for tid, opp, res_str in ((ca, cb, res_a), (cb, ca, res_b)):
+            await conn.execute(
+                """
+                INSERT INTO team_recent_results (match_id, format, team_id, opponent_id, winner_id, result, match_date, source)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(match_id, team_id) DO UPDATE SET
+                    winner_id = excluded.winner_id,
+                    result = excluded.result,
+                    match_date = excluded.match_date,
+                    source = excluded.source
+                """,
+                (str(match_id), fmt, tid, opp, win_code, res_str, m_date, source),
+            )
+        await refresh_team_results_cache_from_db(conn)
+    except Exception:
+        pass
+
+
 def get_international_h2h(team_a_code: str, team_b_code: str, match_format: str = "ODI") -> Dict[str, Any]:
     """
-    Returns authentic format-specific bilateral H2H record between two teams.
+    Returns authentic format-specific bilateral H2H record between two teams,
+    enriched with Cricsheet recent 3-year cache and completed DB match outcomes.
     """
+    from datetime import datetime, timedelta, timezone
     c_a = normalize_team_code(team_a_code)
     c_b = normalize_team_code(team_b_code)
-    fmt = match_format.upper() if match_format else "ODI"
+    fmt = _norm_fmt_results(match_format)
 
     pair_key = f"{c_a}_vs_{c_b}"
     rev_key = f"{c_b}_vs_{c_a}"
 
     if pair_key in INTERNATIONAL_H2H_DATABASE and fmt in INTERNATIONAL_H2H_DATABASE[pair_key]:
         data = INTERNATIONAL_H2H_DATABASE[pair_key][fmt]
-        return {
+        base = {
             "team_a": c_a,
             "team_b": c_b,
             "format": fmt,
@@ -1739,11 +1870,11 @@ def get_international_h2h(team_a_code: str, team_b_code: str, match_format: str 
             "win_pct_b": data["win_pct_b"],
             "draw_pct": data.get("draw_pct", 0.0),
             "last_3yr_win_pct_a": data.get("last_3yr_win_pct_a", data["win_pct_a"]),
-            "last_3yr_win_pct_b": data.get("last_3yr_win_pct_b", data["win_pct_b"])
+            "last_3yr_win_pct_b": data.get("last_3yr_win_pct_b", data["win_pct_b"]),
         }
     elif rev_key in INTERNATIONAL_H2H_DATABASE and fmt in INTERNATIONAL_H2H_DATABASE[rev_key]:
         data = INTERNATIONAL_H2H_DATABASE[rev_key][fmt]
-        return {
+        base = {
             "team_a": c_a,
             "team_b": c_b,
             "format": fmt,
@@ -1752,28 +1883,74 @@ def get_international_h2h(team_a_code: str, team_b_code: str, match_format: str 
             "win_pct_b": data["win_pct_a"],
             "draw_pct": data.get("draw_pct", 0.0),
             "last_3yr_win_pct_a": data.get("last_3yr_win_pct_b", data["win_pct_b"]),
-            "last_3yr_win_pct_b": data.get("last_3yr_win_pct_a", data["win_pct_a"])
+            "last_3yr_win_pct_b": data.get("last_3yr_win_pct_a", data["win_pct_a"]),
+        }
+    else:
+        base = {
+            "team_a": c_a,
+            "team_b": c_b,
+            "format": fmt,
+            "matches": 15,
+            "win_pct_a": 0.50,
+            "win_pct_b": 0.50,
+            "draw_pct": 0.15 if fmt == "TEST" else 0.0,
+            "last_3yr_win_pct_a": 0.50,
+            "last_3yr_win_pct_b": 0.50,
         }
 
-    # Dynamic fallback based on default parity
-    return {
-        "team_a": c_a,
-        "team_b": c_b,
-        "format": fmt,
-        "matches": 15,
-        "win_pct_a": 0.50,
-        "win_pct_b": 0.50,
-        "draw_pct": 0.15 if fmt == "TEST" else 0.0,
-        "last_3yr_win_pct_a": 0.50,
-        "last_3yr_win_pct_b": 0.50
-    }
+    # Merge Cricsheet cached H2H + live DB completed H2H within last 3 years
+    cutoff_3yr = (datetime.now(timezone.utc) - timedelta(days=3 * 365)).strftime("%Y-%m-%d")
+    cs_h2h = _load_cricsheet_h2h_cache()
+    cs_entry = cs_h2h.get(f"{pair_key}:{fmt}") or cs_h2h.get(f"{rev_key}:{fmt}")
+    flipped = (f"{pair_key}:{fmt}" not in cs_h2h) and (f"{rev_key}:{fmt}" in cs_h2h)
+
+    seen_mids = set()
+    w_a = 0
+    w_b = 0
+    draws = 0
+    tot_3yr = 0
+    if cs_entry and isinstance(cs_entry, dict):
+        w_a = int(cs_entry.get("wins_b" if flipped else "wins_a", 0) or 0)
+        w_b = int(cs_entry.get("wins_a" if flipped else "wins_b", 0) or 0)
+        draws = int(cs_entry.get("draws", 0) or 0)
+        tot_3yr = int(cs_entry.get("total_3yr", w_a + w_b + draws) or 0)
+        seen_mids.update(cs_entry.get("match_ids", []))
+
+    for rec in TEAM_RECENT_RESULTS_CACHE.get((c_a, fmt), []):
+        if rec.get("opponent_id") == c_b and rec.get("match_id") not in seen_mids and rec.get("match_date", "") >= cutoff_3yr:
+            res = rec.get("result")
+            if res == "WIN":
+                w_a += 1
+                tot_3yr += 1
+            elif res == "LOSS":
+                w_b += 1
+                tot_3yr += 1
+            elif res in ("DRAW", "TIE"):
+                draws += 1
+                tot_3yr += 1
+
+    if tot_3yr >= 3:
+        base["last_3yr_win_pct_a"] = round(w_a / tot_3yr, 3)
+        base["last_3yr_win_pct_b"] = round(w_b / tot_3yr, 3)
+        base["matches"] = max(int(base["matches"]), tot_3yr)
+        if fmt == "TEST" and tot_3yr > 0:
+            base["draw_pct"] = round(draws / tot_3yr, 3)
+    elif tot_3yr > 0:
+        # Smoothly blend 1-2 recent empirical matches into the 3-year baseline
+        prior_n = 6.0
+        base["last_3yr_win_pct_a"] = round((base["last_3yr_win_pct_a"] * prior_n + w_a) / (prior_n + tot_3yr), 3)
+        base["last_3yr_win_pct_b"] = round((base["last_3yr_win_pct_b"] * prior_n + w_b) / (prior_n + tot_3yr), 3)
+
+    return base
+
 
 def get_team_rolling_momentum(team_code: str, match_format: str = "ODI") -> Dict[str, Any]:
     """
-    Returns authentic rolling form, recent L5/L10 win %, and EMA momentum for an international team.
+    Returns authentic rolling form, recent L5/L10 win %, and EMA momentum for an international team,
+    dynamically computed from SQLite team_recent_results when available.
     """
     c = normalize_team_code(team_code)
-    fmt = match_format.upper() if match_format else "ODI"
+    fmt = _norm_fmt_results(match_format)
 
     team_data = TEAM_ROLLING_MOMENTUM_DATABASE.get(c, {}).get(fmt)
     if not team_data:
@@ -1784,6 +1961,47 @@ def get_team_rolling_momentum(team_code: str, match_format: str = "ODI") -> Dict
             "streak": "W1",
             "form_trend": "STABLE"
         })
+
+    recent_rows = [r for r in TEAM_RECENT_RESULTS_CACHE.get((c, fmt), []) if r.get("result") in ("WIN", "LOSS", "DRAW", "TIE")]
+    if recent_rows:
+        scores = [1.0 if r["result"] == "WIN" else (0.5 if r["result"] in ("DRAW", "TIE") else 0.0) for r in recent_rows]
+        l5_real = scores[:5]
+        l10_real = scores[:10]
+        base_l5 = float(team_data.get("recent_l5_win_pct", 0.50))
+        base_l10 = float(team_data.get("recent_l10_win_pct", 0.50))
+
+        l5_pct = round((sum(l5_real) + base_l5 * max(0, 5 - len(l5_real))) / 5.0, 3)
+        l10_pct = round((sum(l10_real) + base_l10 * max(0, 10 - len(l10_real))) / 10.0, 3)
+
+        # Compute streak from newest match
+        first_res = recent_rows[0]["result"]
+        streak_cnt = 0
+        for r in recent_rows:
+            if r["result"] == first_res:
+                streak_cnt += 1
+            else:
+                break
+        streak_prefix = "W" if first_res == "WIN" else ("D" if first_res in ("DRAW", "TIE") else "L")
+        streak_str = f"{streak_prefix}{streak_cnt}"
+
+        # Exponentially weighted momentum (newest match weighted highest)
+        ema = 50.0
+        for s in reversed(l10_real):
+            ema = ema * 0.72 + (s * 100.0) * 0.28
+        if len(l10_real) < 5:
+            ema = (ema * len(l10_real) + float(team_data.get("ema_momentum", 50.0)) * (5 - len(l10_real))) / 5.0
+        ema = round(max(15.0, min(95.0, ema)), 1)
+        trend = "HOT" if l5_pct >= 0.75 else ("STRONG" if l5_pct >= 0.60 else ("DIP" if l5_pct <= 0.40 else "NEUTRAL"))
+
+        return {
+            "team_code": c,
+            "format": fmt,
+            "recent_l5_win_pct": l5_pct,
+            "recent_l10_win_pct": l10_pct,
+            "ema_momentum": ema,
+            "streak": streak_str,
+            "form_trend": trend,
+        }
 
     return {
         "team_code": c,

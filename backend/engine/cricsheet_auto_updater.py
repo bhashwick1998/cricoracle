@@ -120,6 +120,7 @@ class CricsheetAutoOptimizer:
 
         return {
             "_compact": True,
+            "cricsheet_id": str(info.get("cricsheet_id") or f"{code_a}_{code_b}_{(info.get('dates') or ['2026-01-01'])[0]}_{fmt}"),
             "format": fmt,
             "team_a": code_a,
             "team_b": code_b,
@@ -155,13 +156,15 @@ class CricsheetAutoOptimizer:
                             json_files = [f for f in z.namelist() if f.endswith(".json") and not f.startswith("__")]
                             logger.info(f"Extracted {len(json_files)} match files from Cricsheet recent archive.")
                             limit = max_matches if max_matches and max_matches > 0 else len(json_files)
-                            selected = json_files[:max(limit, 250)]
+                            selected = json_files if compact else json_files[:max(limit, 250)]
                             self._last_total_processed = len(selected)
                             for fname in selected:
                                 try:
                                     with z.open(fname) as jf:
                                         m_json = json.load(jf)
                                     if compact:
+                                        if isinstance(m_json, dict) and isinstance(m_json.get("info"), dict):
+                                            m_json["info"]["cricsheet_id"] = Path(fname).stem
                                         summary = self._extract_compact_senior_match(m_json)
                                         if summary is not None:
                                             matches_data.append(summary)
@@ -260,6 +263,13 @@ class CricsheetAutoOptimizer:
         teams_updated = 0
 
         try:
+            from .cricsheet_pitch_intelligence import (
+                record_completed_match_result_async,
+                save_cricsheet_h2h_cache,
+                _load_cricsheet_h2h_cache,
+            )
+            h2h_acc: Dict[str, Dict[str, Any]] = dict(_load_cricsheet_h2h_cache() or {})
+
             async with conn.execute("PRAGMA table_info(venues)") as v_cur:
                 venue_cols = {r[1] for r in await v_cur.fetchall()}
             if "avg_first_innings_score_test" not in venue_cols:
@@ -271,6 +281,38 @@ class CricsheetAutoOptimizer:
                 team_b = m["team_b"]
                 outcome = m["outcome"]
                 winner_code = TEAM_NAME_TO_CODE.get(outcome.get("winner", ""))
+                cs_mid = m.get("cricsheet_id") or f"cricsheet_{team_a}_{team_b}_{m.get('date', '2026-01-01')}_{fmt}"
+                res_desc = str(outcome.get("result") or ("winner" if winner_code else "no result"))
+
+                # Persist match result for L5/L10 rolling form & 3-yr bilateral H2H
+                await record_completed_match_result_async(
+                    conn=conn,
+                    match_id=f"cs_{cs_mid}",
+                    match_format=fmt,
+                    team_a_id=team_a,
+                    team_b_id=team_b,
+                    winning_team_id=winner_code,
+                    result_description=res_desc,
+                    match_date=m.get("date"),
+                    source="cricsheet",
+                )
+
+                # Update 3-yr bilateral H2H aggregate cache
+                ca_sorted, cb_sorted = sorted([team_a, team_b])
+                h2h_key = f"{ca_sorted}_vs_{cb_sorted}:{fmt}"
+                entry = h2h_acc.setdefault(h2h_key, {"wins_a": 0, "wins_b": 0, "draws": 0, "total_3yr": 0, "match_ids": []})
+                full_cs_id = f"cs_{cs_mid}"
+                if full_cs_id not in entry["match_ids"]:
+                    if winner_code == ca_sorted:
+                        entry["wins_a"] += 1
+                        entry["total_3yr"] += 1
+                    elif winner_code == cb_sorted:
+                        entry["wins_b"] += 1
+                        entry["total_3yr"] += 1
+                    elif any(k in res_desc.lower() for k in ("draw", "tie")):
+                        entry["draws"] += 1
+                        entry["total_3yr"] += 1
+                    entry["match_ids"].append(full_cs_id)
 
                 # 1. Team Elo Update
                 if winner_code in [team_a, team_b]:
@@ -317,6 +359,7 @@ class CricsheetAutoOptimizer:
                             """, (runs, f"%{v_city}%", f"%{v_city}%"))
                             venues_updated += 1
 
+            save_cricsheet_h2h_cache(h2h_acc)
             await conn.commit()
         except Exception as db_e:
             logger.error(f"Error during DB parameter update: {db_e}")

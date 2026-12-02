@@ -213,3 +213,20 @@ CREATE TABLE IF NOT EXISTS match_deliveries (
     timestamp DATETIME DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY(match_id) REFERENCES matches(id)
 );
+
+CREATE TABLE IF NOT EXISTS team_recent_results (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    match_id TEXT NOT NULL,
+    format TEXT NOT NULL,
+    team_id TEXT NOT NULL,
+    opponent_id TEXT NOT NULL,
+    winner_id TEXT,
+    result TEXT NOT NULL,
+    match_date TEXT NOT NULL,
+    source TEXT DEFAULT 'cricsheet',
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(match_id, team_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_team_recent_results_lookup
+    ON team_recent_results(team_id, format, match_date DESC, id DESC);

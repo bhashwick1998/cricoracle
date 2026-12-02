@@ -1054,6 +1054,52 @@ class TestStage4StabilityAndStage3P0(unittest.TestCase):
 
         asyncio.run(_run())
 
+    def test_team_recent_results_updates_rolling_form_and_bilateral_h2h(self):
+        import asyncio
+        import tempfile
+        import aiosqlite
+        from pathlib import Path
+        from unittest.mock import patch
+        from backend.database.db import init_db
+        from backend.engine import cricsheet_pitch_intelligence as cpi
+
+        async def _run():
+            orig_cache = dict(cpi.TEAM_RECENT_RESULTS_CACHE)
+            try:
+                with tempfile.TemporaryDirectory() as tmpdir:
+                    db_path = Path(tmpdir) / "test_recent_form.db"
+                    with patch("backend.database.db.DB_PATH", db_path):
+                        await init_db()
+                    async with aiosqlite.connect(str(db_path)) as conn:
+                        for i in range(5):
+                            await cpi.record_completed_match_result_async(
+                                conn=conn,
+                                match_id=f"m_test_aus_eng_{i}",
+                                match_format="T20I",
+                                team_a_id="AUS",
+                                team_b_id="ENG",
+                                winning_team_id="AUS" if i < 4 else "ENG",
+                                result_description="Australia won" if i < 4 else "England won",
+                                match_date=f"2026-11-0{i + 1}",
+                                source="unit_test",
+                            )
+                        await conn.commit()
+
+                    aus_form = cpi.get_team_rolling_momentum("AUS", "T20I")
+                    eng_form = cpi.get_team_rolling_momentum("ENG", "T20I")
+                    self.assertEqual(aus_form["recent_l5_win_pct"], 0.8)
+                    self.assertEqual(eng_form["recent_l5_win_pct"], 0.2)
+                    self.assertEqual(aus_form["streak"], "L1")
+                    self.assertEqual(eng_form["streak"], "W1")
+
+                    h2h = cpi.get_international_h2h("AUS", "ENG", "T20I")
+                    self.assertGreater(h2h["last_3yr_win_pct_a"], 0.7)
+                    self.assertLess(h2h["last_3yr_win_pct_b"], 0.3)
+            finally:
+                cpi.TEAM_RECENT_RESULTS_CACHE = orig_cache
+
+        asyncio.run(_run())
+
 
 if __name__ == "__main__":
     unittest.main()

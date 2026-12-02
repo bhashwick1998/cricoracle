@@ -1131,6 +1131,23 @@ class CricApiSquadProvider:
                             last_event_description = ?
                         WHERE id = ?
                     """, (status_text, status_text, mid))
+                    try:
+                        from ...engine.cricket_rules import evaluate_match_completion
+                        from ...engine.cricsheet_pitch_intelligence import record_completed_match_result_async
+                        comp_in = evaluate_match_completion({**db_m, "match_status_text": status_text, "state": "COMPLETED"})
+                        await record_completed_match_result_async(
+                            conn=conn,
+                            match_id=mid,
+                            match_format=db_m.get("format") or fmt,
+                            team_a_id=db_m.get("team_a_id") or c1,
+                            team_b_id=db_m.get("team_b_id") or c2,
+                            winning_team_id=comp_in.get("winning_team_id"),
+                            result_description=status_text,
+                            match_date=str(db_m.get("scheduled_start") or "")[:10] or None,
+                            source="cricapi_live",
+                        )
+                    except Exception:
+                        pass
                     updated_matches.append(mid)
                 else:
                     # ------------------------------------------------------------------ #
@@ -1808,6 +1825,21 @@ class CricApiSquadProvider:
                                 p_draw = ?
                             WHERE id = ?
                         """, (st_txt, st_txt, p_a_end, p_b_end, p_d_end, r_id))
+                        try:
+                            from ...engine.cricsheet_pitch_intelligence import record_completed_match_result_async
+                            await record_completed_match_result_async(
+                                conn=conn,
+                                match_id=r_id,
+                                match_format=row_dict.get("format") or "T20I",
+                                team_a_id=r_a,
+                                team_b_id=r_b,
+                                winning_team_id=win_id,
+                                result_description=st_txt,
+                                match_date=str(row_dict.get("scheduled_start") or "")[:10] or None,
+                                source="cricapi_prune",
+                            )
+                        except Exception:
+                            pass
                         updated_matches.append(r_id)
 
         await conn.commit()
