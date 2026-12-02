@@ -1665,6 +1665,34 @@ class CricApiSquadProvider:
                                     WHERE id = ?
                                 """, (new_p_a, new_p_b, new_p_draw, new_wpa, new_par, mid))
 
+                            if step_prog and not is_stumps and (ovs > 0 or balls > 0 or runs > 0 or wkts > 0):
+                                async with conn.execute(
+                                    "SELECT 1 FROM match_deliveries WHERE match_id = ? AND innings = ? AND over = ? AND ball = ? LIMIT 1",
+                                    (mid, inn_val, ovs, balls),
+                                ) as dcur:
+                                    has_deliv = await dcur.fetchone()
+                                if not has_deliv:
+                                    prev_sc_val = 0 if innings_changed else int(db_m.get("current_score") or 0)
+                                    ball_runs_ca = max(0, int(runs) - prev_sc_val)
+                                    if ball_runs_ca > 12:
+                                        ball_runs_ca = 0
+                                    cmt_ca = f"{ovs}.{balls} {bat_team} {runs}/{wkts}" + (f" • {status_text}" if status_text else "")
+                                    await conn.execute("""
+                                        INSERT INTO match_deliveries (
+                                            match_id, innings, over, ball, striker_id, non_striker_id, bowler_id,
+                                            runs_batter, extras, extra_type, is_wicket, wicket_type,
+                                            score_after, wickets_after, p_team_a_after, wpa, commentary
+                                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                    """, (
+                                        mid, inn_val, ovs, balls,
+                                        db_m.get("current_striker_id") or "",
+                                        db_m.get("current_non_striker_id") or "",
+                                        db_m.get("current_bowler_id") or "",
+                                        ball_runs_ca, 0, "none",
+                                        is_wicket_flag, "wicket" if is_wicket_flag else "none",
+                                        runs, wkts, new_p_a, round(float(new_wpa or 0.0), 1), cmt_ca,
+                                    ))
+
                             if wicket_fell:
                                 logger.info(
                                     f"[WicketFall] {mid}: wkts {prev_wkts}→{wkts}, "

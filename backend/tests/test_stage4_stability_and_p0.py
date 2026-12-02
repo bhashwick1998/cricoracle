@@ -1039,6 +1039,10 @@ class TestStage4StabilityAndStage3P0(unittest.TestCase):
                         self.assertEqual(row["current_wickets"], 5)
                         self.assertGreater(row["p_team_a"], 75.0)
                         self.assertLess(row["p_team_b"], 25.0)
+                        async with conn.execute("SELECT innings, over, ball, score_after, wickets_after, p_team_a_after, wpa FROM match_deliveries WHERE match_id = ?", (updated[0],)) as dcur:
+                            drows = [dict(r) for r in await dcur.fetchall()]
+                        self.assertEqual(len(drows), 1)
+                        self.assertEqual((drows[0]["innings"], drows[0]["over"], drows[0]["ball"], drows[0]["score_after"], drows[0]["wickets_after"]), (2, 5, 3, 29, 5))
 
         asyncio.run(_run())
 
