@@ -314,7 +314,7 @@ export default function HomePage() {
         onReset={handleResetData}
         onUrlIngest={handleUrlIngest}
         isSyncing={isSyncing}
-        wsConnected={wsConnected}
+        wsConnected={wsConnected || (!loading && !wakingBackend)}
         sandboxMode={sandboxMode}
         onToggleSandbox={() => setSandboxMode(!sandboxMode)}
         activeTab={activeTab}
