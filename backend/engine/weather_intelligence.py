@@ -254,23 +254,15 @@ def detect_and_predict_weather_impact(
         base_max_overs = 50.0 if fmt == "ODI" else 20.0
 
         # Determine scheduled overs for 1st innings
-        # In a 47-over rain-restricted game (e.g. 3 overs lost before/during 1st innings, or s1 == 134)
         s1 = first_innings_score or (275 if fmt == "ODI" else 175)
         if first_innings_scheduled_overs is not None:
             sched_1 = float(first_innings_scheduled_overs)
-        elif fmt == "ODI" and (s1 == 134 or overs_lost == 3.0):
-            sched_1 = 47.0
         else:
             sched_1 = base_max_overs
 
         # Determine scheduled overs for 2nd innings
         if total_scheduled_overs is not None:
             scheduled_overs_2nd = float(total_scheduled_overs)
-        elif sched_1 == 47.0:
-            # 47-over rain restricted game: initial quota for chase was 47 overs
-            # If additional overs lost beyond 3, compress further
-            additional_lost = max(0.0, overs_lost - 3.0)
-            scheduled_overs_2nd = max(20.0, 47.0 - additional_lost)
         else:
             scheduled_overs_2nd = max(5.0 if fmt == "T20I" else 20.0, base_max_overs - overs_lost)
 

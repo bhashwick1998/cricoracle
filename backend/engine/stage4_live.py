@@ -1688,7 +1688,7 @@ def run_live_vectorized_monte_carlo(
             p_defending = 1.0 / (1.0 + math.exp(-chase_difficulty))
             return round((p_defending if team_a_batting else (1.0 - p_defending)) * 100.0, 1), round((1.0 - (p_defending if team_a_batting else (1.0 - p_defending))) * 100.0, 1), 0.0
         else:
-            eff_tgt = target_runs if target_runs is not None else ((innings_1_score + 1) if innings_1_score is not None else 169)
+            eff_tgt = target_runs if target_runs is not None else ((innings_1_score + 1) if innings_1_score is not None else (275 if fmt == "ODI" else 169))
             if current_score >= eff_tgt:
                 return (100.0 if team_a_batting else 0.0), (0.0 if team_a_batting else 100.0), 0.0
             else:
@@ -1779,7 +1779,7 @@ def run_live_vectorized_monte_carlo(
         p_batting_wins = max(0.02, min(0.98, float(np.mean(total_1st_scores > chase_scores))))
     else:
         # 2nd innings chase
-        effective_target = target_runs if target_runs is not None else ((innings_1_score + 1) if innings_1_score is not None else 169)
+        effective_target = target_runs if target_runs is not None else ((innings_1_score + 1) if innings_1_score is not None else (275 if fmt == "ODI" else 169))
         runs_needed = max(0, effective_target - current_score)
         if runs_needed <= 0:
             return (100.0 if team_a_batting else 0.0), (0.0 if team_a_batting else 100.0), 0.0
@@ -2482,7 +2482,7 @@ def calculate_stage4_live(
         cal_before_res = _eval_cal_for_state(int(prev_score), int(prev_wickets), int(prev_overs), int(prev_balls))
         cf_before_a, _, _ = _blend_calibrated_probs(cf_before_mc_a, cf_before_mc_d, cal_before_res)
         raw_cf_wpa = round(cf_after_a - cf_before_a, 1)
-        if int(wickets) <= int(prev_wickets):
+        if int(wickets) <= int(prev_wickets) and not (is_chasing and target is not None and int(score) >= int(target)):
             max_non_wkt = 1.8 if fmt == "TEST" else (3.5 if fmt == "ODI" else 5.0)
             wpa = round(max(-max_non_wkt, min(max_non_wkt, raw_cf_wpa)), 1)
         else:

@@ -182,8 +182,6 @@ def detect_live_restrictions_and_dls(match_data: Dict[str, Any]) -> Dict[str, An
         initial_scheduled_1st = float(m_reduc.group(1))
     elif match_data.get("scheduled_overs"):
         initial_scheduled_1st = float(match_data.get("scheduled_overs"))
-    elif "47" in combined_status:
-        initial_scheduled_1st = 47.0
     else:
         initial_scheduled_1st = 50.0 if fmt == "ODI" else 20.0
 
