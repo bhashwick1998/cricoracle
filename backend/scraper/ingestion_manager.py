@@ -2313,6 +2313,31 @@ class IngestionManager:
                 int(overs or 0),
                 int(balls or 0),
             )
+            cb_balls_total = int(overs or 0) * 6 + int(balls or 0)
+            db_balls_total_cb = int(match.get("current_overs") or 0) * 6 + int(match.get("current_balls") or 0)
+            cb_regressed = (
+                str(match.get("state") or "").upper() == "LIVE_BALL_BY_BALL"
+                and (
+                    int(inn_val or 1) < int(match.get("current_innings") or 1)
+                    or (
+                        int(inn_val or 1) == int(match.get("current_innings") or 1)
+                        and (
+                            cb_balls_total < db_balls_total_cb
+                            or (
+                                cb_balls_total == db_balls_total_cb
+                                and (int(runs or 0) < int(match.get("current_score") or 0) or int(wickets or 0) < int(match.get("current_wickets") or 0))
+                            )
+                        )
+                    )
+                )
+            )
+            if cb_regressed:
+                logger.debug(
+                    f"Skipping lagged Cricbuzz update for {match_id}: inn={inn_val} {runs}/{wickets} ({overs}.{balls}) "
+                    f"is behind DB inn={match.get('current_innings')} {match.get('current_score')}/{match.get('current_wickets')} "
+                    f"({match.get('current_overs')}.{match.get('current_balls')})."
+                )
+                return False
             cb_progressed = (curr_tuple_cb != prev_tuple_cb)
             from ..engine.stage4_live import calculate_stage4_live
             res = calculate_stage4_live(

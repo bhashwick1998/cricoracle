@@ -1354,6 +1354,32 @@ class CricApiSquadProvider:
                     i4_wkts = wkts if inn_val == 4 else db_m.get("innings_4_wickets")
                     i4_ovs = round(float(ovs) + float(balls) / 10.0, 1) if inn_val == 4 else db_m.get("innings_4_overs")
 
+                    db_inn_pre = int(db_m.get("current_innings") or 1)
+                    db_ovs_pre = int(db_m.get("current_overs") or 0)
+                    db_balls_pre = int(db_m.get("current_balls") or 0)
+                    db_runs_pre = int(db_m.get("current_score") or 0)
+                    db_wkts_pre = int(db_m.get("current_wickets") or 0)
+                    cricapi_balls_total = int(ovs or 0) * 6 + int(balls or 0)
+                    db_balls_total = db_ovs_pre * 6 + db_balls_pre
+                    cricapi_behind_db = (
+                        not newly_created
+                        and str(db_m.get("state") or "").upper() == "LIVE_BALL_BY_BALL"
+                        and int(inn_val or 1) == db_inn_pre
+                        and (
+                            cricapi_balls_total < db_balls_total
+                            or (
+                                cricapi_balls_total == db_balls_total
+                                and (int(runs or 0) < db_runs_pre or int(wkts or 0) < db_wkts_pre)
+                            )
+                        )
+                    )
+                    if cricapi_behind_db:
+                        logger.debug(
+                            f"Skipping lagged CricAPI update for {mid}: CricAPI inn={inn_val} {runs}/{wkts} ({ovs}.{balls}) "
+                            f"is behind DB inn={db_inn_pre} {db_runs_pre}/{db_wkts_pre} ({db_ovs_pre}.{db_balls_pre})."
+                        )
+                        continue
+
                     live_start_iso = None
                     raw_dt_gmt = str(m.get("date_time_gmt") or "").strip()
                     if raw_dt_gmt:
@@ -1676,6 +1702,11 @@ class CricApiSquadProvider:
                                     ball_runs_ca = max(0, int(runs) - prev_sc_val)
                                     if ball_runs_ca > 12:
                                         ball_runs_ca = 0
+                                    # Avoid attributing stale 1st-innings crease IDs or pre-match->live jump WPA to a single ball
+                                    ca_striker = "" if (innings_changed or first_live_hydration) else (db_m.get("current_striker_id") or "")
+                                    ca_non_striker = "" if (innings_changed or first_live_hydration) else (db_m.get("current_non_striker_id") or "")
+                                    ca_bowler = "" if (innings_changed or first_live_hydration) else (db_m.get("current_bowler_id") or "")
+                                    ca_wpa = 0.0 if (newly_created or first_live_hydration or innings_changed) else round(float(new_wpa or 0.0), 1)
                                     cmt_ca = f"{ovs}.{balls} {bat_team} {runs}/{wkts}" + (f" • {status_text}" if status_text else "")
                                     await conn.execute("""
                                         INSERT INTO match_deliveries (
@@ -1685,12 +1716,12 @@ class CricApiSquadProvider:
                                         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                                     """, (
                                         mid, inn_val, ovs, balls,
-                                        db_m.get("current_striker_id") or "",
-                                        db_m.get("current_non_striker_id") or "",
-                                        db_m.get("current_bowler_id") or "",
+                                        ca_striker,
+                                        ca_non_striker,
+                                        ca_bowler,
                                         ball_runs_ca, 0, "none",
                                         is_wicket_flag, "wicket" if is_wicket_flag else "none",
-                                        runs, wkts, new_p_a, round(float(new_wpa or 0.0), 1), cmt_ca,
+                                        runs, wkts, new_p_a, ca_wpa, cmt_ca,
                                     ))
 
                             if wicket_fell:

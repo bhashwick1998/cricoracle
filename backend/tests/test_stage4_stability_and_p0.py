@@ -1044,6 +1044,14 @@ class TestStage4StabilityAndStage3P0(unittest.TestCase):
                         self.assertEqual(len(drows), 1)
                         self.assertEqual((drows[0]["innings"], drows[0]["over"], drows[0]["ball"], drows[0]["score_after"], drows[0]["wickets_after"]), (2, 5, 3, 29, 5))
 
+                        # Lagged CricAPI update (5.1, 23/5) must NOT regress DB back from 5.3 (29/5)
+                        provider._cached_live_scores[0]["team_b_score"] = {"runs": 23, "wickets": 5, "overs": 5, "balls": 1}
+                        provider._cached_live_scores[0]["raw_t2s"] = "23/5 (5.1)"
+                        await provider.sync_live_senior_mens_matches(conn)
+                        async with conn.execute("SELECT current_score, current_overs, current_balls FROM matches WHERE id = ?", (updated[0],)) as cur2:
+                            r2 = dict(await cur2.fetchone())
+                        self.assertEqual((r2["current_score"], r2["current_overs"], r2["current_balls"]), (29, 5, 3))
+
         asyncio.run(_run())
 
 
