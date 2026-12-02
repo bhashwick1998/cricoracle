@@ -61,8 +61,10 @@ export default function HomePage() {
     let keepWakingSpinner = false;
     try {
       const [resLive, resStage3] = await Promise.all([
-        fetch(primaryUrl).then(async (r) => (!r.ok && primaryUrl !== "/api/matches" ? fetch("/api/matches") : r)),
-        fetch(stage3Url).catch(() => null),
+        fetch(primaryUrl, { cache: "no-store" }).then(async (r) =>
+          !r.ok && primaryUrl !== "/api/matches" ? fetch("/api/matches", { cache: "no-store" }) : r
+        ),
+        fetch(stage3Url, { cache: "no-store" }).catch(() => null),
       ]);
       const res = resLive;
       if (resStage3 && resStage3.ok) {
@@ -168,7 +170,7 @@ export default function HomePage() {
           await fetchMatches();
         }
         scheduleNextPoll();
-      }, getPollIntervalMs(15000, 3000));
+      }, getPollIntervalMs(6000, 2000));
     };
     scheduleNextPoll();
 
