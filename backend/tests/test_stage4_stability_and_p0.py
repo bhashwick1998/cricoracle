@@ -952,6 +952,46 @@ class TestStage4StabilityAndStage3P0(unittest.TestCase):
         self.assertEqual(p.resolve_venue_from_text("Kennington Oval, London"), "the_oval")
         self.assertEqual(p.resolve_venue_from_text("The Oval, London"), "the_oval")
 
+    def test_t20i_innings2_early_collapse_not_inverted_on_flat_pitch(self):
+        from backend.engine.stage4_live import calculate_stage4_live, evaluate_quality_resource_tanks
+
+        tanks = evaluate_quality_resource_tanks(
+            wickets=2,
+            dugout_players=[{"bat_score": 60}] * 6,
+            bowlers=[{"bowl_score": 70}] * 4,
+            overs_bowled=2.33,
+            match_format="T20I",
+            current_innings=2,
+            live_pitch_type="flat",
+            team_a_batting=False,
+        )
+        self.assertGreaterEqual(tanks["bowling_quality_mult"], 0.85)
+        self.assertFalse(tanks["death_bowlers_exhausted"])
+
+        res = calculate_stage4_live(
+            match_format="T20I",
+            innings=2,
+            score=3,
+            wickets=2,
+            overs=2,
+            balls=2,
+            target=165,
+            innings_1_score=164,
+            striker={},
+            non_striker={},
+            bowler={},
+            team_a="AUS",
+            team_b="ENG",
+            team_a_batting=False,
+            p0_pre_match=55.0,
+            previous_p_team_a=45.0,
+            live_pitch_type="flat",
+            dugout_players=[{"bat_score": 60}] * 6,
+            bowlers_list=[{"bowl_score": 70}] * 4,
+        )
+        self.assertGreater(res["p_team_a"], 65.0)
+        self.assertLess(res["p_team_b"], 35.0)
+
 
 if __name__ == "__main__":
     unittest.main()

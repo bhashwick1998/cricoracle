@@ -839,22 +839,26 @@ def evaluate_quality_resource_tanks(
                 b_score = float(b.get("bowl_score") or 50.0)
                 live_econ = float(b.get("live_economy") or b.get("bowling_economy") or 8.0)
                 wkts = int(b.get("wickets_taken") or 0)
-                b_quality = (b_score * 0.60) + max(0.0, (8.5 - min(12.0, live_econ)) * 6.0) + (wkts * 3.0)
-                q_scores.append(max(35.0, min(95.0, b_quality)))
+                b_quality = (b_score * 0.85) + 15.0 + max(-12.0, min(18.0, (8.0 - min(12.0, live_econ)) * 4.5)) + (wkts * 3.0)
+                q_scores.append(max(45.0, min(95.0, b_quality)))
             strike_bowler_quality = round(sum(q_scores) / len(q_scores), 1)
 
         capacity_pct = (overs_left / max_overs) * 100.0
-        quality_factor = strike_bowler_quality / 75.0
+        quality_factor = (strike_bowler_quality / 75.0) if active_bowlers else 1.0
 
         if overs_bowled <= 0.0:
             bowling_tank_pct = 100.0
         else:
             bowling_tank_pct = round(min(100.0, max(0.0, capacity_pct * (0.60 + 0.25 * strike_coverage + 0.15 * quality_factor))), 1)
-        bowling_quality_mult = round(max(0.45, min(1.50, quality_factor * (0.70 + 0.30 * strike_coverage))), 2)
+        bowling_quality_mult = round(max(0.55, min(1.45, quality_factor * (0.70 + 0.30 * strike_coverage))), 2)
 
         # Dynamic Death Bowler Horizon (Overs 15-20 in 20 ov, scaled to last 20-25% in curtailed games)
         death_start_ov = max_overs * (0.80 if fmt == "ODI" else 0.75)
         death_overs_remaining = max(0.0, max_overs - max(death_start_ov, float(overs_bowled)))
+        has_bowler_metadata = any(
+            isinstance(b, dict) and (b.get("name") or b.get("id") or b.get("role") or b.get("death_bowling_rating"))
+            for b in (bowlers or [])
+        )
         death_specialists = [
             b for b in (bowlers or [])
             if float(b.get("death_bowling_rating") or 0.0) >= 65.0
@@ -864,7 +868,7 @@ def evaluate_quality_resource_tanks(
             or any(k in str(b.get("role", "")).lower() for k in ["frontline", "death", "spearhead"])
         ]
         death_quota_left = sum(float(b.get("quota_remaining", 0.0) or 0.0) for b in death_specialists)
-        if death_overs_remaining > 0 and death_quota_left < (death_overs_remaining - 0.5):
+        if has_bowler_metadata and death_overs_remaining > 0 and death_quota_left < (death_overs_remaining - 0.5):
             death_bowlers_exhausted = True
             death_deficit = round(death_overs_remaining - death_quota_left, 1)
         else:
@@ -1805,22 +1809,37 @@ def run_live_vectorized_monte_carlo(
                 deck_scale = 1.00
         else:  # T20 / T20I
             if pitch_type == "flat":
-                base_p = [0.30, 0.35, 0.08, 0.14, 0.09, 0.04]
-                deck_scale = 1.15
+                base_p = [0.33, 0.35, 0.08, 0.13, 0.07, 0.04]
+                deck_scale = 1.00
             elif pitch_type == "dusty":
                 base_p = [0.44, 0.34, 0.06, 0.08, 0.03, 0.05]
-                deck_scale = 0.90
+                deck_scale = 0.92
             elif pitch_type == "green":
                 base_p = [0.39, 0.35, 0.06, 0.10, 0.05, 0.05]
                 deck_scale = 0.96
             elif pitch_type == "bouncy":
-                base_p = [0.33, 0.34, 0.07, 0.13, 0.08, 0.05]
-                deck_scale = 1.06
+                base_p = [0.34, 0.34, 0.07, 0.13, 0.07, 0.05]
+                deck_scale = 0.99
             else:  # balanced
-                base_p = [0.35, 0.36, 0.07, 0.11, 0.06, 0.05]
-                deck_scale = 1.02
+                base_p = [0.36, 0.36, 0.07, 0.11, 0.05, 0.05]
+                deck_scale = 0.98
 
         p_dot, p_1, p_2, p_4, p_6, p_wkt = base_p
+
+        # Anchor deck_scale mildly to observed 1st-innings scoring tempo when available
+        if innings_1_score is not None and float(innings_1_score) > 0:
+            base_rpo = (p_1 + 2.0 * p_2 + 4.0 * p_4 + 6.0 * p_6) * 6.0
+            inn1_rpo = float(innings_1_score) / max(1.0, std_match_ov)
+            if base_rpo > 0:
+                obs_ratio = max(0.84, min(1.16, inn1_rpo / base_rpo))
+                deck_scale = deck_scale * (0.65 + 0.35 * obs_ratio)
+
+        # Top-order collapse penalty in early chase overs (e.g. 3/2 in 2.2 ov)
+        if current_wickets >= 2:
+            p_wkt *= min(1.35, 1.0 + 0.08 * max(0, current_wickets - 1))
+            if balls_bowled >= 6 and (current_score / max(1.0, balls_bowled / 6.0)) < (5.0 if fmt != "ODI" else 3.5):
+                p_4 *= 0.92
+                p_6 *= 0.90
 
         # 1. Chasing Team's Strength (Finisher Depth):
         # If chasing team still has established, high-SR finishers left to bat,
