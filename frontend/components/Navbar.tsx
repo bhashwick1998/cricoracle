@@ -101,8 +101,8 @@ export default function Navbar({
               </span>
               Live Matches
             </button>
-            <Link
-              href="/analytics"
+            <a
+              href="https://analytics.cricoracle.site/"
               className={`px-3 py-1.5 rounded-xl transition flex items-center gap-1.5 border shadow-sm ${
                 activeTab === "ANALYTICS"
                   ? "bg-cyan-600/25 text-cyan-300 border-cyan-500"
@@ -111,7 +111,7 @@ export default function Navbar({
             >
               <BarChart3 className="w-3.5 h-3.5 text-cyan-400" />
               Analytics
-            </Link>
+            </a>
           </nav>
 
           {/* Action Toolbar */}
@@ -203,8 +203,8 @@ export default function Navbar({
               </div>
               <span className="w-1.5 h-1.5 rounded-full bg-rose-400" />
             </button>
-            <Link
-              href="/analytics"
+            <a
+              href="https://analytics.cricoracle.site/"
               onClick={() => setMobileMenuOpen(false)}
               className="w-full px-3 py-2.5 rounded-xl transition flex items-center justify-between text-xs font-semibold bg-cyan-600/20 text-cyan-300 border border-cyan-600/60"
             >
@@ -213,7 +213,7 @@ export default function Navbar({
                 <span>Analytics</span>
               </div>
               <span className="w-1.5 h-1.5 rounded-full bg-cyan-400" />
-            </Link>
+            </a>
           </div>
         )}
       </header>
