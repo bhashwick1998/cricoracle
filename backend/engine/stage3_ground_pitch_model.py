@@ -781,9 +781,14 @@ def compute_stage3_xi_score_features(
         bat_attrs_list.append(attrs)
         bat_power_vals.append(float(attrs.get("bat_score") or 55.0))
 
-    xi_bat_adapt = bat_adapt_weighted / max(0.1, bat_w_sum)
-    xi_bat_sr = bat_sr_weighted / max(0.1, bat_w_sum)
-    xi_bat_avg = bat_avg_weighted / max(0.1, bat_w_sum)
+    if bat_w_sum > 0.0:
+        xi_bat_adapt = bat_adapt_weighted / bat_w_sum
+        xi_bat_sr = bat_sr_weighted / bat_w_sum
+        xi_bat_avg = bat_avg_weighted / bat_w_sum
+    else:
+        xi_bat_adapt = 55.0
+        xi_bat_sr = bench_sr
+        xi_bat_avg = bench_avg
     xi_tail_avg = float(np.mean(tail_avgs)) if tail_avgs else (bench_avg * 0.5)
     xi_bat_strength = float(np.mean(bat_power_vals)) if bat_power_vals else 55.0
     xi_bat_index = 0.45 * (xi_bat_sr - base_sr_fmt) + 0.60 * (xi_bat_avg - base_avg_fmt) + 0.30 * (xi_tail_avg - base_avg_fmt * 0.5)

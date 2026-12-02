@@ -1901,6 +1901,38 @@ def run_live_vectorized_monte_carlo(
             p_wkt *= (1.0 + sweat_boost)
             p_dot *= (1.0 + sweat_boost * 0.20)
 
+        # Low-RRR finish-line strike rotation: when chasing <= 6.5 RPO near the finish with wickets in hand,
+        # batters prioritize singles over high-dot boundary risk (exact discrete scoring probabilities).
+        if wickets_remaining >= 2 and runs_needed <= 10 and rrr <= (4.8 if fmt == "ODI" else 6.6):
+            rot_strength = min(0.45, max(0.10, (1.0 - rrr / (6.0 if fmt == "ODI" else 8.0)) * 0.55))
+            rot_shift = p_dot * rot_strength
+            p_dot -= rot_shift
+            p_1 += rot_shift * 0.85
+            p_2 += rot_shift * 0.15
+            p_wkt *= (1.0 - 0.25 * rot_strength)
+
+        # Preserve exact discrete integer run outcomes {0, 1, 2, 4, 6} by folding rate scale
+        # into scoring vs dot probabilities rather than scaling runs into sub-1 decimals.
+        q_mult = max(0.55, min(1.45, batting_quality_mult / max(0.50, bowling_quality_mult)))
+        if wickets_remaining >= 3 and runs_needed <= 12 and balls_remaining <= 18:
+            q_mult = max(0.90, q_mult)
+        rate_scale = max(0.55, min(1.45, deck_scale * q_mult))
+        p_run_mass = p_1 + p_2 + p_4 + p_6
+        if p_run_mass > 1e-6 and abs(rate_scale - 1.0) > 1e-4:
+            max_mul = (p_dot + p_run_mass - 0.08) / p_run_mass
+            mul = min(rate_scale, max(0.40, max_mul))
+            p_dot = max(0.08, p_dot + p_run_mass * (1.0 - mul))
+            p_1 *= mul
+            p_2 *= mul
+            p_4 *= mul
+            p_6 *= mul
+            if rate_scale > mul + 1e-3:
+                extra_ratio = min(0.35, (rate_scale - mul) * 0.45)
+                upgrade = p_1 * extra_ratio
+                p_1 -= upgrade
+                p_4 += upgrade * 0.65
+                p_6 += upgrade * 0.35
+
         tot_p = p_dot + p_1 + p_2 + p_4 + p_6 + p_wkt
         norm_p = [p_dot / tot_p, p_1 / tot_p, p_2 / tot_p, p_4 / tot_p, p_6 / tot_p, p_wkt / tot_p]
 
@@ -1916,12 +1948,11 @@ def run_live_vectorized_monte_carlo(
         has_dew_advantage = is_day_night and (dew_factor >= 0.30) and (fmt in ["ODI", "T20I", "T20"])
         dew_bonus = (dew_factor * (9.5 if fmt in ["T20", "T20I"] else 7.5)) if has_dew_advantage else 0.0
 
-        q_mult = max(0.55, min(1.45, batting_quality_mult / max(0.50, bowling_quality_mult)))
         # Wicket gating: once all wickets fall, the innings ends and no further runs are scored
         valid_balls = (sim_wickets < wickets_remaining)
         valid_mask = np.concatenate([np.ones((n_sims, 1), dtype=bool), valid_balls[:, :-1]], axis=1)
-        runs_clean = np.where((runs_per_ball == -1) | (~valid_mask), 0, runs_per_ball) * deck_scale * q_mult
-        sim_runs = np.cumsum(runs_clean, axis=1) + (batting_pitch_edge * 0.7) + (dew_bonus * (balls_remaining / max_balls))
+        runs_clean = np.where((runs_per_ball == -1) | (~valid_mask), 0, runs_per_ball)
+        sim_runs = np.cumsum(runs_clean, axis=1) + (batting_pitch_edge * 0.7 + dew_bonus) * (balls_remaining / max_balls)
 
         reached_target = (sim_runs >= runs_needed)
         target_reached_with_wickets = reached_target & valid_balls
@@ -2606,12 +2637,17 @@ def calculate_stage4_live(
             
             chase_win_p = float(p_team_a_live if team_a_batting else p_team_b_live) / 100.0
             
-            # Weighted blend: win at target vs all-out fall short
-            proj_chase_final = int(round(chase_win_p * eff_target + (1.0 - chase_win_p) * fall_short_total))
-            proj_chase_final = min(eff_target, max(score, proj_chase_final))
-            
-            par_min = max(score, int(proj_chase_final - (8 if wkts_left <= 2 else 15)))
-            par_max = min(eff_target, int(proj_chase_final + (8 if wkts_left <= 2 else 15)))
+            if score >= eff_target:
+                proj_chase_final = score
+                par_min = score
+                par_max = score
+            else:
+                # Weighted blend: win at target vs all-out fall short
+                proj_chase_final = int(round(chase_win_p * eff_target + (1.0 - chase_win_p) * fall_short_total))
+                proj_chase_final = min(eff_target, max(score, proj_chase_final))
+
+                par_min = max(score, int(proj_chase_final - (8 if wkts_left <= 2 else 15)))
+                par_max = min(eff_target, max(par_min, int(proj_chase_final + (8 if wkts_left <= 2 else 15))))
 
         target_chase_dynamics = {
             "is_chasing": True,

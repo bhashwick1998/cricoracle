@@ -155,7 +155,7 @@ def classify_match_pitch_telemetry(match_json: Dict[str, Any], fmt: str, players
     return "balanced"
 
 
-def extract_clean_matches_from_zip(zip_path: Path, fmt_label: str) -> List[Dict[str, Any]]:
+def extract_clean_matches_from_zip(zip_path: Path, fmt_label: str, min_date: str = "2012-01-01") -> List[Dict[str, Any]]:
     """Parses senior men's matches with full clean 1st innings (no rain washout/curtailment)."""
     render_fmt = "TEST" if fmt_label == "TEST" else ("ODI" if fmt_label == "ODI" else "T20")
     players_cache = _load_players_cache(render_fmt)
@@ -171,7 +171,7 @@ def extract_clean_matches_from_zip(zip_path: Path, fmt_label: str) -> List[Dict[
             dt = (info.get("dates") or [""])[0]
             if info.get("gender") != "male" or len(teams) != 2 or not all(t in SENIOR_TEAMS for t in teams):
                 continue
-            if dt < "2018-01-01":
+            if dt < min_date:
                 continue
             outcome = info.get("outcome", {})
             if outcome.get("result") in ("no result", "abandoned"):
@@ -913,7 +913,7 @@ def _fit_stage3_win_calibrator(fmt: str, train_rows: List[Dict[str, Any]]) -> Di
     }
 
 
-def _fit_stage3_full_chronological_win_priors(zpath: Path, fmt: str, split_date: str) -> Dict[str, Any]:
+def _fit_stage3_full_chronological_win_priors(zpath: Path, fmt: str, split_date: str, min_date: str = "2012-01-01") -> Dict[str, Any]:
     """
     Replays ALL historical male matches (< split_date) in strict chronological order to converge
     MOV-Elo, SENA/Subcontinent cluster Elo, rolling L12 win rate, RPO margin, H2H, venue chase bias,
@@ -1016,7 +1016,7 @@ def _fit_stage3_full_chronological_win_priors(zpath: Path, fmt: str, split_date:
         win_raw = info.get("outcome", {}).get("winner")
         wc = TEAM_NAME_TO_CODE.get(win_raw, normalize_team_code(win_raw)) if win_raw else None
         is_sen = (b_name in SENIOR_TEAMS and bw_name in SENIOR_TEAMS)
-        if dt >= "2016-01-01" and wc in (b_c, bw_c):
+        if dt >= min_date and wc in (b_c, bw_c):
             res_b = 1.0 if wc == b_c else 0.0
             X_w.append([
                 elo_diff / 100.0,
@@ -1087,23 +1087,25 @@ def _fit_stage3_full_chronological_win_priors(zpath: Path, fmt: str, split_date:
 def run_calibration_and_evaluation(
     split_date: str = "2025-01-01",
     save_priors: bool = True,
+    min_date: str = "2012-01-01",
 ) -> Dict[str, Any]:
     priors_all: Dict[str, Any] = {
         "metadata": {
+            "min_train_date": min_date,
             "train_cutoff_exclusive": split_date,
             "sources": [
-                "Cricsheet Official Men's ODI & T20I Archives (2018-01-01 to 2024-12-31 training split)",
-                "Render Analytics (https://cricket-analytics-ghpv.onrender.com/) cached player 22-attr, 5-surface adaptability & duel snapshots",
+                f"Cricsheet Official Men's ODI, T20I & Test Archives ({min_date} to {split_date} training split)",
+                "Render Analytics (https://cricket-analytics-ghpv.onrender.com/) cached player 22-attr, 5-surface adaptability & duel snapshots (2012-2026)",
             ],
         }
     }
-    eval_report: Dict[str, Any] = {"split_date": split_date, "formats": {}}
+    eval_report: Dict[str, Any] = {"min_date": min_date, "split_date": split_date, "formats": {}}
 
     for fmt, zname in [("ODI", "odis_male_json.zip"), ("T20I", "t20s_male_json.zip"), ("TEST", "tests_male_json.zip")]:
         zpath = DEFAULT_CRICSHEET_ZIP_DIR / zname
         if not zpath.exists():
             continue
-        rows = extract_clean_matches_from_zip(zpath, fmt)
+        rows = extract_clean_matches_from_zip(zpath, fmt, min_date=min_date)
         train_rows = [r for r in rows if r["date"] < split_date]
         test_rows = [r for r in rows if r["date"] >= split_date]
         post_render_rows = [r for r in test_rows if r["date"] > "2026-10-25"]
@@ -1111,7 +1113,7 @@ def run_calibration_and_evaluation(
         fmt_priors = build_empirical_priors_from_train_rows(fmt, train_rows)
         score_model = fit_ridge_stage3_model(fmt, train_rows, l2_alpha=250.0)
         fmt_priors["score_model"] = score_model
-        chron_win = _fit_stage3_full_chronological_win_priors(zpath, fmt, split_date=split_date)
+        chron_win = _fit_stage3_full_chronological_win_priors(zpath, fmt, split_date=split_date, min_date=min_date)
         fmt_priors.update(chron_win)
         priors_all[fmt] = fmt_priors
 

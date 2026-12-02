@@ -60,9 +60,11 @@ def _flatten_cricsheet_deliveries(data: Dict[str, Any]) -> List[Dict[str, Any]]:
                 wkts_list = d.get("wickets") or []
                 is_wkt = 1 if wkts_list else 0
                 wkt_kind = "none"
+                players_out = []
                 if wkts_list:
                     wkts += len(wkts_list)
                     wkt_kind = str(wkts_list[0].get("kind") or "wicket")
+                    players_out = [str(w.get("player_out") or "") for w in wkts_list if w.get("player_out")]
 
                 disp_ov = ov + (1 if legal_b == 6 else 0)
                 disp_b = 0 if legal_b == 6 else legal_b
@@ -102,9 +104,13 @@ def _flatten_cricsheet_deliveries(data: Dict[str, Any]) -> List[Dict[str, Any]]:
                     "bowler_id": _slug_player_id(bowler, bowl_team),
                     "runs_batter": runs_bat,
                     "extras": runs_ext,
+                    "runs_total": runs_tot,
+                    "is_wide": ("wides" in extras_dict),
+                    "is_noball": ("noballs" in extras_dict),
                     "extra_type": extra_type,
                     "is_wicket": is_wkt,
                     "wicket_type": wkt_kind,
+                    "players_out": players_out,
                     "score_after": score,
                     "wickets_after": wkts,
                     "inn1_score": inn1_total if inn_idx == 2 else None,
@@ -116,13 +122,102 @@ def _flatten_cricsheet_deliveries(data: Dict[str, Any]) -> List[Dict[str, Any]]:
     return steps
 
 
-async def _reset_replay_db(conn, data: Dict[str, Any]) -> None:
+def build_replay_context(data: Dict[str, Any]) -> Dict[str, Any]:
+    """Builds Stage 3 pre-match priors and resolved 11-player XI objects for replay."""
+    from .render_analytics_bridge import _load_players_cache
+    from .stage3_ground_pitch_model import (
+        compute_stage3_dual_first_innings_projections,
+        load_stage3_calibrated_priors,
+        normalize_venue_key,
+    )
+
+    info = data.get("info", {})
+    dt = str((info.get("dates") or [""])[0])
+    reg = info.get("registry", {}).get("people", {})
+    players_map = info.get("players", {})
+    p_cache = _load_players_cache("T20")
+
+    xis: Dict[str, List[Dict[str, Any]]] = {}
+    for team_name, team_code in (("New Zealand", "NZ"), ("India", "IND")):
+        team_xi: List[Dict[str, Any]] = []
+        for idx, pname in enumerate(players_map.get(team_name, [])[:11]):
+            cid = str(reg.get(pname, "") or "")
+            rec = p_cache.get(cid, {})
+            pid = _slug_player_id(pname, team_code)
+            raw_role = str(rec.get("player_role") or "").lower()
+            if "bowl" in raw_role:
+                role = "bowler"
+            elif "all" in raw_role:
+                role = "all_rounder"
+            elif raw_role:
+                role = "batter"
+            else:
+                role = "bowler" if idx >= 8 else ("all_rounder" if idx >= 6 else "batter")
+            team_xi.append({
+                "id": cid or pid,
+                "db_id": pid,
+                "cricsheet_id": cid,
+                "render_id": cid,
+                "name": pname,
+                "country": team_name,
+                "team_id": team_code,
+                "batting_order": idx + 1,
+                "is_confirmed_xi": 1,
+                "role": role,
+                "bowling_style": rec.get("bowling_style") or "RF",
+                "batting_hand": "left" if "left" in str(rec.get("batting_style") or "").lower() else "right",
+            })
+        xis[team_code] = team_xi
+
+    priors = load_stage3_calibrated_priors()
+    venue_name = str(info.get("venue") or "Hagley Oval, Christchurch")
+    city_name = str(info.get("city") or "Christchurch")
+    dual = compute_stage3_dual_first_innings_projections(
+        fmt="T20I",
+        team_a_id="NZ",
+        team_b_id="IND",
+        xi_a=xis["NZ"],
+        xi_b=xis["IND"],
+        venue_name=venue_name,
+        city=city_name,
+        toss_winner_id="IND",
+        toss_decision="field",
+        match_date=dt,
+        priors=priors,
+    )
+    p0_nz = float(dual.get("p0_team_a", 50.0))
+    vkey = normalize_venue_key(venue_name)
+    v_meta = priors.get("T20I", {}).get("venues", {}).get(vkey, {})
+    proj1 = dual.get("if_team_a_bats_first", {})
+    par_proj = int(round(float(proj1.get("projected_score") or 172)))
+    hist_par = float(v_meta.get("mean") or priors.get("T20I", {}).get("overall_mean") or par_proj)
+
+    return {
+        "xis": xis,
+        "p_cache": p_cache,
+        "registry": reg,
+        "p0_pre_match": p0_nz,
+        "hist_venue_par": hist_par,
+        "par_proj": par_proj,
+        "par_min": int(round(float(proj1.get("min_score") or max(90, par_proj - 30)))),
+        "par_max": int(round(float(proj1.get("max_score") or (par_proj + 30)))),
+    }
+
+
+async def _reset_replay_db(conn, data: Dict[str, Any], ctx: Dict[str, Any]) -> None:
     now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    p0_a = round(float(ctx["p0_pre_match"]), 1)
+    p0_b = round(100.0 - p0_a, 1)
+    hist_par_i = int(round(float(ctx["hist_venue_par"])))
+    par_proj = int(ctx["par_proj"])
+    par_min = int(ctx["par_min"])
+    par_max = int(ctx["par_max"])
     await conn.execute(
         """
         INSERT OR IGNORE INTO venues (id, name, city, country, region_cluster, pitch_type, avg_first_innings_score_t20)
-        VALUES ('christchurch', 'Hagley Oval', 'Christchurch', 'New Zealand', 'sena', 'flat', 172)
-        """
+        VALUES ('christchurch', 'Hagley Oval', 'Christchurch', 'New Zealand', 'sena', 'flat', ?)
+        """,
+        (hist_par_i,),
     )
     await conn.execute("DELETE FROM match_deliveries WHERE match_id = ?", (REPLAY_MATCH_ID,))
     await conn.execute("DELETE FROM match_squads WHERE match_id = ?", (REPLAY_MATCH_ID,))
@@ -141,27 +236,27 @@ async def _reset_replay_db(conn, data: Dict[str, Any]) -> None:
         ) VALUES (
             ?, 'India tour of New Zealand 2026 - 1st T20I (Replay)', 'T20I', 'NZ', 'IND',
             'christchurch', ?, 1, 'LIVE_BALL_BY_BALL', 'IND', 'field',
-            1, 0, 0, 0, 0, NULL, 45.0, 55.0, 0.0, 45.0, 45.0, 45.0,
-            172, 152, 192, 0.0,
+            1, 0, 0, 0, 0, NULL, ?, ?, 0.0, ?, ?, ?,
+            ?, ?, ?, 0.0,
             'Replay Live from Ball 1 • India chose to field',
             'Match starting at Hagley Oval, Christchurch (Ball 1)',
             'NZ', 0, 0, 0.0
         )
         """,
-        (REPLAY_MATCH_ID, now_iso),
+        (REPLAY_MATCH_ID, now_iso, p0_a, p0_b, p0_a, p0_a, p0_a, par_proj, par_min, par_max),
     )
 
-    players_map = data.get("info", {}).get("players", {})
-    for team_name, team_code in (("New Zealand", "NZ"), ("India", "IND")):
-        for idx, pname in enumerate(players_map.get(team_name, []), start=1):
-            pid = _slug_player_id(pname, team_code)
-            role = "bowler" if idx >= 8 else ("all_rounder" if idx >= 6 else "batter")
+    for team_code in ("NZ", "IND"):
+        for idx, p_obj in enumerate(ctx["xis"].get(team_code, []), start=1):
+            pid = p_obj["db_id"]
+            pname = p_obj["name"]
+            role = p_obj["role"]
             await conn.execute(
                 """
                 INSERT OR IGNORE INTO players (id, name, team_id, role, batting_hand, bowling_style)
-                VALUES (?, ?, ?, ?, 'RHB', 'RMF')
+                VALUES (?, ?, ?, ?, ?, ?)
                 """,
-                (pid, pname, team_code, role),
+                (pid, pname, team_code, role, p_obj["batting_hand"], p_obj["bowling_style"]),
             )
             await conn.execute(
                 """
@@ -183,23 +278,62 @@ async def _replay_loop(get_db_fn: Callable, invalidate_cache_fn: Callable, ws_ma
     steps = _flatten_cricsheet_deliveries(data)
     if not steps:
         return
+    ctx = build_replay_context(data)
 
     await asyncio.sleep(5.0)
     while True:
         try:
             conn = await get_db_fn()
             try:
-                await _reset_replay_db(conn, data)
+                await _reset_replay_db(conn, data, ctx)
             finally:
                 await conn.close()
             invalidate_cache_fn(REPLAY_MATCH_ID)
 
-            p_a = 45.0
+            p0_pre = float(ctx["p0_pre_match"])
+            hist_par = float(ctx["hist_venue_par"])
+            p_a = p0_pre
             prev_s, prev_w, prev_o, prev_b, prev_i = 0, 0, 0, 0, 1
+            out_by_inn: Dict[int, set] = {1: set(), 2: set()}
+            delivs_by_inn: Dict[int, List[Dict[str, Any]]] = {1: [], 2: []}
 
             for idx, st in enumerate(steps):
                 await asyncio.sleep(5.0)
                 inn_idx = st["innings"]
+                bat_code = st["bat_team"]
+                bowl_code = st["bowl_team"]
+                bat_xi = ctx["xis"].get(bat_code, [])
+                bowl_xi = ctx["xis"].get(bowl_code, [])
+
+                for p_out in st.get("players_out") or []:
+                    out_by_inn[inn_idx].add(p_out)
+                by_name_bat = {p["name"]: p for p in bat_xi}
+                by_name_bowl = {p["name"]: p for p in bowl_xi}
+                st_obj = by_name_bat.get(st["striker_name"], {"id": st["striker_id"], "name": st["striker_name"]})
+                ns_obj = by_name_bat.get(st["non_striker_name"], {"id": st["non_striker_id"], "name": st["non_striker_name"]})
+                bw_obj = by_name_bowl.get(st["bowler_name"], {"id": st["bowler_id"], "name": st["bowler_name"]})
+                dugout = [
+                    p for p in bat_xi
+                    if p["name"] not in out_by_inn[inn_idx] and p["name"] not in (st["striker_name"], st["non_striker_name"])
+                ]
+                bowlers = [p for p in bowl_xi if p.get("role") in ("bowler", "all_rounder")][:6] or bowl_xi[5:]
+
+                cid_bw = str(ctx["registry"].get(st["bowler_name"], "") or "")
+                bstyle = str(ctx["p_cache"].get(cid_bw, {}).get("bowling_style") or bw_obj.get("bowling_style") or "")
+                delivs_by_inn[inn_idx].append({
+                    "innings": inn_idx,
+                    "over": max(0, st["over"] - (1 if st["ball"] == 0 and st["over"] > 0 else 0)),
+                    "ball": st["ball"] if st["ball"] > 0 else 6,
+                    "runs": st["runs_total"],
+                    "runs_batter": st["runs_batter"],
+                    "batter_runs": st["runs_batter"],
+                    "extras_runs": st["extras"],
+                    "is_wide": st["is_wide"],
+                    "is_noball": st["is_noball"],
+                    "is_wicket": st["is_wicket"],
+                    "bowling_style": bstyle,
+                })
+
                 res = calculate_stage4_live(
                     match_format="T20I",
                     innings=inn_idx,
@@ -209,19 +343,21 @@ async def _replay_loop(get_db_fn: Callable, invalidate_cache_fn: Callable, ws_ma
                     balls=st["ball"],
                     target=st["target_runs"],
                     innings_1_score=st["inn1_score"],
-                    striker={"id": st["striker_id"], "name": st["striker_name"]},
-                    non_striker={"id": st["non_striker_id"], "name": st["non_striker_name"]},
-                    bowler={"id": st["bowler_id"], "name": st["bowler_name"]},
-                    dugout_players=[],
-                    bowlers_list=[],
+                    striker=st_obj,
+                    non_striker=ns_obj,
+                    bowler=bw_obj,
+                    dugout_players=dugout,
+                    bowlers_list=bowlers,
                     team_a="NZ",
                     team_b="IND",
                     team_a_batting=(inn_idx == 1),
-                    p0_pre_match=45.0,
+                    p0_pre_match=p0_pre,
                     previous_p_team_a=p_a,
                     live_pitch_type="flat",
                     venue_name="Hagley Oval, Christchurch",
-                    historical_venue_par=172.0,
+                    historical_venue_par=hist_par,
+                    is_day_night=True,
+                    deliveries=delivs_by_inn[inn_idx],
                     prev_score=prev_s,
                     prev_wickets=prev_w,
                     prev_overs=prev_o,

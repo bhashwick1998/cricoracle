@@ -157,8 +157,8 @@
     "id": "3d8feaf8",
     "name": "MR Marsh",
     "country": "Australia",
-    "role": "BATTER",
-    "style": "right-hand bat"
+    "role": "ALL_ROUNDER",
+    "style": "right-arm medium-fast"
   },
   "ms harris": {
     "id": "9e85455c",
@@ -178,8 +178,8 @@
     "id": "218d4d78",
     "name": "MT Renshaw",
     "country": "Australia",
-    "role": "ALL_ROUNDER",
-    "style": "right-arm offbreak"
+    "role": "BATTER",
+    "style": "right-hand bat"
   },
   "na mcsweeney": {
     "id": "e94d2d50",
@@ -339,8 +339,8 @@
     "id": "bf1d7d3e",
     "name": "Mahmudullah",
     "country": "Bangladesh",
-    "role": "BATTER",
-    "style": "right-hand bat"
+    "role": "ALL_ROUNDER",
+    "style": "right-arm offbreak"
   },
   "mehedi hasan miraz": {
     "id": "c58b0108",
@@ -427,11 +427,11 @@
     "style": "right-hand bat"
   },
   "shahadat hossain": {
-    "id": "69e23303",
+    "id": "090f9211",
     "name": "Shahadat Hossain",
     "country": "Bangladesh",
-    "role": "BATTER",
-    "style": "right-hand bat"
+    "role": "BOWLER",
+    "style": "Right-arm fast"
   },
   "shakib al hasan": {
     "id": "7dc35884",
@@ -444,8 +444,8 @@
     "id": "4d9f9686",
     "name": "Soumya Sarkar",
     "country": "Bangladesh",
-    "role": "ALL_ROUNDER",
-    "style": "right-arm medium"
+    "role": "BATTER",
+    "style": "left-hand bat"
   },
   "tamim iqbal": {
     "id": "3b041a12",
@@ -633,8 +633,8 @@
     "id": "4ba0289e",
     "name": "HC Knight",
     "country": "England",
-    "role": "BATTER",
-    "style": "right-hand bat"
+    "role": "ALL_ROUNDER",
+    "style": "right-arm offbreak"
   },
   "j overton": {
     "id": "59559bc2",
@@ -794,7 +794,7 @@
     "id": "0ecb4de6",
     "name": "Rehan Ahmed",
     "country": "England",
-    "role": "ALL_ROUNDER",
+    "role": "BOWLER",
     "style": "legbreak googly"
   },
   "sir dunkley": {
@@ -1256,8 +1256,8 @@
     "id": "243431b5",
     "name": "KJ O'Brien",
     "country": "Ireland",
-    "role": "BATTER",
-    "style": "right-hand bat"
+    "role": "ALL_ROUNDER",
+    "style": "right-arm medium-fast"
   },
   "l tucker": {
     "id": "3979b5e0",
@@ -1998,8 +1998,8 @@
     "id": "896d78ad",
     "name": "AD Mathews",
     "country": "Sri Lanka",
-    "role": "BATTER",
-    "style": "right-hand bat"
+    "role": "ALL_ROUNDER",
+    "style": "right-arm medium"
   },
   "ars silva": {
     "id": "198798b2",
@@ -2523,8 +2523,8 @@
     "id": "f32dbc84",
     "name": "CJ Chibhabha",
     "country": "Zimbabwe",
-    "role": "BATTER",
-    "style": "right-hand bat"
+    "role": "ALL_ROUNDER",
+    "style": "right-arm medium"
   },
   "cr ervine": {
     "id": "c96311d4",
@@ -2537,8 +2537,8 @@
     "id": "26f12506",
     "name": "CT Mutombodzi",
     "country": "Zimbabwe",
-    "role": "BATTER",
-    "style": "right-hand bat"
+    "role": "ALL_ROUNDER",
+    "style": "legbreak"
   },
   "d myers": {
     "id": "d96165b5",
@@ -2761,7 +2761,7 @@
     "id": "f752db61",
     "name": "JL Pattinson",
     "country": "Australia",
-    "role": "BOWLER",
+    "role": "ALL_ROUNDER",
     "style": "right-arm fast-medium"
   },
   "jm holland": {
@@ -2922,7 +2922,7 @@
     "id": "f7e9a562",
     "name": "Kamrul Islam Rabbi",
     "country": "Bangladesh",
-    "role": "BOWLER",
+    "role": "ALL_ROUNDER",
     "style": "right-arm fast-medium"
   },
   "khaled ahmed": {
@@ -3020,7 +3020,7 @@
     "id": "287ed3a0",
     "name": "GA Elwiss",
     "country": "England",
-    "role": "BOWLER",
+    "role": "ALL_ROUNDER",
     "style": "right-arm offbreak"
   },
   "iecm wong": {
@@ -3083,7 +3083,7 @@
     "id": "9706e64b",
     "name": "LA Marsh",
     "country": "England",
-    "role": "BOWLER",
+    "role": "ALL_ROUNDER",
     "style": "right-arm offbreak"
   },
   "lk bell": {
@@ -3237,14 +3237,14 @@
     "id": "84f1ae7f",
     "name": "J Goswami",
     "country": "India",
-    "role": "BOWLER",
+    "role": "ALL_ROUNDER",
     "style": "right-arm medium-fast"
   },
   "j yadav": {
     "id": "81049310",
     "name": "J Yadav",
     "country": "India",
-    "role": "BOWLER",
+    "role": "ALL_ROUNDER",
     "style": "right-arm offbreak"
   },
   "jd unadkat": {
@@ -3524,7 +3524,7 @@
     "id": "2e9fdf9b",
     "name": "DAJ Bracewell",
     "country": "New Zealand",
-    "role": "BOWLER",
+    "role": "ALL_ROUNDER",
     "style": "right-arm fast-medium"
   },
   "is sodhi": {
@@ -3608,7 +3608,7 @@
     "id": "383dd431",
     "name": "TD Astle",
     "country": "New Zealand",
-    "role": "BOWLER",
+    "role": "ALL_ROUNDER",
     "style": "legbreak"
   },
   "tg southee": {
@@ -4140,7 +4140,7 @@
     "id": "b529630e",
     "name": "PM Pushpakumara",
     "country": "Sri Lanka",
-    "role": "BOWLER",
+    "role": "ALL_ROUNDER",
     "style": "slow left-arm orthodox"
   },
   "pvd chameera": {
@@ -4224,7 +4224,7 @@
     "id": "d7725664",
     "name": "RA Reifer",
     "country": "West Indies",
-    "role": "BOWLER",
+    "role": "ALL_ROUNDER",
     "style": "right-arm fast-medium"
   },
   "s joseph": {
@@ -4350,7 +4350,7 @@
     "id": "4b2d6789",
     "name": "TS Chisoro",
     "country": "Zimbabwe",
-    "role": "BOWLER",
+    "role": "ALL_ROUNDER",
     "style": "slow left-arm orthodox"
   },
   "v masekesa": {
@@ -4370,7 +4370,7 @@
   "j bishop": {
     "id": "66162077",
     "name": "J Bishop",
-    "country": "International",
+    "country": "West Indies",
     "role": "BOWLER",
     "style": "Right-arm fast"
   },
@@ -4475,7 +4475,7 @@
   "arafat minhas": {
     "id": "f2e8b37c",
     "name": "Arafat Minhas",
-    "country": null,
+    "country": "Pakistan",
     "role": "ALL_ROUNDER",
     "style": "right-arm offbreak"
   },
@@ -4687,7 +4687,7 @@
     "name": "T Banton",
     "country": null,
     "role": "BATTER",
-    "style": "right-hand bat"
+    "style": "Pace / Seam (Inferred)"
   },
   "s dube": {
     "id": "a4e37e47",
@@ -4914,11 +4914,11 @@
     "style": "right-arm fast-medium"
   },
   "junaid siddique": {
-    "id": "84dc72db",
+    "id": "62e203d4",
     "name": "Junaid Siddique",
-    "country": null,
-    "role": "BOWLER",
-    "style": "right-arm offbreak"
+    "country": "Bangladesh",
+    "role": "BATTER",
+    "style": "Right-hand bat"
   },
   "mrj watt": {
     "id": "1252f71a",
@@ -5021,7 +5021,7 @@
   "ehsan adil": {
     "id": "210b05cb",
     "name": "Ehsan Adil",
-    "country": null,
+    "country": "United States of America",
     "role": "BOWLER",
     "style": "right-arm fast-medium"
   },
@@ -5428,7 +5428,7 @@
     "id": "b58b7db6",
     "name": "GSNFG Jayasuriya",
     "country": null,
-    "role": "BATTER",
+    "role": "ALL_ROUNDER",
     "style": "right-arm offbreak"
   },
   "muhammad shahdad": {
@@ -5478,7 +5478,7 @@
     "name": "Adeeb Usmani",
     "country": null,
     "role": "BATTER",
-    "style": "Pace / Seam (Inferred)"
+    "style": "Slow / Spin (Inferred)"
   },
   "b siddharth": {
     "id": "80de053e",
@@ -5638,7 +5638,7 @@
     "id": "d99cc23a",
     "name": "T van der Gugten",
     "country": null,
-    "role": "ALL_ROUNDER",
+    "role": "BOWLER",
     "style": "right-arm fast-medium"
   },
   "sp krishnamurthi": {
@@ -5904,7 +5904,7 @@
     "id": "10c158cc",
     "name": "K Sonavale",
     "country": null,
-    "role": "BATTER",
+    "role": "BOWLER",
     "style": "right-arm offbreak"
   },
   "jeet shah": {
@@ -6071,7 +6071,7 @@
   "mohammad imran": {
     "id": "65a2fff5",
     "name": "Mohammad Imran",
-    "country": null,
+    "country": "Pakistan",
     "role": "BOWLER",
     "style": "left-arm medium-fast"
   },
@@ -6134,15 +6134,15 @@
   "jds neesham": {
     "id": "9219eff0",
     "name": "JDS Neesham",
-    "country": null,
+    "country": "New Zealand",
     "role": "ALL_ROUNDER",
     "style": "right-arm fast-medium"
   },
   "ag cremer": {
     "id": "9f0270e0",
     "name": "AG Cremer",
-    "country": null,
-    "role": "BOWLER",
+    "country": "Zimbabwe",
+    "role": "ALL_ROUNDER",
     "style": "legbreak"
   },
   "sv samson": {
@@ -6204,7 +6204,7 @@
   "rp burl": {
     "id": "b08252b8",
     "name": "RP Burl",
-    "country": null,
+    "country": "Zimbabwe",
     "role": "ALL_ROUNDER",
     "style": "legbreak"
   },
@@ -6416,7 +6416,7 @@
     "name": "J Charles",
     "country": null,
     "role": "BATTER",
-    "style": "right-hand bat"
+    "style": "Pace / Seam (Inferred)"
   },
   "j andrew": {
     "id": "6b0db726",
@@ -6534,7 +6534,7 @@
     "id": "04bc296f",
     "name": "D Sabir",
     "country": null,
-    "role": "BOWLER",
+    "role": "ALL_ROUNDER",
     "style": "right-arm offbreak"
   },
   "rizwan butt": {
@@ -6800,7 +6800,7 @@
     "id": "3b4a8cfb",
     "name": "Amjad Sher",
     "country": null,
-    "role": "BOWLER",
+    "role": "ALL_ROUNDER",
     "style": "right-arm fast-medium"
   },
   "waqar zalmai": {
@@ -7007,11 +7007,11 @@
     "style": "right-arm fast-medium"
   },
   "muhammad farooq": {
-    "id": "8f3c6b8a",
+    "id": "81416a78",
     "name": "Muhammad Farooq",
     "country": null,
-    "role": "BOWLER",
-    "style": "right-arm fast-medium"
+    "role": "BATTER",
+    "style": "Medium / Mixed (Inferred)"
   },
   "ibrahim rizan": {
     "id": "7267e3cd",
@@ -7220,7 +7220,7 @@
     "id": "96275259",
     "name": "B Ito-Davis",
     "country": null,
-    "role": "BOWLER",
+    "role": "ALL_ROUNDER",
     "style": "right-arm offbreak"
   },
   "yasim murtaza": {
@@ -7325,7 +7325,7 @@
     "id": "f5bd70f2",
     "name": "NM Salonen",
     "country": null,
-    "role": "BOWLER",
+    "role": "ALL_ROUNDER",
     "style": "right-arm fast-medium"
   },
   "mohamed turay": {
@@ -7395,7 +7395,7 @@
     "id": "1eb5affb",
     "name": "Paing Danu",
     "country": null,
-    "role": "BOWLER",
+    "role": "ALL_ROUNDER",
     "style": "right-arm fast-medium"
   },
   "j kariko": {
@@ -7570,7 +7570,7 @@
     "id": "43d365ca",
     "name": "Tashi Phuntsho",
     "country": null,
-    "role": "BOWLER",
+    "role": "ALL_ROUNDER",
     "style": "right-arm offbreak"
   },
   "rr patel": {
@@ -7619,7 +7619,7 @@
     "id": "6cf75582",
     "name": "KK Lin Thu",
     "country": null,
-    "role": "BOWLER",
+    "role": "ALL_ROUNDER",
     "style": "right-arm offbreak"
   },
   "jaskaran singh": {
@@ -7640,7 +7640,7 @@
     "id": "9048c17e",
     "name": "DM Gondaria",
     "country": null,
-    "role": "BOWLER",
+    "role": "ALL_ROUNDER",
     "style": "right-arm fast-medium"
   },
   "babar hayat": {
@@ -7780,7 +7780,7 @@
     "id": "b857468a",
     "name": "V Vijh",
     "country": null,
-    "role": "BOWLER",
+    "role": "ALL_ROUNDER",
     "style": "right-arm fast-medium"
   },
   "ls barkania": {
@@ -7878,14 +7878,14 @@
     "id": "9c333e40",
     "name": "Namgay Thinley",
     "country": null,
-    "role": "BOWLER",
+    "role": "ALL_ROUNDER",
     "style": "right-arm offbreak"
   },
   "mwr stokes": {
     "id": "c573d173",
     "name": "MWR Stokes",
     "country": null,
-    "role": "BOWLER",
+    "role": "ALL_ROUNDER",
     "style": "right-arm fast-medium"
   },
   "la simango": {
@@ -7899,7 +7899,7 @@
     "id": "d816fc1c",
     "name": "JJ Huo",
     "country": null,
-    "role": "BOWLER",
+    "role": "ALL_ROUNDER",
     "style": "right-arm medium"
   },
   "i takahashi": {
@@ -7920,7 +7920,7 @@
     "id": "26b59073",
     "name": "C Dickson",
     "country": null,
-    "role": "BOWLER",
+    "role": "ALL_ROUNDER",
     "style": "right-arm fast-medium"
   },
   "abdul waheed": {
@@ -8032,7 +8032,7 @@
     "id": "0fa81719",
     "name": "V Saini",
     "country": null,
-    "role": "BOWLER",
+    "role": "ALL_ROUNDER",
     "style": "right-arm fast-medium"
   },
   "tian sen qun": {
@@ -8053,7 +8053,7 @@
     "id": "49118dc7",
     "name": "SO Ngoche",
     "country": null,
-    "role": "ALL_ROUNDER",
+    "role": "BOWLER",
     "style": "slow left-arm orthodox"
   },
   "s sola": {
@@ -8186,7 +8186,7 @@
     "id": "7a6decc8",
     "name": "Luqman Butt",
     "country": null,
-    "role": "BOWLER",
+    "role": "ALL_ROUNDER",
     "style": "right-arm fast-medium"
   },
   "k waiswa": {
@@ -8326,7 +8326,7 @@
     "id": "a9a09cb8",
     "name": "S Wickramasekara",
     "country": null,
-    "role": "BOWLER",
+    "role": "ALL_ROUNDER",
     "style": "right-arm fast-medium"
   },
   "o lutbayar": {
@@ -8368,7 +8368,7 @@
     "id": "eb4f9c61",
     "name": "LN Oluoch",
     "country": null,
-    "role": "ALL_ROUNDER",
+    "role": "BOWLER",
     "style": "right-arm fast-medium"
   },
   "imran yousaf": {
@@ -8389,7 +8389,7 @@
     "id": "3e06e7ac",
     "name": "Azyan Farhath",
     "country": null,
-    "role": "BOWLER",
+    "role": "ALL_ROUNDER",
     "style": "right-arm offbreak"
   },
   "yasir ali": {
@@ -8417,7 +8417,7 @@
     "id": "e5464794",
     "name": "Sazib Bhuiyan",
     "country": null,
-    "role": "BOWLER",
+    "role": "ALL_ROUNDER",
     "style": "right-arm offbreak"
   },
   "sn swamy": {
@@ -8806,9 +8806,9 @@
     "style": "right-arm fast-medium"
   },
   "junaid khan": {
-    "id": "670e6804",
+    "id": "086f5984",
     "name": "Junaid Khan",
-    "country": null,
+    "country": "Pakistan",
     "role": "BOWLER",
     "style": "right-arm fast-medium"
   },
@@ -8816,7 +8816,7 @@
     "id": "fa0d1410",
     "name": "Irfan Ringku",
     "country": null,
-    "role": "BOWLER",
+    "role": "ALL_ROUNDER",
     "style": "right-arm fast-medium"
   },
   "e kasaija": {
@@ -9005,7 +9005,7 @@
     "id": "441006af",
     "name": "K Mirpuri",
     "country": null,
-    "role": "BOWLER",
+    "role": "ALL_ROUNDER",
     "style": "right-arm fast-medium"
   },
   "h singh": {
@@ -9327,7 +9327,7 @@
     "id": "d953bf92",
     "name": "A Kirschbaum",
     "country": null,
-    "role": "BOWLER",
+    "role": "ALL_ROUNDER",
     "style": "right-arm fast-medium"
   },
   "w smith": {
@@ -9443,7 +9443,7 @@
     "style": "right-arm fast-medium"
   },
   "d johnson": {
-    "id": "d406e303",
+    "id": "945981e5",
     "name": "D Johnson",
     "country": null,
     "role": "BOWLER",
@@ -9573,7 +9573,7 @@
     "name": "TP Ura",
     "country": null,
     "role": "BATTER",
-    "style": "right-hand bat"
+    "style": "Pace / Seam (Inferred)"
   },
   "sheraz sheikh": {
     "id": "4aad6842",
@@ -9600,7 +9600,7 @@
     "id": "ae4a47d8",
     "name": "MP Ainsworth",
     "country": null,
-    "role": "BOWLER",
+    "role": "BATTER",
     "style": "right-arm fast-medium"
   },
   "kma aziz": {
@@ -9635,7 +9635,7 @@
     "id": "b8e65260",
     "name": "Imran Ameer",
     "country": null,
-    "role": "BOWLER",
+    "role": "ALL_ROUNDER",
     "style": "right-arm offbreak"
   },
   "h khuttan": {
@@ -9950,7 +9950,7 @@
     "id": "3951be49",
     "name": "AB Kamara",
     "country": null,
-    "role": "BATTER",
+    "role": "BOWLER",
     "style": "right-arm fast-medium"
   },
   "surinder singh": {
@@ -10041,7 +10041,7 @@
     "id": "995fd3b2",
     "name": "M Gogev",
     "country": null,
-    "role": "BOWLER",
+    "role": "ALL_ROUNDER",
     "style": "right-arm fast-medium"
   },
   "jaswinder singh": {
@@ -10154,7 +10154,7 @@
     "name": "CM Mbebe",
     "country": null,
     "role": "BOWLER",
-    "style": "Pace / Seam (Inferred)"
+    "style": "Medium / Mixed (Inferred)"
   },
   "a shahi": {
     "id": "2011735e",
@@ -10328,7 +10328,7 @@
     "id": "ec483176",
     "name": "Taranjeet Singh",
     "country": null,
-    "role": "BATTER",
+    "role": "ALL_ROUNDER",
     "style": "right-arm offbreak"
   },
   "saeed waqar ali": {
@@ -10419,7 +10419,7 @@
     "id": "cdc9bbec",
     "name": "H Deshan",
     "country": null,
-    "role": "BOWLER",
+    "role": "BATTER",
     "style": "right-arm fast-medium"
   },
   "dna ankrah": {
@@ -10495,8 +10495,8 @@
   "mc henriques": {
     "id": "32198ae0",
     "name": "MC Henriques",
-    "country": null,
-    "role": "BATTER",
+    "country": "Portugal",
+    "role": "ALL_ROUNDER",
     "style": "right-arm fast-medium"
   },
   "l lamin": {
@@ -10510,7 +10510,7 @@
     "id": "5e72608f",
     "name": "KY Wilfried",
     "country": null,
-    "role": "BOWLER",
+    "role": "BATTER",
     "style": "right-arm fast-medium"
   },
   "jobayer hossen": {
@@ -10566,7 +10566,7 @@
     "id": "a8f91f78",
     "name": "Abbas Ghani",
     "country": null,
-    "role": "BATTER",
+    "role": "ALL_ROUNDER",
     "style": "right-arm medium"
   },
   "as samra": {
@@ -10755,7 +10755,7 @@
     "id": "3fa5672e",
     "name": "P Mishra",
     "country": null,
-    "role": "BOWLER",
+    "role": "ALL_ROUNDER",
     "style": "right-arm fast-medium"
   },
   "p donkaew": {
@@ -10769,7 +10769,7 @@
     "id": "e2abcf16",
     "name": "Niv Nagavkar",
     "country": null,
-    "role": "BATTER",
+    "role": "BOWLER",
     "style": "left-arm medium"
   },
   "n chejay": {
@@ -10790,7 +10790,7 @@
     "id": "57c95c3c",
     "name": "LH Rodrigues",
     "country": null,
-    "role": "BOWLER",
+    "role": "ALL_ROUNDER",
     "style": "right-arm fast-medium"
   },
   "h kaushik": {
@@ -10860,7 +10860,7 @@
     "id": "5a8dc41e",
     "name": "Yasar Haroon",
     "country": null,
-    "role": "BOWLER",
+    "role": "ALL_ROUNDER",
     "style": "right-arm fast-medium"
   },
   "yp dayal": {
@@ -10874,7 +10874,7 @@
     "id": "4d21a67a",
     "name": "WSLK Narayana",
     "country": null,
-    "role": "BOWLER",
+    "role": "BATTER",
     "style": "right-arm fast-medium"
   },
   "shaheryar butt": {
@@ -10923,7 +10923,7 @@
     "id": "92075cdc",
     "name": "M Taylor",
     "country": null,
-    "role": "BATTER",
+    "role": "BOWLER",
     "style": "right-arm offbreak"
   },
   "m khojbariya": {
@@ -10951,7 +10951,7 @@
     "id": "efcb778e",
     "name": "J Butler",
     "country": null,
-    "role": "BATTER",
+    "role": "ALL_ROUNDER",
     "style": "right-arm medium"
   },
   "faisal raza": {
@@ -11105,7 +11105,7 @@
     "id": "1439e6b5",
     "name": "CM Carroll",
     "country": null,
-    "role": "BOWLER",
+    "role": "BATTER",
     "style": "right-arm fast-medium"
   },
   "avishka iroshan": {
@@ -11113,13 +11113,13 @@
     "name": "Avishka Iroshan",
     "country": null,
     "role": "BATTER",
-    "style": "Pace / Seam (Inferred)"
+    "style": "Slow / Spin (Inferred)"
   },
   "a turay": {
     "id": "11a22126",
     "name": "A Turay",
     "country": null,
-    "role": "BATTER",
+    "role": "BOWLER",
     "style": "right-arm offbreak"
   },
   "a beresford-peirse": {
@@ -11140,7 +11140,7 @@
     "id": "7f784eb8",
     "name": "V Zimonjic",
     "country": null,
-    "role": "BOWLER",
+    "role": "ALL_ROUNDER",
     "style": "right-arm fast-medium"
   },
   "simon sorensen": {
@@ -11176,7 +11176,7 @@
     "name": "Olipa Gerald",
     "country": null,
     "role": "BATTER",
-    "style": "right-hand bat"
+    "style": "Pace / Seam (Inferred)"
   },
   "mustafa atmaca": {
     "id": "76f168de",
@@ -11203,7 +11203,7 @@
     "id": "357484e9",
     "name": "Ilyas Ataullah",
     "country": null,
-    "role": "BOWLER",
+    "role": "BATTER",
     "style": "right-arm fast-medium"
   },
   "i mustafoev": {
@@ -11238,7 +11238,7 @@
     "id": "99bf1fb7",
     "name": "A Yon",
     "country": null,
-    "role": "BOWLER",
+    "role": "BATTER",
     "style": "right-arm fast-medium"
   },
   "yousif wali": {
@@ -11273,7 +11273,7 @@
     "id": "c01d1c0a",
     "name": "T Jamtsho",
     "country": null,
-    "role": "BATTER",
+    "role": "BOWLER",
     "style": "right-arm medium-fast"
   },
   "samader shadab": {
@@ -11287,7 +11287,7 @@
     "id": "09e86895",
     "name": "Pyae Phyo Wai",
     "country": null,
-    "role": "BATTER",
+    "role": "ALL_ROUNDER",
     "style": "right-arm offbreak"
   },
   "pb gouge": {
@@ -11393,7 +11393,7 @@
     "name": "M Khauta",
     "country": null,
     "role": "BOWLER",
-    "style": "Slow / Spin (Inferred)"
+    "style": "Medium / Mixed (Inferred)"
   },
   "khin aye": {
     "id": "ad2efd29",
@@ -11406,7 +11406,7 @@
     "id": "2dde3e62",
     "name": "J Bulele",
     "country": null,
-    "role": "BATTER",
+    "role": "ALL_ROUNDER",
     "style": "right-arm offbreak"
   },
   "j bangura": {
@@ -11595,7 +11595,7 @@
     "id": "de6b3760",
     "name": "Festus Benn",
     "country": null,
-    "role": "BATTER",
+    "role": "ALL_ROUNDER",
     "style": "right-arm offbreak"
   },
   "faheem nellancheri": {
@@ -11623,7 +11623,7 @@
     "id": "99033245",
     "name": "Aliya Kamara",
     "country": null,
-    "role": "BOWLER",
+    "role": "BATTER",
     "style": "right-arm fast-medium"
   },
   "ali zaheer": {
@@ -11693,14 +11693,14 @@
     "id": "5152ab02",
     "name": "Habib Khan",
     "country": null,
-    "role": "BOWLER",
+    "role": "ALL_ROUNDER",
     "style": "right-arm fast-medium"
   },
   "h lin aung": {
     "id": "c343a8c6",
     "name": "H Lin Aung",
     "country": null,
-    "role": "BATTER",
+    "role": "ALL_ROUNDER",
     "style": "right-arm medium-fast"
   },
   "fl patel": {
@@ -11840,7 +11840,7 @@
     "id": "53dd7d8e",
     "name": "Andre Jarju",
     "country": null,
-    "role": "BATTER",
+    "role": "BOWLER",
     "style": "right-arm fast-medium"
   },
   "abhishek anand": {
@@ -12134,7 +12134,7 @@
     "id": "2a03bd2f",
     "name": "L Bruce",
     "country": null,
-    "role": "BATTER",
+    "role": "ALL_ROUNDER",
     "style": "right-arm medium"
   },
   "k klesse": {
@@ -12218,14 +12218,14 @@
     "id": "32613355",
     "name": "M Akhigbe",
     "country": null,
-    "role": "BATTER",
+    "role": "BOWLER",
     "style": "Medium / Mixed (Inferred)"
   },
   "lucas rossi": {
     "id": "2064e555",
     "name": "Lucas Rossi",
     "country": null,
-    "role": "BOWLER",
+    "role": "ALL_ROUNDER",
     "style": "right-arm fast-medium"
   },
   "kazim somani": {
@@ -12358,8 +12358,8 @@
     "id": "716bf559",
     "name": "BA Pai",
     "country": null,
-    "role": "BATTER",
-    "style": "Pace / Seam (Inferred)"
+    "role": "ALL_ROUNDER",
+    "style": "Slow / Spin (Inferred)"
   },
   "a raza": {
     "id": "838bc6ab",
@@ -12435,7 +12435,7 @@
     "id": "4612619b",
     "name": "AS Mehmi",
     "country": null,
-    "role": "BATTER",
+    "role": "BOWLER",
     "style": "right-arm medium"
   },
   "a davidson soler": {
@@ -12596,7 +12596,7 @@
     "id": "d5966b42",
     "name": "RM Magare",
     "country": null,
-    "role": "BATTER",
+    "role": "BOWLER",
     "style": "Slow / Spin (Inferred)"
   },
   "r francis": {
@@ -12701,8 +12701,8 @@
     "id": "34c3f7b9",
     "name": "Adam Senn",
     "country": null,
-    "role": "BATTER",
-    "style": "Medium / Mixed (Inferred)"
+    "role": "ALL_ROUNDER",
+    "style": "Pace / Seam (Inferred)"
   },
   "yasser nazir": {
     "id": "ccceaca9",
@@ -12799,7 +12799,7 @@
     "id": "78f719ea",
     "name": "IDM Latin",
     "country": null,
-    "role": "BATTER",
+    "role": "ALL_ROUNDER",
     "style": "right-arm offbreak"
   },
   "da mehta": {
@@ -12813,7 +12813,7 @@
     "id": "47b33198",
     "name": "Chen Zhuo Yue",
     "country": null,
-    "role": "BATTER",
+    "role": "BOWLER",
     "style": "slow left-arm orthodox"
   },
   "ashan yapa": {
@@ -12848,7 +12848,7 @@
     "id": "a143d606",
     "name": "P Pushparajan",
     "country": null,
-    "role": "BATTER",
+    "role": "BOWLER",
     "style": "Slow / Spin (Inferred)"
   },
   "mazharul islam": {
@@ -12876,7 +12876,7 @@
     "id": "75f3aa00",
     "name": "BN Toube",
     "country": null,
-    "role": "BATTER",
+    "role": "BOWLER",
     "style": "right-arm medium-fast"
   },
   "asghar ali khan": {
@@ -12897,7 +12897,7 @@
     "id": "9c91218d",
     "name": "A Natubhai Ahir",
     "country": null,
-    "role": "BATTER",
+    "role": "BOWLER",
     "style": "right-arm offbreak"
   },
   "sj french": {
@@ -12960,14 +12960,14 @@
     "id": "28574428",
     "name": "J Singye",
     "country": null,
-    "role": "BATTER",
+    "role": "BOWLER",
     "style": "right-arm offbreak"
   },
   "h lakov": {
     "id": "87a6f411",
     "name": "H Lakov",
     "country": null,
-    "role": "BATTER",
+    "role": "ALL_ROUNDER",
     "style": "right-arm fast"
   },
   "f zirahangaje": {
@@ -13058,7 +13058,7 @@
     "id": "fde53ec1",
     "name": "Adil Butt",
     "country": null,
-    "role": "BATTER",
+    "role": "ALL_ROUNDER",
     "style": "right-arm medium-fast"
   },
   "walid sahibzada": {
@@ -13107,7 +13107,7 @@
     "id": "21fcad4e",
     "name": "JR Newton",
     "country": null,
-    "role": "BATTER",
+    "role": "BOWLER",
     "style": "Pace / Seam (Inferred)"
   },
   "j baleicikoibia": {
@@ -13170,7 +13170,7 @@
     "id": "f0f20cf8",
     "name": "Ibrahim Kursad Dalyan",
     "country": null,
-    "role": "BATTER",
+    "role": "BOWLER",
     "style": "right-arm medium"
   },
   "gr russ": {
@@ -13226,7 +13226,7 @@
     "id": "f1aa94c3",
     "name": "JE Marks",
     "country": null,
-    "role": "BATTER",
+    "role": "BOWLER",
     "style": "Slow / Spin (Inferred)"
   },
   "i tchakou": {
@@ -13297,7 +13297,7 @@
     "name": "OJR Groves",
     "country": null,
     "role": "BATTER",
-    "style": "right-hand bat"
+    "style": "Slow / Spin (Inferred)"
   },
   "n acawei": {
     "id": "93c8799e",
@@ -13310,7 +13310,7 @@
     "id": "2d45d7d2",
     "name": "MPGT Ketiyage",
     "country": null,
-    "role": "BATTER",
+    "role": "BOWLER",
     "style": "right-arm medium"
   },
   "lj leokaoke": {
@@ -13331,7 +13331,7 @@
     "id": "244009ae",
     "name": "Irfan Hafejee",
     "country": null,
-    "role": "BATTER",
+    "role": "ALL_ROUNDER",
     "style": "right-arm medium"
   },
   "i elec": {
@@ -13346,7 +13346,7 @@
     "name": "FFZ Nhaduate",
     "country": null,
     "role": "BATTER",
-    "style": "right-hand bat"
+    "style": "Slow / Spin (Inferred)"
   },
   "d nanda": {
     "id": "22651574",
@@ -13367,7 +13367,7 @@
     "name": "AA Senn",
     "country": null,
     "role": "BATTER",
-    "style": "right-hand bat"
+    "style": "Slow / Spin (Inferred)"
   },
   "a oxley": {
     "id": "d1317833",
@@ -13528,7 +13528,7 @@
     "name": "Vamshi Reddy",
     "country": null,
     "role": "BATTER",
-    "style": "Slow / Spin (Inferred)"
+    "style": "Medium / Mixed (Inferred)"
   },
   "s shermatov": {
     "id": "a6941f24",
@@ -13562,7 +13562,7 @@
     "id": "b89cde87",
     "name": "K Nestor",
     "country": null,
-    "role": "BATTER",
+    "role": "BOWLER",
     "style": "right-arm fast"
   },
   "jm joao": {
@@ -13604,7 +13604,7 @@
     "id": "f4f892a3",
     "name": "XSD Smith",
     "country": null,
-    "role": "BATTER",
+    "role": "BOWLER",
     "style": "right-arm offbreak"
   },
   "shahid arshad": {
@@ -13633,7 +13633,7 @@
     "name": "Mustafa Balkis",
     "country": null,
     "role": "BATTER",
-    "style": "right-hand bat"
+    "style": "Pace / Seam (Inferred)"
   },
   "mohammed jamadar": {
     "id": "09f0aba1",
@@ -13688,7 +13688,7 @@
     "id": "622be0d9",
     "name": "S Gooch",
     "country": null,
-    "role": "BATTER",
+    "role": "ALL_ROUNDER",
     "style": "right-arm medium"
   },
   "rashid hashmi": {
@@ -13702,7 +13702,7 @@
     "id": "32009b6a",
     "name": "Furkan Tuskan",
     "country": null,
-    "role": "BATTER",
+    "role": "BOWLER",
     "style": "Pace / Seam (Inferred)"
   },
   "shahnawaz patel": {
@@ -13815,7 +13815,7 @@
     "name": "OSB Tilley",
     "country": null,
     "role": "BATTER",
-    "style": "Slow / Spin (Inferred)"
+    "style": "Pace / Seam (Inferred)"
   },
   "n knights": {
     "id": "b0aadf4f",
@@ -13835,7 +13835,7 @@
     "id": "9853b404",
     "name": "ML Castillo",
     "country": null,
-    "role": "BATTER",
+    "role": "BOWLER",
     "style": "right-arm offbreak"
   },
   "js bangera": {
@@ -13857,7 +13857,7 @@
     "name": "E Haven",
     "country": null,
     "role": "BATTER",
-    "style": "Pace / Seam (Inferred)"
+    "style": "Slow / Spin (Inferred)"
   },
   "d kalvin": {
     "id": "895ae8b6",
@@ -13892,7 +13892,7 @@
     "name": "Y Konate",
     "country": null,
     "role": "BATTER",
-    "style": "right-hand bat"
+    "style": "Slow / Spin (Inferred)"
   },
   "u batjargal": {
     "id": "901689d1",
@@ -13919,7 +13919,7 @@
     "id": "5c842df4",
     "name": "P Yevugah",
     "country": null,
-    "role": "BATTER",
+    "role": "BOWLER",
     "style": "right-arm medium"
   },
   "mr kumar": {
@@ -13941,7 +13941,7 @@
     "name": "LA Dunbar",
     "country": null,
     "role": "BATTER",
-    "style": "right-hand bat"
+    "style": "Slow / Spin (Inferred)"
   },
   "l maphane": {
     "id": "b3092fc4",
@@ -13968,14 +13968,14 @@
     "id": "e13f8b16",
     "name": "AR Leo",
     "country": null,
-    "role": "BATTER",
+    "role": "BOWLER",
     "style": "right-arm medium-fast"
   },
   "s shailesh": {
     "id": "423d2b12",
     "name": "S Shailesh",
     "country": null,
-    "role": "BATTER",
+    "role": "BOWLER",
     "style": "Pace / Seam (Inferred)"
   },
   "numan yousuf": {
@@ -14031,7 +14031,7 @@
     "id": "3094606e",
     "name": "AJ Prajapati",
     "country": null,
-    "role": "BATTER",
+    "role": "BOWLER",
     "style": "right-arm offbreak"
   },
   "a saud": {
@@ -14311,7 +14311,7 @@
     "id": "abbc06cf",
     "name": "L Sanogo",
     "country": null,
-    "role": "BATTER",
+    "role": "BOWLER",
     "style": "right-arm medium-fast"
   },
   "k jaikaran": {
@@ -14934,7 +14934,7 @@
     "id": "eb40ed89",
     "name": "VP Thamotharam",
     "country": null,
-    "role": "BOWLER",
+    "role": "ALL_ROUNDER",
     "style": "right-arm fast-medium"
   },
   "utkarsh jain": {
@@ -14955,7 +14955,7 @@
     "id": "a268c07b",
     "name": "K Hinds",
     "country": null,
-    "role": "BOWLER",
+    "role": "ALL_ROUNDER",
     "style": "right-arm fast-medium"
   },
   "f stoman": {
@@ -15263,7 +15263,7 @@
     "id": "cc796077",
     "name": "Ghulam Abbas Butt",
     "country": null,
-    "role": "BOWLER",
+    "role": "BATTER",
     "style": "right-arm fast-medium"
   },
   "ethan d'souza": {
@@ -15388,16 +15388,16 @@
   "tayyab arif": {
     "id": "9e20b5e6",
     "name": "Tayyab Arif",
-    "country": "International",
+    "country": "Pakistan",
     "role": "BATTER",
     "style": "Right-hand bat"
   },
   "saqib khan": {
     "id": "8a8d0649",
     "name": "Saqib Khan",
-    "country": "International",
-    "role": "BATTER",
-    "style": "Right-hand bat"
+    "country": "Pakistan",
+    "role": "BOWLER",
+    "style": "Right-arm fast"
   },
   "shiraz khan": {
     "id": "f310704c",
@@ -15501,7 +15501,7 @@
     "id": "5d6a1f76",
     "name": "Zeeshan Kukikhel",
     "country": null,
-    "role": "BATTER",
+    "role": "BOWLER",
     "style": "right-arm fast"
   },
   "yahya suhail": {
@@ -15620,7 +15620,7 @@
     "id": "2e092d2c",
     "name": "Thuya Aung",
     "country": null,
-    "role": "BATTER",
+    "role": "ALL_ROUNDER",
     "style": "right-arm offbreak"
   },
   "tanzeel sheikh": {
@@ -15795,7 +15795,7 @@
     "id": "20ac8219",
     "name": "S Vashisht",
     "country": null,
-    "role": "BATTER",
+    "role": "BOWLER",
     "style": "right-arm medium-fast"
   },
   "s smith": {
@@ -15809,7 +15809,7 @@
     "id": "3346b14f",
     "name": "S Koppolu",
     "country": null,
-    "role": "BATTER",
+    "role": "BOWLER",
     "style": "left-arm medium-fast"
   },
   "r walker": {
@@ -15824,7 +15824,7 @@
     "name": "R Dianish",
     "country": null,
     "role": "BATTER",
-    "style": "right-hand bat"
+    "style": "Slow / Spin (Inferred)"
   },
   "p baghel": {
     "id": "f0db5e13",
@@ -15921,7 +15921,7 @@
     "id": "e00acf74",
     "name": "E Mathew",
     "country": null,
-    "role": "BATTER",
+    "role": "BOWLER",
     "style": "right-arm medium"
   },
   "e duff": {
@@ -15964,7 +15964,7 @@
     "name": "C Sudarsanan",
     "country": null,
     "role": "BATTER",
-    "style": "right-hand bat"
+    "style": "Pace / Seam (Inferred)"
   },
   "bkb corbin": {
     "id": "036b8660",
@@ -16060,7 +16060,7 @@
   "mohammad taha": {
     "id": "3207b7d2",
     "name": "Mohammad Taha",
-    "country": "International",
+    "country": "Pakistan",
     "role": "BATTER",
     "style": "Right-hand bat"
   },
@@ -16077,5 +16077,4394 @@
     "country": null,
     "role": "BATTER",
     "style": null
+  },
+  "ko wickham": {
+    "id": "211aeb65",
+    "name": "KO Wickham",
+    "country": "West Indies",
+    "role": "BATTER",
+    "style": "Right-hand bat"
+  },
+  "muhammad mohsin": {
+    "id": "b885a355",
+    "name": "Muhammad Mohsin",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Medium / Mixed (Inferred)"
+  },
+  "ijaz hussain": {
+    "id": "dc1dd6c4",
+    "name": "Ijaz Hussain",
+    "country": null,
+    "role": "BOWLER",
+    "style": "right-arm medium-fast"
+  },
+  "s bodha": {
+    "id": "00467a76",
+    "name": "S Bodha",
+    "country": null,
+    "role": "BOWLER",
+    "style": "right-arm offbreak"
+  },
+  "k vislapuu": {
+    "id": "04855b85",
+    "name": "K Vislapuu",
+    "country": null,
+    "role": "BOWLER",
+    "style": "right-arm fast-medium"
+  },
+  "lg moras": {
+    "id": "d5dea4e7",
+    "name": "LG Moras",
+    "country": null,
+    "role": "BOWLER",
+    "style": "right-arm fast-medium"
+  },
+  "a reyes": {
+    "id": "fd2b8c06",
+    "name": "A Reyes",
+    "country": null,
+    "role": "BOWLER",
+    "style": "right-arm medium"
+  },
+  "a paul": {
+    "id": "fa308279",
+    "name": "A Paul",
+    "country": null,
+    "role": "BOWLER",
+    "style": "right-arm medium-fast"
+  },
+  "gagandeep singh": {
+    "id": "4a370769",
+    "name": "Gagandeep Singh",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Pace / Seam (Inferred)"
+  },
+  "n ndzeute": {
+    "id": "63b1093f",
+    "name": "N Ndzeute",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Slow / Spin (Inferred)"
+  },
+  "shashikant laxman": {
+    "id": "8cf61570",
+    "name": "Shashikant Laxman",
+    "country": null,
+    "role": "BOWLER",
+    "style": "right-arm fast-medium"
+  },
+  "j dowling": {
+    "id": "9f16f7c8",
+    "name": "J Dowling",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Pace / Seam (Inferred)"
+  },
+  "e packard": {
+    "id": "03b9ec54",
+    "name": "E Packard",
+    "country": null,
+    "role": "BOWLER",
+    "style": "right-arm fast-medium"
+  },
+  "y jasti": {
+    "id": "3377f988",
+    "name": "Y Jasti",
+    "country": null,
+    "role": "BOWLER",
+    "style": "right-arm fast-medium"
+  },
+  "n zimonjic": {
+    "id": "638f451b",
+    "name": "N Zimonjic",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Slow / Spin (Inferred)"
+  },
+  "m cope": {
+    "id": "c83c594d",
+    "name": "M Cope",
+    "country": null,
+    "role": "BOWLER",
+    "style": "right-arm fast-medium"
+  },
+  "b dugic": {
+    "id": "5edaa34d",
+    "name": "B Dugic",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Slow / Spin (Inferred)"
+  },
+  "rv nascimento": {
+    "id": "d9ba93c0",
+    "name": "RV Nascimento",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Medium / Mixed (Inferred)"
+  },
+  "r siriwardena": {
+    "id": "c3ba4942",
+    "name": "R Siriwardena",
+    "country": null,
+    "role": "BOWLER",
+    "style": "right-arm medium"
+  },
+  "j wilson": {
+    "id": "1a3295a1",
+    "name": "J Wilson",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Slow / Spin (Inferred)"
+  },
+  "am patel": {
+    "id": "a09323d8",
+    "name": "AM Patel",
+    "country": null,
+    "role": "BOWLER",
+    "style": "right-arm fast-medium"
+  },
+  "sareer shah": {
+    "id": "f16953c5",
+    "name": "Sareer Shah",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Pace / Seam (Inferred)"
+  },
+  "murat yilmaz": {
+    "id": "f2990906",
+    "name": "Murat Yilmaz",
+    "country": null,
+    "role": "BOWLER",
+    "style": "right-arm fast-medium"
+  },
+  "karma dorji": {
+    "id": "80058153",
+    "name": "Karma Dorji",
+    "country": null,
+    "role": "BOWLER",
+    "style": "right-arm fast-medium"
+  },
+  "dk dahyabhai ahir": {
+    "id": "ce9ee68f",
+    "name": "DK Dahyabhai Ahir",
+    "country": null,
+    "role": "BOWLER",
+    "style": "right-arm fast-medium"
+  },
+  "khalid niazi": {
+    "id": "c57a486f",
+    "name": "Khalid Niazi",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Slow / Spin (Inferred)"
+  },
+  "yym jakda": {
+    "id": "2e3dc859",
+    "name": "YYM Jakda",
+    "country": null,
+    "role": "BOWLER",
+    "style": "right-arm fast-medium"
+  },
+  "m janicijevic": {
+    "id": "0fce11e1",
+    "name": "M Janicijevic",
+    "country": null,
+    "role": "BOWLER",
+    "style": "right-arm fast-medium"
+  },
+  "g irvin": {
+    "id": "17530fd9",
+    "name": "G Irvin",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Pace / Seam (Inferred)"
+  },
+  "amir butt": {
+    "id": "5bdf2343",
+    "name": "Amir Butt",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Pace / Seam (Inferred)"
+  },
+  "ajin soman": {
+    "id": "23cbe719",
+    "name": "Ajin Soman",
+    "country": null,
+    "role": "BOWLER",
+    "style": "right-arm fast-medium"
+  },
+  "ma algi": {
+    "id": "17f507e7",
+    "name": "MA Algi",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Pace / Seam (Inferred)"
+  },
+  "m whelan": {
+    "id": "d613f046",
+    "name": "M Whelan",
+    "country": null,
+    "role": "BOWLER",
+    "style": "right-arm fast-medium"
+  },
+  "ali rasool": {
+    "id": "1a710f40",
+    "name": "Ali Rasool",
+    "country": null,
+    "role": "BOWLER",
+    "style": "right-arm fast-medium"
+  },
+  "ajhar alam": {
+    "id": "b18d78f6",
+    "name": "Ajhar Alam",
+    "country": null,
+    "role": "BOWLER",
+    "style": "right-arm fast-medium"
+  },
+  "r satheesan": {
+    "id": "1125ebe4",
+    "name": "R Satheesan",
+    "country": null,
+    "role": "BATTER",
+    "style": "right-arm offbreak"
+  },
+  "bhargav narasimha": {
+    "id": "e60e8014",
+    "name": "Bhargav Narasimha",
+    "country": null,
+    "role": "BOWLER",
+    "style": "right-arm fast-medium"
+  },
+  "m ramlogan": {
+    "id": "f70dabe0",
+    "name": "M Ramlogan",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Slow / Spin (Inferred)"
+  },
+  "h aggarwal": {
+    "id": "021ac4dd",
+    "name": "H Aggarwal",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Medium / Mixed (Inferred)"
+  },
+  "g sanjeewa": {
+    "id": "71d0fad3",
+    "name": "G Sanjeewa",
+    "country": null,
+    "role": "BOWLER",
+    "style": "right-arm fast-medium"
+  },
+  "a gulati": {
+    "id": "82903f3a",
+    "name": "A Gulati",
+    "country": null,
+    "role": "BOWLER",
+    "style": "right-arm fast-medium"
+  },
+  "salman sharjeel": {
+    "id": "f9d6cfc6",
+    "name": "Salman Sharjeel",
+    "country": null,
+    "role": "BOWLER",
+    "style": "right-arm fast-medium"
+  },
+  "r patten": {
+    "id": "4437df8c",
+    "name": "R Patten",
+    "country": null,
+    "role": "BOWLER",
+    "style": "right-arm fast-medium"
+  },
+  "lalu bhai ahir": {
+    "id": "dcd05452",
+    "name": "Lalu Bhai Ahir",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Pace / Seam (Inferred)"
+  },
+  "la goncalves": {
+    "id": "40ff8e58",
+    "name": "LA Goncalves",
+    "country": null,
+    "role": "BOWLER",
+    "style": "right-arm fast-medium"
+  },
+  "bilal masud": {
+    "id": "643e4882",
+    "name": "Bilal Masud",
+    "country": null,
+    "role": "BATTER",
+    "style": "right-arm medium"
+  },
+  "rmr brathwaite": {
+    "id": "349c5e58",
+    "name": "RMR Brathwaite",
+    "country": null,
+    "role": "BOWLER",
+    "style": "right-arm fast-medium"
+  },
+  "b leo": {
+    "id": "740a5494",
+    "name": "B Leo",
+    "country": null,
+    "role": "BOWLER",
+    "style": "right-arm fast-medium"
+  },
+  "ta dudnath": {
+    "id": "15322a7b",
+    "name": "TA Dudnath",
+    "country": null,
+    "role": "BOWLER",
+    "style": "right-arm fast-medium"
+  },
+  "s sharma": {
+    "id": "dae6fac5",
+    "name": "S Sharma",
+    "country": "India",
+    "role": "BOWLER",
+    "style": "Right-arm fast"
+  },
+  "raihan stanikzai": {
+    "id": "4ee38eae",
+    "name": "Raihan Stanikzai",
+    "country": null,
+    "role": "BOWLER",
+    "style": "right-arm fast-medium"
+  },
+  "huzaif yousuf": {
+    "id": "95e47073",
+    "name": "Huzaif Yousuf",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Slow / Spin (Inferred)"
+  },
+  "m leporoporo": {
+    "id": "e7a0cb9a",
+    "name": "M Leporoporo",
+    "country": null,
+    "role": "BOWLER",
+    "style": "right-arm medium"
+  },
+  "sufiyan tarajia": {
+    "id": "32737738",
+    "name": "Sufiyan Tarajia",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Pace / Seam (Inferred)"
+  },
+  "sahil chauhan": {
+    "id": "f219df21",
+    "name": "Sahil Chauhan",
+    "country": null,
+    "role": "BATTER",
+    "style": "right-arm medium"
+  },
+  "sadat said": {
+    "id": "c5d00347",
+    "name": "Sadat Said",
+    "country": null,
+    "role": "BOWLER",
+    "style": "right-arm fast-medium"
+  },
+  "pa raikes": {
+    "id": "dfe5db8a",
+    "name": "PA Raikes",
+    "country": null,
+    "role": "BATTER",
+    "style": "right-hand bat"
+  },
+  "jp cabrera": {
+    "id": "b30bfd44",
+    "name": "JP Cabrera",
+    "country": null,
+    "role": "BOWLER",
+    "style": "right-arm fast-medium"
+  },
+  "j yon": {
+    "id": "ecd41f8c",
+    "name": "J Yon",
+    "country": null,
+    "role": "BOWLER",
+    "style": "right-arm fast-medium"
+  },
+  "dilum fernando": {
+    "id": "f6ba97c6",
+    "name": "Dilum Fernando",
+    "country": null,
+    "role": "BOWLER",
+    "style": "right-arm fast-medium"
+  },
+  "umair safi": {
+    "id": "bcc12dab",
+    "name": "Umair Safi",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Slow / Spin (Inferred)"
+  },
+  "adil latheef": {
+    "id": "2f94b39d",
+    "name": "Adil Latheef",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Pace / Seam (Inferred)"
+  },
+  "w maximo": {
+    "id": "e41dee27",
+    "name": "W Maximo",
+    "country": null,
+    "role": "BATTER",
+    "style": "right-hand bat"
+  },
+  "s kubheka": {
+    "id": "d0178c53",
+    "name": "S Kubheka",
+    "country": null,
+    "role": "BOWLER",
+    "style": "right-arm medium-fast"
+  },
+  "m fontaine": {
+    "id": "1339f52a",
+    "name": "M Fontaine",
+    "country": null,
+    "role": "BOWLER",
+    "style": "right-arm fast-medium"
+  },
+  "j byrappa": {
+    "id": "860f7b67",
+    "name": "J Byrappa",
+    "country": null,
+    "role": "BATTER",
+    "style": "Slow / Spin (Inferred)"
+  },
+  "h pattenden": {
+    "id": "f31740ce",
+    "name": "H Pattenden",
+    "country": null,
+    "role": "BOWLER",
+    "style": "right-arm fast-medium"
+  },
+  "wae burton": {
+    "id": "b0358c6d",
+    "name": "WAE Burton",
+    "country": null,
+    "role": "BATTER",
+    "style": "right-arm fast-medium"
+  },
+  "ryan adams": {
+    "id": "c07f6bda",
+    "name": "Ryan Adams",
+    "country": null,
+    "role": "BOWLER",
+    "style": "right-arm fast-medium"
+  },
+  "mfi assuncao": {
+    "id": "d8e48e1b",
+    "name": "MFI Assuncao",
+    "country": null,
+    "role": "BATTER",
+    "style": "Slow / Spin (Inferred)"
+  },
+  "p hingorani": {
+    "id": "ecfdfbad",
+    "name": "P Hingorani",
+    "country": null,
+    "role": "BOWLER",
+    "style": "right-arm fast-medium"
+  },
+  "my bawa": {
+    "id": "8ca63417",
+    "name": "MY Bawa",
+    "country": null,
+    "role": "BATTER",
+    "style": "Slow / Spin (Inferred)"
+  },
+  "kn singh": {
+    "id": "74bff7ca",
+    "name": "KN Singh",
+    "country": null,
+    "role": "BOWLER",
+    "style": "right-arm fast-medium"
+  },
+  "t moses": {
+    "id": "e3806aca",
+    "name": "T Moses",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Slow / Spin (Inferred)"
+  },
+  "aa banner": {
+    "id": "02d11602",
+    "name": "AA Banner",
+    "country": null,
+    "role": "BOWLER",
+    "style": "right-arm medium"
+  },
+  "sarkar ameji": {
+    "id": "a04b5edc",
+    "name": "Sarkar Ameji",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Slow / Spin (Inferred)"
+  },
+  "cc machado": {
+    "id": "5992ef03",
+    "name": "CC Machado",
+    "country": null,
+    "role": "BATTER",
+    "style": "right-hand bat"
+  },
+  "dv devjani mutreja": {
+    "id": "c872d657",
+    "name": "DV Devjani Mutreja",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Slow / Spin (Inferred)"
+  },
+  "t sandeep": {
+    "id": "b794a78d",
+    "name": "T Sandeep",
+    "country": null,
+    "role": "BATTER",
+    "style": "right-hand bat"
+  },
+  "nathan ingleston": {
+    "id": "d84a1af0",
+    "name": "Nathan Ingleston",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Slow / Spin (Inferred)"
+  },
+  "jamal stanikzai": {
+    "id": "96a6ce8e",
+    "name": "Jamal Stanikzai",
+    "country": null,
+    "role": "BOWLER",
+    "style": "right-arm fast-medium"
+  },
+  "s tosic": {
+    "id": "1c40f69f",
+    "name": "S Tosic",
+    "country": null,
+    "role": "BATTER",
+    "style": "right-arm offbreak"
+  },
+  "j mathew": {
+    "id": "2575caf6",
+    "name": "J Mathew",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Pace / Seam (Inferred)"
+  },
+  "a kadowaki fleming": {
+    "id": "0abf3da7",
+    "name": "A Kadowaki Fleming",
+    "country": null,
+    "role": "BATTER",
+    "style": "right-hand bat"
+  },
+  "ugyen dorji": {
+    "id": "ffb65f46",
+    "name": "Ugyen Dorji",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Pace / Seam (Inferred)"
+  },
+  "anas baig": {
+    "id": "c593fbb3",
+    "name": "Anas Baig",
+    "country": null,
+    "role": "BATTER",
+    "style": "right-hand bat"
+  },
+  "r davson": {
+    "id": "7804d401",
+    "name": "R Davson",
+    "country": null,
+    "role": "BATTER",
+    "style": "right-hand bat"
+  },
+  "ml kostic": {
+    "id": "79e23cc5",
+    "name": "ML Kostic",
+    "country": null,
+    "role": "BATTER",
+    "style": "right-arm medium"
+  },
+  "hassan nasir": {
+    "id": "d32f3102",
+    "name": "Hassan Nasir",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Pace / Seam (Inferred)"
+  },
+  "t brown": {
+    "id": "e4bc45e0",
+    "name": "T Brown",
+    "country": null,
+    "role": "BATTER",
+    "style": "Slow / Spin (Inferred)"
+  },
+  "sk lahiri": {
+    "id": "84df22bd",
+    "name": "SK Lahiri",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Pace / Seam (Inferred)"
+  },
+  "b likavu": {
+    "id": "3aad4933",
+    "name": "B Likavu",
+    "country": null,
+    "role": "BATTER",
+    "style": "right-hand bat"
+  },
+  "h jangariya": {
+    "id": "0ec2277a",
+    "name": "H Jangariya",
+    "country": null,
+    "role": "BATTER",
+    "style": "right-hand bat"
+  },
+  "aah bhikari": {
+    "id": "9dba7a41",
+    "name": "AAH Bhikari",
+    "country": null,
+    "role": "BOWLER",
+    "style": "right-arm fast-medium"
+  },
+  "naim stanikzai": {
+    "id": "e8e701f4",
+    "name": "Naim Stanikzai",
+    "country": null,
+    "role": "BATTER",
+    "style": "right-hand bat"
+  },
+  "aditya panwar": {
+    "id": "77e321db",
+    "name": "Aditya Panwar",
+    "country": null,
+    "role": "BATTER",
+    "style": "right-arm medium"
+  },
+  "waqar khan": {
+    "id": "da21531c",
+    "name": "Waqar Khan",
+    "country": null,
+    "role": "BATTER",
+    "style": "Pace / Seam (Inferred)"
+  },
+  "numan ahmadzai": {
+    "id": "7da02d10",
+    "name": "Numan Ahmadzai",
+    "country": null,
+    "role": "BATTER",
+    "style": "right-hand bat"
+  },
+  "flynn zahra": {
+    "id": "b929c3ae",
+    "name": "Flynn Zahra",
+    "country": null,
+    "role": "BATTER",
+    "style": "right-hand bat"
+  },
+  "sojib miah": {
+    "id": "2c1f0acf",
+    "name": "Sojib Miah",
+    "country": null,
+    "role": "BATTER",
+    "style": "right-hand bat"
+  },
+  "sohel patel": {
+    "id": "9ac70727",
+    "name": "Sohel Patel",
+    "country": null,
+    "role": "BATTER",
+    "style": "right-arm medium"
+  },
+  "mohammed alamgir": {
+    "id": "e0f12392",
+    "name": "Mohammed Alamgir",
+    "country": null,
+    "role": "BATTER",
+    "style": "right-arm offbreak"
+  },
+  "eric phiri": {
+    "id": "b6355062",
+    "name": "Eric Phiri",
+    "country": null,
+    "role": "BATTER",
+    "style": "right-arm offbreak"
+  },
+  "yusuf bhoola": {
+    "id": "5afc0b37",
+    "name": "Yusuf Bhoola",
+    "country": null,
+    "role": "BATTER",
+    "style": "right-arm medium-fast"
+  },
+  "v shaw": {
+    "id": "e05dd44b",
+    "name": "V Shaw",
+    "country": null,
+    "role": "BATTER",
+    "style": "right-arm offbreak"
+  },
+  "rejaul karim": {
+    "id": "c767d8ed",
+    "name": "Rejaul Karim",
+    "country": null,
+    "role": "BATTER",
+    "style": null
+  },
+  "izhar hussain": {
+    "id": "1bc71d98",
+    "name": "Izhar Hussain",
+    "country": null,
+    "role": "BATTER",
+    "style": "right-arm fast-medium"
+  },
+  "firas hussain": {
+    "id": "261d591a",
+    "name": "Firas Hussain",
+    "country": null,
+    "role": "BATTER",
+    "style": "Slow / Spin (Inferred)"
+  },
+  "chamalka fernando": {
+    "id": "cedf2c91",
+    "name": "Chamalka Fernando",
+    "country": null,
+    "role": "BATTER",
+    "style": "Slow / Spin (Inferred)"
+  },
+  "sp guzman": {
+    "id": "37a1766e",
+    "name": "SP Guzman",
+    "country": null,
+    "role": "BATTER",
+    "style": "right-hand bat"
+  },
+  "s diwangana": {
+    "id": "be176a70",
+    "name": "S Diwangana",
+    "country": null,
+    "role": "BATTER",
+    "style": "Pace / Seam (Inferred)"
+  },
+  "eranga de silva": {
+    "id": "9a8e35ea",
+    "name": "Eranga De Silva",
+    "country": null,
+    "role": "BATTER",
+    "style": "right-hand bat"
+  },
+  "sn pathirana": {
+    "id": "f4000a7d",
+    "name": "SN Pathirana",
+    "country": null,
+    "role": "BATTER",
+    "style": "right-arm medium"
+  },
+  "benjamin embleton": {
+    "id": "f2d5966a",
+    "name": "Benjamin Embleton",
+    "country": null,
+    "role": "BATTER",
+    "style": "right-hand bat"
+  },
+  "ta khetsi": {
+    "id": "6ea85c26",
+    "name": "TA Khetsi",
+    "country": null,
+    "role": "BATTER",
+    "style": "Slow / Spin (Inferred)"
+  },
+  "s bharratt": {
+    "id": "1335107b",
+    "name": "S Bharratt",
+    "country": null,
+    "role": "BATTER",
+    "style": "right-hand bat"
+  },
+  "guido angeletti": {
+    "id": "6d6f52fc",
+    "name": "Guido Angeletti",
+    "country": null,
+    "role": "BATTER",
+    "style": "right-arm medium"
+  },
+  "d ebersohn": {
+    "id": "6ca4e7bf",
+    "name": "D Ebersohn",
+    "country": null,
+    "role": "BATTER",
+    "style": "right-hand bat"
+  },
+  "kaushal kumar": {
+    "id": "8cc37805",
+    "name": "Kaushal Kumar",
+    "country": null,
+    "role": "BATTER",
+    "style": "right-arm medium"
+  },
+  "c trott": {
+    "id": "ae624b05",
+    "name": "C Trott",
+    "country": null,
+    "role": "BATTER",
+    "style": "right-arm fast-medium"
+  },
+  "a gasteratos": {
+    "id": "e87c009a",
+    "name": "A Gasteratos",
+    "country": null,
+    "role": "BATTER",
+    "style": "right-arm medium-fast"
+  },
+  "d matla": {
+    "id": "d1bec7a6",
+    "name": "D Matla",
+    "country": null,
+    "role": "BATTER",
+    "style": "right-arm offbreak"
+  },
+  "ss tallapragada": {
+    "id": "24ff9539",
+    "name": "SS Tallapragada",
+    "country": null,
+    "role": "BATTER",
+    "style": null
+  },
+  "ge gutierrez chavez": {
+    "id": "6ecd3d7b",
+    "name": "GE Gutierrez Chavez",
+    "country": null,
+    "role": "BATTER",
+    "style": null
+  },
+  "ashish bam": {
+    "id": "4a70ca45",
+    "name": "Ashish Bam",
+    "country": null,
+    "role": "BATTER",
+    "style": "right-hand bat"
+  },
+  "b botcha": {
+    "id": "041db176",
+    "name": "B Botcha",
+    "country": null,
+    "role": "BATTER",
+    "style": "right-hand bat"
+  },
+  "manuel iturbe": {
+    "id": "bddbf5ec",
+    "name": "Manuel Iturbe",
+    "country": null,
+    "role": "BATTER",
+    "style": "right-hand bat"
+  },
+  "ak roger": {
+    "id": "1f6f321d",
+    "name": "AK Roger",
+    "country": null,
+    "role": "BATTER",
+    "style": "right-hand bat"
+  },
+  "s tharanga": {
+    "id": "32332eea",
+    "name": "S Tharanga",
+    "country": null,
+    "role": "BATTER",
+    "style": "right-hand bat"
+  },
+  "s kochar": {
+    "id": "da2eeb97",
+    "name": "S Kochar",
+    "country": null,
+    "role": "BATTER",
+    "style": "right-hand bat"
+  },
+  "s jele": {
+    "id": "1c5c65d6",
+    "name": "S Jele",
+    "country": null,
+    "role": "BATTER",
+    "style": "right-hand bat"
+  },
+  "jai tiwari": {
+    "id": "036e7ed1",
+    "name": "Jai Tiwari",
+    "country": null,
+    "role": "BATTER",
+    "style": "right-hand bat"
+  },
+  "nay lin htun": {
+    "id": "5319f95b",
+    "name": "Nay Lin Htun",
+    "country": null,
+    "role": "BATTER",
+    "style": "right-arm medium-fast"
+  },
+  "a bushell": {
+    "id": "2d645c00",
+    "name": "A Bushell",
+    "country": null,
+    "role": "BATTER",
+    "style": "Pace / Seam (Inferred)"
+  },
+  "ankush singh": {
+    "id": "c2887e22",
+    "name": "Ankush Singh",
+    "country": null,
+    "role": "BATTER",
+    "style": "Pace / Seam (Inferred)"
+  },
+  "saeed ajmal": {
+    "id": "05d74535",
+    "name": "Saeed Ajmal",
+    "country": "Pakistan",
+    "role": "BOWLER",
+    "style": "Right-arm fast"
+  },
+  "mg johnson": {
+    "id": "f5180fe6",
+    "name": "MG Johnson",
+    "country": "Australia",
+    "role": "BOWLER",
+    "style": "Right-arm fast"
+  },
+  "st finn": {
+    "id": "ccdd8308",
+    "name": "ST Finn",
+    "country": "England",
+    "role": "BOWLER",
+    "style": "Right-arm fast"
+  },
+  "gp swann": {
+    "id": "221ad9d9",
+    "name": "GP Swann",
+    "country": "England",
+    "role": "BOWLER",
+    "style": "Right-arm fast"
+  },
+  "kmdn kulasekara": {
+    "id": "469ea22b",
+    "name": "KMDN Kulasekara",
+    "country": "Sri Lanka",
+    "role": "BOWLER",
+    "style": "Right-arm fast"
+  },
+  "kj abbott": {
+    "id": "a9da7784",
+    "name": "KJ Abbott",
+    "country": "South Africa",
+    "role": "BOWLER",
+    "style": "Right-arm fast"
+  },
+  "zulfiqar babar": {
+    "id": "3a0f6df2",
+    "name": "Zulfiqar Babar",
+    "country": "Pakistan",
+    "role": "BOWLER",
+    "style": "Right-arm fast"
+  },
+  "rms eranga": {
+    "id": "8f7a598f",
+    "name": "RMS Eranga",
+    "country": "Sri Lanka",
+    "role": "BOWLER",
+    "style": "Right-arm fast"
+  },
+  "a mishra": {
+    "id": "6b19d823",
+    "name": "A Mishra",
+    "country": "India",
+    "role": "BOWLER",
+    "style": "Right-arm fast"
+  },
+  "z khan": {
+    "id": "91a4a398",
+    "name": "Z Khan",
+    "country": "India",
+    "role": "BOWLER",
+    "style": "Right-arm fast"
+  },
+  "umar gul": {
+    "id": "16dfcc19",
+    "name": "Umar Gul",
+    "country": "Pakistan",
+    "role": "BOWLER",
+    "style": "Right-arm fast"
+  },
+  "t panyangara": {
+    "id": "3b417422",
+    "name": "T Panyangara",
+    "country": "Zimbabwe",
+    "role": "BOWLER",
+    "style": "Right-arm fast"
+  },
+  "smsm senanayake": {
+    "id": "4c4fa80b",
+    "name": "SMSM Senanayake",
+    "country": "Sri Lanka",
+    "role": "BOWLER",
+    "style": "Right-arm fast"
+  },
+  "sj benn": {
+    "id": "364ee2cf",
+    "name": "SJ Benn",
+    "country": "West Indies",
+    "role": "BOWLER",
+    "style": "Right-arm fast"
+  },
+  "jc tredwell": {
+    "id": "49b6c09f",
+    "name": "JC Tredwell",
+    "country": "England",
+    "role": "BOWLER",
+    "style": "Right-arm fast"
+  },
+  "bw hilfenhaus": {
+    "id": "f3171936",
+    "name": "BW Hilfenhaus",
+    "country": "Australia",
+    "role": "BOWLER",
+    "style": "Right-arm fast"
+  },
+  "xj doherty": {
+    "id": "502b2c81",
+    "name": "XJ Doherty",
+    "country": "Australia",
+    "role": "BOWLER",
+    "style": "Right-arm fast"
+  },
+  "baw mendis": {
+    "id": "ea0cdc12",
+    "name": "BAW Mendis",
+    "country": "Sri Lanka",
+    "role": "BOWLER",
+    "style": "Right-arm fast"
+  },
+  "tl best": {
+    "id": "db767b89",
+    "name": "TL Best",
+    "country": "West Indies",
+    "role": "BOWLER",
+    "style": "Right-arm fast"
+  },
+  "harbhajan singh": {
+    "id": "8b5b6769",
+    "name": "Harbhajan Singh",
+    "country": "India",
+    "role": "BOWLER",
+    "style": "Right-arm fast"
+  },
+  "bv vitori": {
+    "id": "37137c8b",
+    "name": "BV Vitori",
+    "country": "Zimbabwe",
+    "role": "BOWLER",
+    "style": "Right-arm fast"
+  },
+  "rk kleinveldt": {
+    "id": "7955eb15",
+    "name": "RK Kleinveldt",
+    "country": "South Africa",
+    "role": "BOWLER",
+    "style": "Right-arm fast"
+  },
+  "ktgd prasad": {
+    "id": "9b79b9de",
+    "name": "KTGD Prasad",
+    "country": "Sri Lanka",
+    "role": "BOWLER",
+    "style": "Right-arm fast"
+  },
+  "r vinay kumar": {
+    "id": "41eb4a4f",
+    "name": "R Vinay Kumar",
+    "country": "India",
+    "role": "BOWLER",
+    "style": "Right-arm fast"
+  },
+  "pp ojha": {
+    "id": "6c6591ab",
+    "name": "PP Ojha",
+    "country": "India",
+    "role": "BOWLER",
+    "style": "Right-arm fast"
+  },
+  "n m'shangwe": {
+    "id": "dd468277",
+    "name": "N M'shangwe",
+    "country": "Zimbabwe",
+    "role": "BOWLER",
+    "style": "Right-arm fast"
+  },
+  "bilawal bhatti": {
+    "id": "7662cf7a",
+    "name": "Bilawal Bhatti",
+    "country": "Pakistan",
+    "role": "BOWLER",
+    "style": "Right-arm fast"
+  },
+  "js patel": {
+    "id": "f5821615",
+    "name": "JS Patel",
+    "country": "New Zealand",
+    "role": "BOWLER",
+    "style": "Right-arm fast"
+  },
+  "jubair hossain": {
+    "id": "902d916b",
+    "name": "Jubair Hossain",
+    "country": "Bangladesh",
+    "role": "BOWLER",
+    "style": "Right-arm fast"
+  },
+  "aizaz cheema": {
+    "id": "5441db8c",
+    "name": "Aizaz Cheema",
+    "country": "Pakistan",
+    "role": "BOWLER",
+    "style": "Right-arm fast"
+  },
+  "sr watson": {
+    "id": "4329fbb5",
+    "name": "SR Watson",
+    "country": "Australia",
+    "role": "ALL_ROUNDER",
+    "style": "Right-arm fast"
+  },
+  "ziaur rahman": {
+    "id": "c27518d2",
+    "name": "Ziaur Rahman",
+    "country": "Bangladesh",
+    "role": "BOWLER",
+    "style": "Right-arm fast"
+  },
+  "m de lange": {
+    "id": "d4eef961",
+    "name": "M de Lange",
+    "country": "South Africa",
+    "role": "BOWLER",
+    "style": "Right-arm fast"
+  },
+  "djg sammy": {
+    "id": "c03c6200",
+    "name": "DJG Sammy",
+    "country": "West Indies",
+    "role": "ALL_ROUNDER",
+    "style": "Right-arm fast"
+  },
+  "vr aaron": {
+    "id": "0a3d54b9",
+    "name": "VR Aaron",
+    "country": "India",
+    "role": "BOWLER",
+    "style": "Right-arm fast"
+  },
+  "jp faulkner": {
+    "id": "808f425a",
+    "name": "JP Faulkner",
+    "country": "Australia",
+    "role": "ALL_ROUNDER",
+    "style": "Right-arm fast"
+  },
+  "tt bresnan": {
+    "id": "58043739",
+    "name": "TT Bresnan",
+    "country": "England",
+    "role": "ALL_ROUNDER",
+    "style": "Right-arm fast"
+  },
+  "cj mckay": {
+    "id": "94eac556",
+    "name": "CJ McKay",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Slow / Spin (Inferred)"
+  },
+  "mohammad sami": {
+    "id": "68ddabdb",
+    "name": "Mohammad Sami",
+    "country": "Pakistan",
+    "role": "BOWLER",
+    "style": "Right-arm fast"
+  },
+  "ll tsotsobe": {
+    "id": "12bffe91",
+    "name": "LL Tsotsobe",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Medium / Mixed (Inferred)"
+  },
+  "kd mills": {
+    "id": "7fb32e5b",
+    "name": "KD Mills",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Medium / Mixed (Inferred)"
+  },
+  "jh kallis": {
+    "id": "86dc8f2e",
+    "name": "JH Kallis",
+    "country": "South Africa",
+    "role": "ALL_ROUNDER",
+    "style": "Right-arm fast"
+  },
+  "sohag gazi": {
+    "id": "5a4c12ab",
+    "name": "Sohag Gazi",
+    "country": "Bangladesh",
+    "role": "ALL_ROUNDER",
+    "style": "Right-arm fast"
+  },
+  "abdur rehman": {
+    "id": "d094e7d1",
+    "name": "Abdur Rehman",
+    "country": "Pakistan",
+    "role": "BOWLER",
+    "style": "Right-arm fast"
+  },
+  "sohail tanvir": {
+    "id": "64d43928",
+    "name": "Sohail Tanvir",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Pace / Seam (Inferred)"
+  },
+  "rj peterson": {
+    "id": "26ff4c29",
+    "name": "RJ Peterson",
+    "country": "South Africa",
+    "role": "ALL_ROUNDER",
+    "style": "Right-arm fast"
+  },
+  "r mclaren": {
+    "id": "c654af19",
+    "name": "R McLaren",
+    "country": "South Africa",
+    "role": "ALL_ROUNDER",
+    "style": "Right-arm fast"
+  },
+  "p utseya": {
+    "id": "9de271ef",
+    "name": "P Utseya",
+    "country": "Zimbabwe",
+    "role": "ALL_ROUNDER",
+    "style": "Right-arm fast"
+  },
+  "mm sharma": {
+    "id": "759ac88f",
+    "name": "MM Sharma",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Pace / Seam (Inferred)"
+  },
+  "subashis roy": {
+    "id": "a3a078ba",
+    "name": "Subashis Roy",
+    "country": "Bangladesh",
+    "role": "BOWLER",
+    "style": "Right-arm fast"
+  },
+  "mohammad talha": {
+    "id": "0ec9e2c4",
+    "name": "Mohammad Talha",
+    "country": "Pakistan",
+    "role": "BOWLER",
+    "style": "Right-arm fast"
+  },
+  "dl vettori": {
+    "id": "d7c6af50",
+    "name": "DL Vettori",
+    "country": "New Zealand",
+    "role": "ALL_ROUNDER",
+    "style": "Right-arm fast"
+  },
+  "sohail khan": {
+    "id": "5af743d0",
+    "name": "Sohail Khan",
+    "country": "Pakistan",
+    "role": "ALL_ROUNDER",
+    "style": "Right-arm fast"
+  },
+  "robiul islam": {
+    "id": "d876610c",
+    "name": "Robiul Islam",
+    "country": "Bangladesh",
+    "role": "BOWLER",
+    "style": "Right-arm fast"
+  },
+  "arafat sunny": {
+    "id": "1f7adc8a",
+    "name": "Arafat Sunny",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Slow / Spin (Inferred)"
+  },
+  "ts roland-jones": {
+    "id": "6c6aca89",
+    "name": "TS Roland-Jones",
+    "country": "England",
+    "role": "BOWLER",
+    "style": "Right-arm fast"
+  },
+  "b lee": {
+    "id": "dd09ff8e",
+    "name": "B Lee",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Pace / Seam (Inferred)"
+  },
+  "sr patel": {
+    "id": "18fac429",
+    "name": "SR Patel",
+    "country": "England",
+    "role": "ALL_ROUNDER",
+    "style": "Right-arm fast"
+  },
+  "mohammad shahid": {
+    "id": "c285c86e",
+    "name": "Mohammad Shahid",
+    "country": "Bangladesh",
+    "role": "BOWLER",
+    "style": "Right-arm fast"
+  },
+  "ar cusack": {
+    "id": "568e5a4a",
+    "name": "AR Cusack",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Pace / Seam (Inferred)"
+  },
+  "ik pathan": {
+    "id": "5fa06777",
+    "name": "IK Pathan",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Medium / Mixed (Inferred)"
+  },
+  "sw masakadza": {
+    "id": "2182013e",
+    "name": "SW Masakadza",
+    "country": "Zimbabwe",
+    "role": "ALL_ROUNDER",
+    "style": "Right-arm fast"
+  },
+  "mc sorensen": {
+    "id": "3f18724b",
+    "name": "MC Sorensen",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Medium / Mixed (Inferred)"
+  },
+  "jec franklin": {
+    "id": "cf73ad76",
+    "name": "JEC Franklin",
+    "country": "New Zealand",
+    "role": "ALL_ROUNDER",
+    "style": "Right-arm fast"
+  },
+  "rj harris": {
+    "id": "12eddf28",
+    "name": "RJ Harris",
+    "country": "Australia",
+    "role": "ALL_ROUNDER",
+    "style": "Right-arm fast"
+  },
+  "ds kulkarni": {
+    "id": "d2a989fc",
+    "name": "DS Kulkarni",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Medium / Mixed (Inferred)"
+  },
+  "jw hastings": {
+    "id": "012829ff",
+    "name": "JW Hastings",
+    "country": "Australia",
+    "role": "ALL_ROUNDER",
+    "style": "Right-arm fast"
+  },
+  "str binny": {
+    "id": "bd17b45f",
+    "name": "STR Binny",
+    "country": "India",
+    "role": "ALL_ROUNDER",
+    "style": "Right-arm fast"
+  },
+  "mt chinouya": {
+    "id": "aed55673",
+    "name": "MT Chinouya",
+    "country": "Zimbabwe",
+    "role": "BOWLER",
+    "style": "Right-arm fast"
+  },
+  "am ellis": {
+    "id": "f987245c",
+    "name": "AM Ellis",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Pace / Seam (Inferred)"
+  },
+  "hf gurney": {
+    "id": "e412cb64",
+    "name": "HF Gurney",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Pace / Seam (Inferred)"
+  },
+  "ab dinda": {
+    "id": "66b30f71",
+    "name": "AB Dinda",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Pace / Seam (Inferred)"
+  },
+  "dt johnston": {
+    "id": "e01895bb",
+    "name": "DT Johnston",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Medium / Mixed (Inferred)"
+  },
+  "t kamungozi": {
+    "id": "1fe81cc9",
+    "name": "T Kamungozi",
+    "country": "Zimbabwe",
+    "role": "BOWLER",
+    "style": "Right-arm fast"
+  },
+  "jdp oram": {
+    "id": "3eac9d95",
+    "name": "JDP Oram",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Pace / Seam (Inferred)"
+  },
+  "pp chawla": {
+    "id": "98ae73b1",
+    "name": "PP Chawla",
+    "country": "India",
+    "role": "BOWLER",
+    "style": "Right-arm fast"
+  },
+  "p kumar": {
+    "id": "e938e1bc",
+    "name": "P Kumar",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Medium / Mixed (Inferred)"
+  },
+  "ap devcich": {
+    "id": "ed90abe4",
+    "name": "AP Devcich",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Pace / Seam (Inferred)"
+  },
+  "misbah-ul-haq": {
+    "id": "7eae4418",
+    "name": "Misbah-ul-Haq",
+    "country": "Pakistan",
+    "role": "BATTER",
+    "style": "Right-hand bat"
+  },
+  "t muzarabani": {
+    "id": "a945bb28",
+    "name": "T Muzarabani",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Medium / Mixed (Inferred)"
+  },
+  "jm mennie": {
+    "id": "f048bb41",
+    "name": "JM Mennie",
+    "country": "Australia",
+    "role": "BOWLER",
+    "style": "Right-arm fast"
+  },
+  "bb sran": {
+    "id": "d8b2f218",
+    "name": "BB Sran",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Medium / Mixed (Inferred)"
+  },
+  "kc sangakkara": {
+    "id": "6b71e6cf",
+    "name": "KC Sangakkara",
+    "country": "Sri Lanka",
+    "role": "BATTER",
+    "style": "Right-hand bat"
+  },
+  "ko meth": {
+    "id": "9fbc7bc4",
+    "name": "KO Meth",
+    "country": "Zimbabwe",
+    "role": "BOWLER",
+    "style": "Right-arm fast"
+  },
+  "tm dilshan": {
+    "id": "5bdcdb72",
+    "name": "TM Dilshan",
+    "country": "Sri Lanka",
+    "role": "BATTER",
+    "style": "Right-hand bat"
+  },
+  "ir bell": {
+    "id": "33155d1b",
+    "name": "IR Bell",
+    "country": "England",
+    "role": "BATTER",
+    "style": "Right-hand bat"
+  },
+  "bcj cutting": {
+    "id": "2e11c706",
+    "name": "BCJ Cutting",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Pace / Seam (Inferred)"
+  },
+  "dpmd jayawardene": {
+    "id": "d18f9182",
+    "name": "DPMD Jayawardene",
+    "country": "Sri Lanka",
+    "role": "BATTER",
+    "style": "Right-hand bat"
+  },
+  "s randiv": {
+    "id": "f5f18a18",
+    "name": "S Randiv",
+    "country": "Sri Lanka",
+    "role": "ALL_ROUNDER",
+    "style": "Right-arm fast"
+  },
+  "bb mccullum": {
+    "id": "b8a55852",
+    "name": "BB McCullum",
+    "country": "New Zealand",
+    "role": "BATTER",
+    "style": "Right-hand bat"
+  },
+  "nl mccullum": {
+    "id": "5673a3fc",
+    "name": "NL McCullum",
+    "country": null,
+    "role": "ALL_ROUNDER",
+    "style": "Slow / Spin (Inferred)"
+  },
+  "rw price": {
+    "id": "67af6f81",
+    "name": "RW Price",
+    "country": "Zimbabwe",
+    "role": "BOWLER",
+    "style": "Right-arm fast"
+  },
+  "gj bailey": {
+    "id": "5056011d",
+    "name": "GJ Bailey",
+    "country": "Australia",
+    "role": "BATTER",
+    "style": "Right-hand bat"
+  },
+  "raza hasan": {
+    "id": "4f7279a4",
+    "name": "Raza Hasan",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Medium / Mixed (Inferred)"
+  },
+  "n deonarine": {
+    "id": "caf1b14c",
+    "name": "N Deonarine",
+    "country": "West Indies",
+    "role": "ALL_ROUNDER",
+    "style": "Right-arm fast"
+  },
+  "kp pietersen": {
+    "id": "39f01cdb",
+    "name": "KP Pietersen",
+    "country": "England",
+    "role": "BATTER",
+    "style": "Right-hand bat"
+  },
+  "ac voges": {
+    "id": "864c199e",
+    "name": "AC Voges",
+    "country": "Australia",
+    "role": "BATTER",
+    "style": "Right-hand bat"
+  },
+  "rs bopara": {
+    "id": "7ca5e05d",
+    "name": "RS Bopara",
+    "country": "England",
+    "role": "ALL_ROUNDER",
+    "style": "Right-arm fast"
+  },
+  "mek hussey": {
+    "id": "48fd7349",
+    "name": "MEK Hussey",
+    "country": "Australia",
+    "role": "BATTER",
+    "style": "Right-hand bat"
+  },
+  "gd elliott": {
+    "id": "c03449e0",
+    "name": "GD Elliott",
+    "country": null,
+    "role": "ALL_ROUNDER",
+    "style": "Pace / Seam (Inferred)"
+  },
+  "g gambhir": {
+    "id": "bb345e0b",
+    "name": "G Gambhir",
+    "country": "India",
+    "role": "BATTER",
+    "style": "Right-hand bat"
+  },
+  "j botha": {
+    "id": "7c503806",
+    "name": "J Botha",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Slow / Spin (Inferred)"
+  },
+  "bj haddin": {
+    "id": "b0c772ee",
+    "name": "BJ Haddin",
+    "country": "Australia",
+    "role": "BATTER",
+    "style": "Right-hand bat"
+  },
+  "pj hughes": {
+    "id": "004c9e85",
+    "name": "PJ Hughes",
+    "country": "Australia",
+    "role": "BATTER",
+    "style": "Right-hand bat"
+  },
+  "v sibanda": {
+    "id": "0fdabe05",
+    "name": "V Sibanda",
+    "country": "Zimbabwe",
+    "role": "BATTER",
+    "style": "Right-hand bat"
+  },
+  "shuvagata hom": {
+    "id": "bb01f9e0",
+    "name": "Shuvagata Hom",
+    "country": "Bangladesh",
+    "role": "ALL_ROUNDER",
+    "style": "Right-arm fast"
+  },
+  "sd parry": {
+    "id": "fdb8ed0d",
+    "name": "SD Parry",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Slow / Spin (Inferred)"
+  },
+  "nasir jamshed": {
+    "id": "4c4a06fb",
+    "name": "Nasir Jamshed",
+    "country": "Pakistan",
+    "role": "BATTER",
+    "style": "Right-hand bat"
+  },
+  "kv sharma": {
+    "id": "119678fd",
+    "name": "KV Sharma",
+    "country": "India",
+    "role": "BOWLER",
+    "style": "Right-arm fast"
+  },
+  "snj o'keefe": {
+    "id": "3540beff",
+    "name": "SNJ O'Keefe",
+    "country": "Australia",
+    "role": "BOWLER",
+    "style": "Right-arm fast"
+  },
+  "yuvraj singh": {
+    "id": "1c914163",
+    "name": "Yuvraj Singh",
+    "country": "India",
+    "role": "ALL_ROUNDER",
+    "style": "Right-arm fast"
+  },
+  "dg brownlie": {
+    "id": "22bd731a",
+    "name": "DG Brownlie",
+    "country": "New Zealand",
+    "role": "BATTER",
+    "style": "Right-hand bat"
+  },
+  "anwar ali": {
+    "id": "eb2d5fe7",
+    "name": "Anwar Ali",
+    "country": null,
+    "role": "ALL_ROUNDER",
+    "style": "Medium / Mixed (Inferred)"
+  },
+  "r dhawan": {
+    "id": "26a85969",
+    "name": "R Dhawan",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Pace / Seam (Inferred)"
+  },
+  "s shillingford": {
+    "id": "d76b0d2d",
+    "name": "S Shillingford",
+    "country": "West Indies",
+    "role": "BOWLER",
+    "style": "Right-arm fast"
+  },
+  "ms panesar": {
+    "id": "5a37ec26",
+    "name": "MS Panesar",
+    "country": "England",
+    "role": "BOWLER",
+    "style": "Right-arm fast"
+  },
+  "dr briggs": {
+    "id": "f3abd0c9",
+    "name": "DR Briggs",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Slow / Spin (Inferred)"
+  },
+  "jm bird": {
+    "id": "bc773eeb",
+    "name": "JM Bird",
+    "country": "Australia",
+    "role": "BOWLER",
+    "style": "Right-arm fast"
+  },
+  "elias sunny": {
+    "id": "817c1746",
+    "name": "Elias Sunny",
+    "country": "Bangladesh",
+    "role": "BOWLER",
+    "style": "Right-arm fast"
+  },
+  "ss pathirana": {
+    "id": "753c95b9",
+    "name": "SS Pathirana",
+    "country": null,
+    "role": "ALL_ROUNDER",
+    "style": "Slow / Spin (Inferred)"
+  },
+  "md bates": {
+    "id": "1b3acd33",
+    "name": "MD Bates",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Pace / Seam (Inferred)"
+  },
+  "younis khan": {
+    "id": "33cb3411",
+    "name": "Younis Khan",
+    "country": "Pakistan",
+    "role": "BATTER",
+    "style": "Right-hand bat"
+  },
+  "jf mooney": {
+    "id": "aae9ce90",
+    "name": "JF Mooney",
+    "country": null,
+    "role": "ALL_ROUNDER",
+    "style": "Pace / Seam (Inferred)"
+  },
+  "j mulder": {
+    "id": "6b64e7a3",
+    "name": "J Mulder",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Pace / Seam (Inferred)"
+  },
+  "shamsur rahman": {
+    "id": "02789d88",
+    "name": "Shamsur Rahman",
+    "country": "Bangladesh",
+    "role": "BATTER",
+    "style": "Right-hand bat"
+  },
+  "fawad ahmed": {
+    "id": "22ae3041",
+    "name": "Fawad Ahmed",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Pace / Seam (Inferred)"
+  },
+  "cs martin": {
+    "id": "05e0fab5",
+    "name": "CS Martin",
+    "country": "New Zealand",
+    "role": "BOWLER",
+    "style": "Right-arm fast"
+  },
+  "bp martin": {
+    "id": "a02a6cb1",
+    "name": "BP Martin",
+    "country": "New Zealand",
+    "role": "BOWLER",
+    "style": "Right-arm fast"
+  },
+  "rj nicol": {
+    "id": "8d8c24fd",
+    "name": "RJ Nicol",
+    "country": "New Zealand",
+    "role": "BATTER",
+    "style": "Right-hand bat"
+  },
+  "dr flynn": {
+    "id": "9d710afe",
+    "name": "DR Flynn",
+    "country": "New Zealand",
+    "role": "BATTER",
+    "style": "Right-hand bat"
+  },
+  "v sehwag": {
+    "id": "8ba8195d",
+    "name": "V Sehwag",
+    "country": "India",
+    "role": "BATTER",
+    "style": "Right-hand bat"
+  },
+  "mohammad ashraful": {
+    "id": "2bb09eb2",
+    "name": "Mohammad Ashraful",
+    "country": "Bangladesh",
+    "role": "BATTER",
+    "style": "Right-hand bat"
+  },
+  "uwmbca welegedara": {
+    "id": "dd37da14",
+    "name": "UWMBCA Welegedara",
+    "country": "Sri Lanka",
+    "role": "BOWLER",
+    "style": "Right-arm fast"
+  },
+  "mj clarke": {
+    "id": "f842c2cf",
+    "name": "MJ Clarke",
+    "country": "Australia",
+    "role": "BATTER",
+    "style": "Right-hand bat"
+  },
+  "ma carberry": {
+    "id": "8305580c",
+    "name": "MA Carberry",
+    "country": "England",
+    "role": "BATTER",
+    "style": "Right-hand bat"
+  },
+  "ijl trott": {
+    "id": "ac7fa28f",
+    "name": "IJL Trott",
+    "country": "England",
+    "role": "BATTER",
+    "style": "Right-hand bat"
+  },
+  "nt broom": {
+    "id": "a354c917",
+    "name": "NT Broom",
+    "country": "New Zealand",
+    "role": "BATTER",
+    "style": "Right-hand bat"
+  },
+  "parvez rasool": {
+    "id": "9170ff49",
+    "name": "Parvez Rasool",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Pace / Seam (Inferred)"
+  },
+  "jahurul islam": {
+    "id": "6752c57b",
+    "name": "Jahurul Islam",
+    "country": "Bangladesh",
+    "role": "BATTER",
+    "style": "Right-hand bat"
+  },
+  "naeem islam": {
+    "id": "02e83ac5",
+    "name": "Naeem Islam",
+    "country": "Bangladesh",
+    "role": "BATTER",
+    "style": "Right-hand bat"
+  },
+  "gc smith": {
+    "id": "72861603",
+    "name": "GC Smith",
+    "country": "South Africa",
+    "role": "BATTER",
+    "style": "Right-hand bat"
+  },
+  "a nehra": {
+    "id": "96fd40ae",
+    "name": "A Nehra",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Pace / Seam (Inferred)"
+  },
+  "s van zyl": {
+    "id": "f4dfcbb4",
+    "name": "S van Zyl",
+    "country": "South Africa",
+    "role": "BOWLER",
+    "style": "Right-arm fast"
+  },
+  "an petersen": {
+    "id": "e01aafc1",
+    "name": "AN Petersen",
+    "country": "South Africa",
+    "role": "BATTER",
+    "style": "Right-hand bat"
+  },
+  "zs ansari": {
+    "id": "7b1e20ea",
+    "name": "ZS Ansari",
+    "country": "England",
+    "role": "BOWLER",
+    "style": "Right-arm fast"
+  },
+  "mr gillespie": {
+    "id": "7d7ab238",
+    "name": "MR Gillespie",
+    "country": "New Zealand",
+    "role": "BOWLER",
+    "style": "Right-arm fast"
+  },
+  "ct tremlett": {
+    "id": "a72b14ff",
+    "name": "CT Tremlett",
+    "country": "England",
+    "role": "BOWLER",
+    "style": "Right-arm fast"
+  },
+  "pankaj singh": {
+    "id": "e32d22f6",
+    "name": "Pankaj Singh",
+    "country": "India",
+    "role": "BOWLER",
+    "style": "Right-arm fast"
+  },
+  "gj batty": {
+    "id": "5ac8f17b",
+    "name": "GJ Batty",
+    "country": "England",
+    "role": "BOWLER",
+    "style": "Right-arm fast"
+  },
+  "enamul haque jnr": {
+    "id": "0480aba6",
+    "name": "Enamul Haque jnr",
+    "country": "Bangladesh",
+    "role": "BOWLER",
+    "style": "Right-arm fast"
+  },
+  "ts nethula": {
+    "id": "e82dc4c5",
+    "name": "TS Nethula",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Pace / Seam (Inferred)"
+  },
+  "sami aslam": {
+    "id": "96a2336e",
+    "name": "Sami Aslam",
+    "country": "Pakistan",
+    "role": "BATTER",
+    "style": "Right-hand bat"
+  },
+  "rm hira": {
+    "id": "2e966563",
+    "name": "RM Hira",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Slow / Spin (Inferred)"
+  },
+  "kdk vithanage": {
+    "id": "f3bde2b3",
+    "name": "KDK Vithanage",
+    "country": "Sri Lanka",
+    "role": "BATTER",
+    "style": "Right-hand bat"
+  },
+  "gb hogg": {
+    "id": "f708a0bc",
+    "name": "GB Hogg",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Slow / Spin (Inferred)"
+  },
+  "cp tremain": {
+    "id": "96824e68",
+    "name": "CP Tremain",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Pace / Seam (Inferred)"
+  },
+  "pht kaushal": {
+    "id": "ef6aea67",
+    "name": "PHT Kaushal",
+    "country": "Sri Lanka",
+    "role": "BOWLER",
+    "style": "Right-arm fast"
+  },
+  "k santokie": {
+    "id": "531f0278",
+    "name": "K Santokie",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Slow / Spin (Inferred)"
+  },
+  "jwa taylor": {
+    "id": "c374f37f",
+    "name": "JWA Taylor",
+    "country": "England",
+    "role": "BATTER",
+    "style": "Right-hand bat"
+  },
+  "t mupariwa": {
+    "id": "21bf71ab",
+    "name": "T Mupariwa",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Pace / Seam (Inferred)"
+  },
+  "sr tendulkar": {
+    "id": "d2c2b2d5",
+    "name": "SR Tendulkar",
+    "country": "India",
+    "role": "BATTER",
+    "style": "Right-hand bat"
+  },
+  "ma beer": {
+    "id": "f60dc2a5",
+    "name": "MA Beer",
+    "country": "Australia",
+    "role": "BOWLER",
+    "style": "Right-arm fast"
+  },
+  "jrmvb sanjaya": {
+    "id": "530b20e3",
+    "name": "JRMVB Sanjaya",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Pace / Seam (Inferred)"
+  },
+  "g onions": {
+    "id": "c1f6c27e",
+    "name": "G Onions",
+    "country": "England",
+    "role": "BOWLER",
+    "style": "Right-arm fast"
+  },
+  "de bollinger": {
+    "id": "45c2196c",
+    "name": "DE Bollinger",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Pace / Seam (Inferred)"
+  },
+  "dj worrall": {
+    "id": "208f22ea",
+    "name": "DJ Worrall",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Pace / Seam (Inferred)"
+  },
+  "pg fulton": {
+    "id": "10a2a1ff",
+    "name": "PG Fulton",
+    "country": "New Zealand",
+    "role": "BATTER",
+    "style": "Right-hand bat"
+  },
+  "kk peters": {
+    "id": "655dd28c",
+    "name": "KK Peters",
+    "country": "West Indies",
+    "role": "BOWLER",
+    "style": "Right-arm fast"
+  },
+  "cj boyce": {
+    "id": "51a60c16",
+    "name": "CJ Boyce",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Slow / Spin (Inferred)"
+  },
+  "rt ponting": {
+    "id": "7d415ea5",
+    "name": "RT Ponting",
+    "country": "Australia",
+    "role": "BATTER",
+    "style": "Right-hand bat"
+  },
+  "gs sandhu": {
+    "id": "1558d83b",
+    "name": "GS Sandhu",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Pace / Seam (Inferred)"
+  },
+  "gc viljoen": {
+    "id": "a316d663",
+    "name": "GC Viljoen",
+    "country": "South Africa",
+    "role": "BOWLER",
+    "style": "Right-arm fast"
+  },
+  "yasir arafat": {
+    "id": "3cf5ae43",
+    "name": "Yasir Arafat",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Pace / Seam (Inferred)"
+  },
+  "tanvir ahmed": {
+    "id": "93f104b4",
+    "name": "Tanvir Ahmed",
+    "country": "Pakistan",
+    "role": "BOWLER",
+    "style": "Right-arm fast"
+  },
+  "rr beaton": {
+    "id": "684a56df",
+    "name": "RR Beaton",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Pace / Seam (Inferred)"
+  },
+  "js paris": {
+    "id": "7c8f533d",
+    "name": "JS Paris",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Medium / Mixed (Inferred)"
+  },
+  "jm muirhead": {
+    "id": "52f08be8",
+    "name": "JM Muirhead",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Slow / Spin (Inferred)"
+  },
+  "sg borthwick": {
+    "id": "51e1ed69",
+    "name": "SG Borthwick",
+    "country": "England",
+    "role": "BOWLER",
+    "style": "Right-arm fast"
+  },
+  "l balaji": {
+    "id": "b2b50355",
+    "name": "L Balaji",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Medium / Mixed (Inferred)"
+  },
+  "imran khan (1)": {
+    "id": "195fb6db",
+    "name": "Imran Khan (1)",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Medium / Mixed (Inferred)"
+  },
+  "s weerakoon": {
+    "id": "3703d634",
+    "name": "S Weerakoon",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Pace / Seam (Inferred)"
+  },
+  "ka edwards": {
+    "id": "d06335fd",
+    "name": "KA Edwards",
+    "country": "West Indies",
+    "role": "BATTER",
+    "style": "Right-hand bat"
+  },
+  "ig butler": {
+    "id": "b68a30f0",
+    "name": "IG Butler",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Medium / Mixed (Inferred)"
+  },
+  "sc meaker": {
+    "id": "eb9cb105",
+    "name": "SC Meaker",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Medium / Mixed (Inferred)"
+  },
+  "gurkeerat singh": {
+    "id": "6eb146d2",
+    "name": "Gurkeerat Singh",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Pace / Seam (Inferred)"
+  },
+  "farhad reza": {
+    "id": "4948a447",
+    "name": "Farhad Reza",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Medium / Mixed (Inferred)"
+  },
+  "pm nevill": {
+    "id": "a22fb7b5",
+    "name": "PM Nevill",
+    "country": "Australia",
+    "role": "BATTER",
+    "style": "Right-hand bat"
+  },
+  "tmk mawoyo": {
+    "id": "3fb197cd",
+    "name": "TMK Mawoyo",
+    "country": "Zimbabwe",
+    "role": "BATTER",
+    "style": "Right-hand bat"
+  },
+  "lr johnson": {
+    "id": "b8f3362a",
+    "name": "LR Johnson",
+    "country": "West Indies",
+    "role": "BATTER",
+    "style": "Right-hand bat"
+  },
+  "adnan akmal": {
+    "id": "05da443b",
+    "name": "Adnan Akmal",
+    "country": "Pakistan",
+    "role": "BATTER",
+    "style": "Right-hand bat"
+  },
+  "pc de silva": {
+    "id": "b40ee8a8",
+    "name": "PC de Silva",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Pace / Seam (Inferred)"
+  },
+  "nazmul hossain": {
+    "id": "5e5eab39",
+    "name": "Nazmul Hossain",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Medium / Mixed (Inferred)"
+  },
+  "mf maharoof": {
+    "id": "ab89348d",
+    "name": "MF Maharoof",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Pace / Seam (Inferred)"
+  },
+  "khurram manzoor": {
+    "id": "82c78845",
+    "name": "Khurram Manzoor",
+    "country": "Pakistan",
+    "role": "BATTER",
+    "style": "Right-hand bat"
+  },
+  "asad ali": {
+    "id": "f476d2a5",
+    "name": "Asad Ali",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Medium / Mixed (Inferred)"
+  },
+  "kmc bandara": {
+    "id": "2c997ad3",
+    "name": "KMC Bandara",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Pace / Seam (Inferred)"
+  },
+  "crd fernando": {
+    "id": "342d8ade",
+    "name": "CRD Fernando",
+    "country": "Sri Lanka",
+    "role": "BOWLER",
+    "style": "Right-arm fast"
+  },
+  "cs baugh": {
+    "id": "151e8077",
+    "name": "CS Baugh",
+    "country": "West Indies",
+    "role": "BATTER",
+    "style": "Right-hand bat"
+  },
+  "imran farhat": {
+    "id": "480ed517",
+    "name": "Imran Farhat",
+    "country": "Pakistan",
+    "role": "BATTER",
+    "style": "Right-hand bat"
+  },
+  "ar white": {
+    "id": "f27f89e8",
+    "name": "AR White",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Slow / Spin (Inferred)"
+  },
+  "dr smith": {
+    "id": "35205dfc",
+    "name": "DR Smith",
+    "country": null,
+    "role": "BATTER",
+    "style": "Pace / Seam (Inferred)"
+  },
+  "ab barath": {
+    "id": "d3a3e82d",
+    "name": "AB Barath",
+    "country": "West Indies",
+    "role": "BATTER",
+    "style": "Right-hand bat"
+  },
+  "dj hussey": {
+    "id": "fd835ab3",
+    "name": "DJ Hussey",
+    "country": null,
+    "role": "BATTER",
+    "style": "Pace / Seam (Inferred)"
+  },
+  "ka hope": {
+    "id": "c59d8f8a",
+    "name": "KA Hope",
+    "country": "West Indies",
+    "role": "BATTER",
+    "style": "Right-hand bat"
+  },
+  "md craig": {
+    "id": "c8574282",
+    "name": "MD Craig",
+    "country": "New Zealand",
+    "role": "ALL_ROUNDER",
+    "style": "Right-arm fast"
+  },
+  "ja morkel": {
+    "id": "c3d35165",
+    "name": "JA Morkel",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Medium / Mixed (Inferred)"
+  },
+  "t taibu": {
+    "id": "75de770f",
+    "name": "T Taibu",
+    "country": "Zimbabwe",
+    "role": "BATTER",
+    "style": "Right-hand bat"
+  },
+  "lhd dilhara": {
+    "id": "30b60511",
+    "name": "LHD Dilhara",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Pace / Seam (Inferred)"
+  },
+  "kamran akmal": {
+    "id": "ff077124",
+    "name": "Kamran Akmal",
+    "country": null,
+    "role": "BATTER",
+    "style": null
+  },
+  "sw tait": {
+    "id": "addfb70e",
+    "name": "SW Tait",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Pace / Seam (Inferred)"
+  },
+  "ck kapugedera": {
+    "id": "cfad138c",
+    "name": "CK Kapugedera",
+    "country": null,
+    "role": "BATTER",
+    "style": "Pace / Seam (Inferred)"
+  },
+  "tanbir hayder": {
+    "id": "24104e5c",
+    "name": "Tanbir Hayder",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Pace / Seam (Inferred)"
+  },
+  "sma priyanjan": {
+    "id": "fec50c96",
+    "name": "SMA Priyanjan",
+    "country": null,
+    "role": "BATTER",
+    "style": "Pace / Seam (Inferred)"
+  },
+  "gj mccarter": {
+    "id": "6232e1ed",
+    "name": "GJ McCarter",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Slow / Spin (Inferred)"
+  },
+  "ca ingram": {
+    "id": "c995d726",
+    "name": "CA Ingram",
+    "country": null,
+    "role": "BATTER",
+    "style": "Pace / Seam (Inferred)"
+  },
+  "mj lumb": {
+    "id": "11df3dc8",
+    "name": "MJ Lumb",
+    "country": null,
+    "role": "BATTER",
+    "style": null
+  },
+  "bj arnel": {
+    "id": "a5ac694f",
+    "name": "BJ Arnel",
+    "country": "New Zealand",
+    "role": "BOWLER",
+    "style": "Right-arm fast"
+  },
+  "j mubarak": {
+    "id": "a9520ac2",
+    "name": "J Mubarak",
+    "country": "Sri Lanka",
+    "role": "BATTER",
+    "style": "Right-hand bat"
+  },
+  "hg kuhn": {
+    "id": "ede05b97",
+    "name": "HG Kuhn",
+    "country": "South Africa",
+    "role": "BATTER",
+    "style": "Right-hand bat"
+  },
+  "c kieswetter": {
+    "id": "1e960f2a",
+    "name": "C Kieswetter",
+    "country": null,
+    "role": "BATTER",
+    "style": null
+  },
+  "aj mckay": {
+    "id": "de3acffe",
+    "name": "AJ McKay",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Pace / Seam (Inferred)"
+  },
+  "sajedul islam": {
+    "id": "0443414a",
+    "name": "Sajedul Islam",
+    "country": "Bangladesh",
+    "role": "BOWLER",
+    "style": "Right-arm fast"
+  },
+  "rm haq": {
+    "id": "27159c6a",
+    "name": "RM Haq",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Slow / Spin (Inferred)"
+  },
+  "mn van wyk": {
+    "id": "710dd98c",
+    "name": "MN van Wyk",
+    "country": null,
+    "role": "BATTER",
+    "style": null
+  },
+  "jd ryder": {
+    "id": "91ffa6c6",
+    "name": "JD Ryder",
+    "country": null,
+    "role": "BATTER",
+    "style": "Slow / Spin (Inferred)"
+  },
+  "rv uthappa": {
+    "id": "1c17e270",
+    "name": "RV Uthappa",
+    "country": null,
+    "role": "BATTER",
+    "style": null
+  },
+  "lj wright": {
+    "id": "cca50cd6",
+    "name": "LJ Wright",
+    "country": null,
+    "role": "BATTER",
+    "style": "Slow / Spin (Inferred)"
+  },
+  "ad poynter": {
+    "id": "b98cdbf0",
+    "name": "AD Poynter",
+    "country": null,
+    "role": "BATTER",
+    "style": null
+  },
+  "mudassar bukhari": {
+    "id": "37312a74",
+    "name": "Mudassar Bukhari",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Pace / Seam (Inferred)"
+  },
+  "i wardlaw": {
+    "id": "7429c452",
+    "name": "I Wardlaw",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Medium / Mixed (Inferred)"
+  },
+  "j anderson": {
+    "id": "d5bbb6a2",
+    "name": "J Anderson",
+    "country": null,
+    "role": "BATTER",
+    "style": "Pace / Seam (Inferred)"
+  },
+  "hwr cartwright": {
+    "id": "ab965cad",
+    "name": "HWR Cartwright",
+    "country": "Australia",
+    "role": "BATTER",
+    "style": "Right-hand bat"
+  },
+  "ahsan malik": {
+    "id": "96503059",
+    "name": "Ahsan Malik",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Slow / Spin (Inferred)"
+  },
+  "emdy munaweera": {
+    "id": "5a22d91c",
+    "name": "EMDY Munaweera",
+    "country": null,
+    "role": "BATTER",
+    "style": "Pace / Seam (Inferred)"
+  },
+  "saad nasim": {
+    "id": "3fbb43a9",
+    "name": "Saad Nasim",
+    "country": null,
+    "role": "BATTER",
+    "style": "Pace / Seam (Inferred)"
+  },
+  "rj quiney": {
+    "id": "23ac69e6",
+    "name": "RJ Quiney",
+    "country": "Australia",
+    "role": "BOWLER",
+    "style": "Right-arm fast"
+  },
+  "nazimuddin": {
+    "id": "4aef496b",
+    "name": "Nazimuddin",
+    "country": "Bangladesh",
+    "role": "BATTER",
+    "style": "Right-hand bat"
+  },
+  "rml taylor": {
+    "id": "7fa2ab1f",
+    "name": "RML Taylor",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Medium / Mixed (Inferred)"
+  },
+  "h davids": {
+    "id": "9c9f8dbc",
+    "name": "H Davids",
+    "country": null,
+    "role": "BATTER",
+    "style": "Slow / Spin (Inferred)"
+  },
+  "s matsikenyeri": {
+    "id": "e7ba1233",
+    "name": "S Matsikenyeri",
+    "country": null,
+    "role": "BATTER",
+    "style": null
+  },
+  "jl ontong": {
+    "id": "55f33b32",
+    "name": "JL Ontong",
+    "country": null,
+    "role": "BATTER",
+    "style": "Slow / Spin (Inferred)"
+  },
+  "hammad azam": {
+    "id": "57bd3ecc",
+    "name": "Hammad Azam",
+    "country": null,
+    "role": "BATTER",
+    "style": "Pace / Seam (Inferred)"
+  },
+  "saqlain haider": {
+    "id": "c020cef5",
+    "name": "Saqlain Haider",
+    "country": null,
+    "role": "BATTER",
+    "style": null
+  },
+  "cd de lange": {
+    "id": "e6d298e8",
+    "name": "CD de Lange",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Pace / Seam (Inferred)"
+  },
+  "mr swart": {
+    "id": "a75a78eb",
+    "name": "MR Swart",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Slow / Spin (Inferred)"
+  },
+  "pw borren": {
+    "id": "91052c96",
+    "name": "PW Borren",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Slow / Spin (Inferred)"
+  },
+  "mohammad shahzad": {
+    "id": "4c7df2c8",
+    "name": "Mohammad Shahzad",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Pace / Seam (Inferred)"
+  },
+  "f mutizwa": {
+    "id": "d3e83eef",
+    "name": "F Mutizwa",
+    "country": "Zimbabwe",
+    "role": "BATTER",
+    "style": "Right-hand bat"
+  },
+  "rr sarwan": {
+    "id": "36d33dd0",
+    "name": "RR Sarwan",
+    "country": null,
+    "role": "BATTER",
+    "style": null
+  },
+  "mandeep singh": {
+    "id": "c3a96caf",
+    "name": "Mandeep Singh",
+    "country": null,
+    "role": "BATTER",
+    "style": null
+  },
+  "mdus jayasundera": {
+    "id": "5bc84250",
+    "name": "MDUS Jayasundera",
+    "country": "Sri Lanka",
+    "role": "BATTER",
+    "style": "Right-hand bat"
+  },
+  "ma vermeulen": {
+    "id": "611c06dd",
+    "name": "MA Vermeulen",
+    "country": "Zimbabwe",
+    "role": "BATTER",
+    "style": "Right-hand bat"
+  },
+  "m mosehle": {
+    "id": "8836fcac",
+    "name": "M Mosehle",
+    "country": null,
+    "role": "BATTER",
+    "style": null
+  },
+  "fy fazal": {
+    "id": "c15e2193",
+    "name": "FY Fazal",
+    "country": null,
+    "role": "BATTER",
+    "style": null
+  },
+  "ds weerakkody": {
+    "id": "3473e5f2",
+    "name": "DS Weerakkody",
+    "country": null,
+    "role": "BATTER",
+    "style": null
+  },
+  "ckb kulasekara": {
+    "id": "5c5a8c1f",
+    "name": "CKB Kulasekara",
+    "country": null,
+    "role": "BATTER",
+    "style": "Pace / Seam (Inferred)"
+  },
+  "br dunk": {
+    "id": "272d796e",
+    "name": "BR Dunk",
+    "country": null,
+    "role": "BATTER",
+    "style": null
+  },
+  "bj hodge": {
+    "id": "b57f8a9a",
+    "name": "BJ Hodge",
+    "country": null,
+    "role": "BATTER",
+    "style": "Pace / Seam (Inferred)"
+  },
+  "awais zia": {
+    "id": "5c88fab9",
+    "name": "Awais Zia",
+    "country": null,
+    "role": "BATTER",
+    "style": null
+  },
+  "abdul razzaq": {
+    "id": "390ff45b",
+    "name": "Abdul Razzaq",
+    "country": null,
+    "role": "BATTER",
+    "style": "Pace / Seam (Inferred)"
+  },
+  "va singh": {
+    "id": "d7a5d416",
+    "name": "VA Singh",
+    "country": "West Indies",
+    "role": "BATTER",
+    "style": "Right-hand bat"
+  },
+  "shahriar nafees": {
+    "id": "b9c225c2",
+    "name": "Shahriar Nafees",
+    "country": "Bangladesh",
+    "role": "BATTER",
+    "style": "Right-hand bat"
+  },
+  "re levi": {
+    "id": "18c78b11",
+    "name": "RE Levi",
+    "country": null,
+    "role": "BATTER",
+    "style": null
+  },
+  "nv ojha": {
+    "id": "890946a0",
+    "name": "NV Ojha",
+    "country": "India",
+    "role": "BATTER",
+    "style": "Right-hand bat"
+  },
+  "mukhtar ahmed": {
+    "id": "456f6d99",
+    "name": "Mukhtar Ahmed",
+    "country": null,
+    "role": "BATTER",
+    "style": null
+  },
+  "mohammad ayub": {
+    "id": "85902ca9",
+    "name": "Mohammad Ayub",
+    "country": "Pakistan",
+    "role": "BATTER",
+    "style": "Right-hand bat"
+  },
+  "mv boucher": {
+    "id": "f3cb53a1",
+    "name": "MV Boucher",
+    "country": "South Africa",
+    "role": "BATTER",
+    "style": "Right-hand bat"
+  },
+  "mk tiwary": {
+    "id": "26e5cabf",
+    "name": "MK Tiwary",
+    "country": null,
+    "role": "BATTER",
+    "style": "Pace / Seam (Inferred)"
+  },
+  "m klinger": {
+    "id": "b970a03f",
+    "name": "M Klinger",
+    "country": null,
+    "role": "BATTER",
+    "style": null
+  },
+  "khalid latif": {
+    "id": "5eea345c",
+    "name": "Khalid Latif",
+    "country": null,
+    "role": "BATTER",
+    "style": null
+  },
+  "imran nazir": {
+    "id": "3eb7c45d",
+    "name": "Imran Nazir",
+    "country": null,
+    "role": "BATTER",
+    "style": null
+  },
+  "dj vilas": {
+    "id": "087210b1",
+    "name": "DJ Vilas",
+    "country": "South Africa",
+    "role": "BATTER",
+    "style": "Right-hand bat"
+  },
+  "a mukund": {
+    "id": "6165bca6",
+    "name": "A Mukund",
+    "country": "India",
+    "role": "BATTER",
+    "style": "Right-hand bat"
+  },
+  "vvs laxman": {
+    "id": "de8cce37",
+    "name": "VVS Laxman",
+    "country": "India",
+    "role": "BATTER",
+    "style": "Right-hand bat"
+  },
+  "r dravid": {
+    "id": "0184dc35",
+    "name": "R Dravid",
+    "country": "India",
+    "role": "BATTER",
+    "style": "Right-hand bat"
+  },
+  "marshall ayub": {
+    "id": "e72d8f6a",
+    "name": "Marshall Ayub",
+    "country": "Bangladesh",
+    "role": "BATTER",
+    "style": "Right-hand bat"
+  },
+  "ha varaiya": {
+    "id": "eeeebf82",
+    "name": "HA Varaiya",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Pace / Seam (Inferred)"
+  },
+  "am guruge": {
+    "id": "26534b48",
+    "name": "AM Guruge",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Pace / Seam (Inferred)"
+  },
+  "ab fudadin": {
+    "id": "875909c0",
+    "name": "AB Fudadin",
+    "country": "West Indies",
+    "role": "BATTER",
+    "style": "Right-hand bat"
+  },
+  "taufeeq umar": {
+    "id": "c73bb037",
+    "name": "Taufeeq Umar",
+    "country": "Pakistan",
+    "role": "BATTER",
+    "style": "Right-hand bat"
+  },
+  "t westley": {
+    "id": "25a42048",
+    "name": "T Westley",
+    "country": "England",
+    "role": "BATTER",
+    "style": "Right-hand bat"
+  },
+  "r chandrika": {
+    "id": "0ef64bba",
+    "name": "R Chandrika",
+    "country": "West Indies",
+    "role": "BATTER",
+    "style": "Right-hand bat"
+  },
+  "pj forrest": {
+    "id": "56c205b7",
+    "name": "PJ Forrest",
+    "country": null,
+    "role": "BATTER",
+    "style": null
+  },
+  "nt paranavitana": {
+    "id": "200f2761",
+    "name": "NT Paranavitana",
+    "country": "Sri Lanka",
+    "role": "BATTER",
+    "style": "Right-hand bat"
+  },
+  "aj doolan": {
+    "id": "36eafb02",
+    "name": "AJ Doolan",
+    "country": "Australia",
+    "role": "BATTER",
+    "style": "Right-hand bat"
+  },
+  "a lyth": {
+    "id": "70b8fd28",
+    "name": "A Lyth",
+    "country": "West Indies",
+    "role": "BATTER",
+    "style": "Right-hand bat"
+  },
+  "sd robson": {
+    "id": "76cb1a7f",
+    "name": "SD Robson",
+    "country": "England",
+    "role": "BATTER",
+    "style": "Right-hand bat"
+  },
+  "sc cook": {
+    "id": "13bee186",
+    "name": "SC Cook",
+    "country": "South Africa",
+    "role": "BATTER",
+    "style": "Right-hand bat"
+  },
+  "nrd compton": {
+    "id": "e5437a99",
+    "name": "NRD Compton",
+    "country": "England",
+    "role": "BATTER",
+    "style": "Right-hand bat"
+  },
+  "ja rudolph": {
+    "id": "42537f07",
+    "name": "JA Rudolph",
+    "country": "South Africa",
+    "role": "BATTER",
+    "style": "Right-hand bat"
+  },
+  "cfk van wyk": {
+    "id": "24fd039c",
+    "name": "CFK van Wyk",
+    "country": "New Zealand",
+    "role": "BATTER",
+    "style": "Right-hand bat"
+  },
+  "tt samaraweera": {
+    "id": "2008fc75",
+    "name": "TT Samaraweera",
+    "country": "Sri Lanka",
+    "role": "BATTER",
+    "style": "Right-hand bat"
+  },
+  "s chanderpaul": {
+    "id": "881a9bdd",
+    "name": "S Chanderpaul",
+    "country": "West Indies",
+    "role": "BATTER",
+    "style": "Right-hand bat"
+  },
+  "mj prior": {
+    "id": "1200550f",
+    "name": "MJ Prior",
+    "country": "England",
+    "role": "BATTER",
+    "style": "Right-hand bat"
+  },
+  "haseeb amjad": {
+    "id": "fb0abc20",
+    "name": "Haseeb Amjad",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Pace / Seam (Inferred)"
+  },
+  "hapw jayawardene": {
+    "id": "4a25c894",
+    "name": "HAPW Jayawardene",
+    "country": "Sri Lanka",
+    "role": "BATTER",
+    "style": "Right-hand bat"
+  },
+  "ejm cowan": {
+    "id": "fee3c48a",
+    "name": "EJM Cowan",
+    "country": "Australia",
+    "role": "BATTER",
+    "style": "Right-hand bat"
+  },
+  "cjl rogers": {
+    "id": "d8360178",
+    "name": "CJL Rogers",
+    "country": "Australia",
+    "role": "BATTER",
+    "style": "Right-hand bat"
+  },
+  "aj strauss": {
+    "id": "b68d14a9",
+    "name": "AJ Strauss",
+    "country": "England",
+    "role": "BATTER",
+    "style": "Right-hand bat"
+  },
+  "hs baidwan": {
+    "id": "7839bf3a",
+    "name": "HS Baidwan",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Medium / Mixed (Inferred)"
+  },
+  "amjad javed": {
+    "id": "18eaf2fa",
+    "name": "Amjad Javed",
+    "country": null,
+    "role": "ALL_ROUNDER",
+    "style": "Medium / Mixed (Inferred)"
+  },
+  "rg aga": {
+    "id": "2fdd16fe",
+    "name": "RG Aga",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Medium / Mixed (Inferred)"
+  },
+  "jo ngoche": {
+    "id": "a9a4df9f",
+    "name": "JO Ngoche",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Pace / Seam (Inferred)"
+  },
+  "kamran shazad": {
+    "id": "75186c24",
+    "name": "Kamran Shazad",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Medium / Mixed (Inferred)"
+  },
+  "nm carter": {
+    "id": "7805af0f",
+    "name": "NM Carter",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Pace / Seam (Inferred)"
+  },
+  "wt gavera": {
+    "id": "7516045a",
+    "name": "WT Gavera",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Medium / Mixed (Inferred)"
+  },
+  "irfan ahmed": {
+    "id": "5c124657",
+    "name": "Irfan Ahmed",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Slow / Spin (Inferred)"
+  },
+  "h osinde": {
+    "id": "2b8b75a0",
+    "name": "H Osinde",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Pace / Seam (Inferred)"
+  },
+  "zaheer maqsood": {
+    "id": "52e8dd6b",
+    "name": "Zaheer Maqsood",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Slow / Spin (Inferred)"
+  },
+  "tm odoyo": {
+    "id": "2c13defe",
+    "name": "TM Odoyo",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Pace / Seam (Inferred)"
+  },
+  "pl mommsen": {
+    "id": "a56f4b65",
+    "name": "PL Mommsen",
+    "country": null,
+    "role": "BATTER",
+    "style": "Slow / Spin (Inferred)"
+  },
+  "pa desai": {
+    "id": "fccf5309",
+    "name": "PA Desai",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Pace / Seam (Inferred)"
+  },
+  "zeerak chughtai": {
+    "id": "ff0b1636",
+    "name": "Zeerak Chughtai",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Pace / Seam (Inferred)"
+  },
+  "p gheewala": {
+    "id": "3b22ee4e",
+    "name": "P Gheewala",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Pace / Seam (Inferred)"
+  },
+  "mw machan": {
+    "id": "8c7d6cbe",
+    "name": "MW Machan",
+    "country": null,
+    "role": "BATTER",
+    "style": "Slow / Spin (Inferred)"
+  },
+  "elias tilman": {
+    "id": "53c35b3a",
+    "name": "Elias Tilman",
+    "country": null,
+    "role": "BOWLER",
+    "style": "right-arm fast-medium"
+  },
+  "a prashar": {
+    "id": "b18dbaff",
+    "name": "A Prashar",
+    "country": null,
+    "role": "BOWLER",
+    "style": "right-arm fast-medium"
+  },
+  "suhail sattar": {
+    "id": "5ffb535d",
+    "name": "Suhail Sattar",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Pace / Seam (Inferred)"
+  },
+  "fc muniz": {
+    "id": "c9c2a7e8",
+    "name": "FC Muniz",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Slow / Spin (Inferred)"
+  },
+  "m ansari": {
+    "id": "681af475",
+    "name": "M Ansari",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Medium / Mixed (Inferred)"
+  },
+  "krishna chandran": {
+    "id": "3165bc1b",
+    "name": "Krishna Chandran",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Pace / Seam (Inferred)"
+  },
+  "hardeep singh": {
+    "id": "d617f2bf",
+    "name": "Hardeep Singh",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Medium / Mixed (Inferred)"
+  },
+  "d robson": {
+    "id": "fa39ad19",
+    "name": "D Robson",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Pace / Seam (Inferred)"
+  },
+  "sp patil": {
+    "id": "f5c198fb",
+    "name": "SP Patil",
+    "country": null,
+    "role": "BATTER",
+    "style": null
+  },
+  "sp gauchan": {
+    "id": "2d8aae2f",
+    "name": "SP Gauchan",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Slow / Spin (Inferred)"
+  },
+  "r baruah": {
+    "id": "41b63677",
+    "name": "R Baruah",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Slow / Spin (Inferred)"
+  },
+  "nr johns-wickberg": {
+    "id": "3924b2ee",
+    "name": "NR Johns-Wickberg",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Medium / Mixed (Inferred)"
+  },
+  "nk tiwari": {
+    "id": "97f44626",
+    "name": "NK Tiwari",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Slow / Spin (Inferred)"
+  },
+  "kamal raiz": {
+    "id": "b3ba0c35",
+    "name": "Kamal Raiz",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Pace / Seam (Inferred)"
+  },
+  "h beresford-peirse": {
+    "id": "30291c08",
+    "name": "H Beresford-Peirse",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Slow / Spin (Inferred)"
+  },
+  "c bevin": {
+    "id": "1e3db5f4",
+    "name": "C Bevin",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Slow / Spin (Inferred)"
+  },
+  "p pustoslemsek": {
+    "id": "de6ad58b",
+    "name": "P Pustoslemsek",
+    "country": null,
+    "role": "BOWLER",
+    "style": "right-arm medium"
+  },
+  "khurram chohan": {
+    "id": "796e4140",
+    "name": "Khurram Chohan",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Pace / Seam (Inferred)"
+  },
+  "e kuchey": {
+    "id": "5d6064b0",
+    "name": "E Kuchey",
+    "country": null,
+    "role": "BOWLER",
+    "style": "right-arm fast-medium"
+  },
+  "dv varghese": {
+    "id": "26f98ea3",
+    "name": "DV Varghese",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Pace / Seam (Inferred)"
+  },
+  "asad ali rehemtulla": {
+    "id": "c122fe73",
+    "name": "Asad Ali Rehemtulla",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Pace / Seam (Inferred)"
+  },
+  "tejwinder singh": {
+    "id": "ad37baac",
+    "name": "Tejwinder Singh",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Pace / Seam (Inferred)"
+  },
+  "tgj gruijters": {
+    "id": "20f4a109",
+    "name": "TGJ Gruijters",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Pace / Seam (Inferred)"
+  },
+  "r athapaththu": {
+    "id": "3465e307",
+    "name": "R Athapaththu",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Pace / Seam (Inferred)"
+  },
+  "gurpratap singh": {
+    "id": "49235be5",
+    "name": "Gurpratap Singh",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Medium / Mixed (Inferred)"
+  },
+  "asif bevinje": {
+    "id": "9865ed99",
+    "name": "Asif Bevinje",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Pace / Seam (Inferred)"
+  },
+  "a mene-ejegi": {
+    "id": "e4f13acd",
+    "name": "A Mene-Ejegi",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Pace / Seam (Inferred)"
+  },
+  "sami ullah": {
+    "id": "ad05692c",
+    "name": "Sami Ullah",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Medium / Mixed (Inferred)"
+  },
+  "r gunasekera": {
+    "id": "9b6ad88a",
+    "name": "R Gunasekera",
+    "country": null,
+    "role": "BATTER",
+    "style": null
+  },
+  "mohammad tauqir": {
+    "id": "eb7af112",
+    "name": "Mohammad Tauqir",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Pace / Seam (Inferred)"
+  },
+  "ms aulakh": {
+    "id": "c4d28aa3",
+    "name": "MS Aulakh",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Medium / Mixed (Inferred)"
+  },
+  "m kadyan": {
+    "id": "c7aae1f0",
+    "name": "M Kadyan",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Pace / Seam (Inferred)"
+  },
+  "ln saishiv": {
+    "id": "a5736b73",
+    "name": "LN Saishiv",
+    "country": null,
+    "role": "BATTER",
+    "style": "Pace / Seam (Inferred)"
+  },
+  "j albin": {
+    "id": "a4a53adf",
+    "name": "J Albin",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Medium / Mixed (Inferred)"
+  },
+  "e schiferli": {
+    "id": "cefe0886",
+    "name": "E Schiferli",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Medium / Mixed (Inferred)"
+  },
+  "vrb arachchige": {
+    "id": "70e1b3a8",
+    "name": "VRB Arachchige",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Slow / Spin (Inferred)"
+  },
+  "rahman ademi": {
+    "id": "a9fd6ca3",
+    "name": "Rahman Ademi",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Medium / Mixed (Inferred)"
+  },
+  "r parkin": {
+    "id": "f2c0c73d",
+    "name": "R Parkin",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Medium / Mixed (Inferred)"
+  },
+  "p florin": {
+    "id": "c9c356e2",
+    "name": "P Florin",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Slow / Spin (Inferred)"
+  },
+  "muhammad shoaib ahmed": {
+    "id": "2a13e6b1",
+    "name": "Muhammad Shoaib Ahmed",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Pace / Seam (Inferred)"
+  },
+  "m prasanna": {
+    "id": "1b8c2b54",
+    "name": "M Prasanna",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Slow / Spin (Inferred)"
+  },
+  "ahsan khan": {
+    "id": "4c72b407",
+    "name": "Ahsan Khan",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Pace / Seam (Inferred)"
+  },
+  "a djorovic": {
+    "id": "677c18f9",
+    "name": "A Djorovic",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Slow / Spin (Inferred)"
+  },
+  "s sengupta": {
+    "id": "da39f141",
+    "name": "S Sengupta",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Pace / Seam (Inferred)"
+  },
+  "nasir aziz": {
+    "id": "e70a0811",
+    "name": "Nasir Aziz",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Pace / Seam (Inferred)"
+  },
+  "cv harrison": {
+    "id": "b0b80a99",
+    "name": "CV Harrison",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Slow / Spin (Inferred)"
+  },
+  "amjad ali": {
+    "id": "e4271302",
+    "name": "Amjad Ali",
+    "country": null,
+    "role": "BATTER",
+    "style": null
+  },
+  "aftab kayani": {
+    "id": "4d83491d",
+    "name": "Aftab Kayani",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Medium / Mixed (Inferred)"
+  },
+  "yasir mehmood": {
+    "id": "af8d9fd9",
+    "name": "Yasir Mehmood",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Pace / Seam (Inferred)"
+  },
+  "waqar abbasi": {
+    "id": "9e287ee3",
+    "name": "Waqar Abbasi",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Slow / Spin (Inferred)"
+  },
+  "sandeep nair": {
+    "id": "6ceec40d",
+    "name": "Sandeep Nair",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Slow / Spin (Inferred)"
+  },
+  "s gasteratos": {
+    "id": "11174f6d",
+    "name": "S Gasteratos",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Pace / Seam (Inferred)"
+  },
+  "rohan bhavesh patel": {
+    "id": "7f46e127",
+    "name": "Rohan Bhavesh Patel",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Slow / Spin (Inferred)"
+  },
+  "r dhiman": {
+    "id": "0d4d3cb1",
+    "name": "R Dhiman",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Slow / Spin (Inferred)"
+  },
+  "qasim anwar": {
+    "id": "3852600a",
+    "name": "Qasim Anwar",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Pace / Seam (Inferred)"
+  },
+  "ln onyango": {
+    "id": "68c3f79d",
+    "name": "LN Onyango",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Slow / Spin (Inferred)"
+  },
+  "khurram khan": {
+    "id": "ae6746e0",
+    "name": "Khurram Khan",
+    "country": null,
+    "role": "BATTER",
+    "style": "Pace / Seam (Inferred)"
+  },
+  "adl stokoe": {
+    "id": "bf09f51d",
+    "name": "ADL Stokoe",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Slow / Spin (Inferred)"
+  },
+  "t mishra": {
+    "id": "c9cac448",
+    "name": "T Mishra",
+    "country": null,
+    "role": "BATTER",
+    "style": "Slow / Spin (Inferred)"
+  },
+  "raza-ur-rehman": {
+    "id": "d146924b",
+    "name": "Raza-ur-Rehman",
+    "country": null,
+    "role": "BATTER",
+    "style": "Slow / Spin (Inferred)"
+  },
+  "es szwarczynski": {
+    "id": "6a7239a7",
+    "name": "ES Szwarczynski",
+    "country": null,
+    "role": "BATTER",
+    "style": null
+  },
+  "fayyaz ahmed": {
+    "id": "5a6bb1c7",
+    "name": "Fayyaz Ahmed",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Pace / Seam (Inferred)"
+  },
+  "as hansra": {
+    "id": "795df06c",
+    "name": "AS Hansra",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Slow / Spin (Inferred)"
+  },
+  "so tikolo": {
+    "id": "00d69fa4",
+    "name": "SO Tikolo",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Slow / Spin (Inferred)"
+  },
+  "ma ouma": {
+    "id": "0939c670",
+    "name": "MA Ouma",
+    "country": null,
+    "role": "BATTER",
+    "style": null
+  },
+  "do obuya": {
+    "id": "6ed3d5ac",
+    "name": "DO Obuya",
+    "country": null,
+    "role": "BATTER",
+    "style": null
+  },
+  "usman limbada": {
+    "id": "b0e08fde",
+    "name": "Usman Limbada",
+    "country": null,
+    "role": "BATTER",
+    "style": null
+  },
+  "di allan": {
+    "id": "5208c0a1",
+    "name": "DI Allan",
+    "country": null,
+    "role": "BATTER",
+    "style": "Medium / Mixed (Inferred)"
+  },
+  "a bagai": {
+    "id": "112959b2",
+    "name": "A Bagai",
+    "country": null,
+    "role": "BATTER",
+    "style": null
+  },
+  "umair ali": {
+    "id": "a98a6b86",
+    "name": "Umair Ali",
+    "country": null,
+    "role": "BOWLER",
+    "style": "Medium / Mixed (Inferred)"
+  },
+  "rahat kazi": {
+    "id": "d4bebd88",
+    "name": "Rahat Kazi",
+    "country": null,
+    "role": "BATTER",
+    "style": "Pace / Seam (Inferred)"
+  },
+  "nazmul huda": {
+    "id": "837be376",
+    "name": "Nazmul Huda",
+    "country": null,
+    "role": "BATTER",
+    "style": "Medium / Mixed (Inferred)"
+  },
+  "g manan": {
+    "id": "d7265622",
+    "name": "G Manan",
+    "country": null,
+    "role": "BATTER",
+    "style": "right-arm offbreak"
+  },
+  "d nikolov": {
+    "id": "9c3a8776",
+    "name": "D Nikolov",
+    "country": null,
+    "role": "BATTER",
+    "style": "Medium / Mixed (Inferred)"
+  },
+  "s periyalwar": {
+    "id": "d207e4fb",
+    "name": "S Periyalwar",
+    "country": null,
+    "role": "BATTER",
+    "style": "right-arm medium-fast"
+  },
+  "ka vimlesh": {
+    "id": "6d2081aa",
+    "name": "KA Vimlesh",
+    "country": null,
+    "role": "BATTER",
+    "style": null
+  },
+  "dls van bunge": {
+    "id": "3185266a",
+    "name": "DLS van Bunge",
+    "country": null,
+    "role": "BATTER",
+    "style": null
+  },
+  "rasheed ali mamadkhel": {
+    "id": "72c38d77",
+    "name": "Rasheed Ali Mamadkhel",
+    "country": null,
+    "role": "BATTER",
+    "style": "right-arm medium"
+  },
+  "bakhtiar tahiri": {
+    "id": "a9ee404e",
+    "name": "Bakhtiar Tahiri",
+    "country": null,
+    "role": "BATTER",
+    "style": "Slow / Spin (Inferred)"
+  },
+  "a manepalli": {
+    "id": "36101309",
+    "name": "A Manepalli",
+    "country": null,
+    "role": "BATTER",
+    "style": "right-hand bat"
+  },
+  "m vaik": {
+    "id": "5335c5a7",
+    "name": "M Vaik",
+    "country": null,
+    "role": "BATTER",
+    "style": null
+  },
+  "puneet arora": {
+    "id": "c2f8f36e",
+    "name": "Puneet Arora",
+    "country": null,
+    "role": "BATTER",
+    "style": null
+  },
+  "zaid soulat": {
+    "id": "14cbe9b7",
+    "name": "Zaid Soulat",
+    "country": null,
+    "role": "BATTER",
+    "style": null
+  },
+  "t martin": {
+    "id": "32e97806",
+    "name": "T Martin",
+    "country": null,
+    "role": "BATTER",
+    "style": "Slow / Spin (Inferred)"
+  },
+  "omar rassol": {
+    "id": "6caae2dc",
+    "name": "Omar Rassol",
+    "country": null,
+    "role": "BATTER",
+    "style": "Slow / Spin (Inferred)"
+  },
+  "zeeshan sarwar": {
+    "id": "ac2f2410",
+    "name": "Zeeshan Sarwar",
+    "country": null,
+    "role": "BATTER",
+    "style": null
+  },
+  "zain asif": {
+    "id": "ef8eba13",
+    "name": "Zain Asif",
+    "country": null,
+    "role": "BATTER",
+    "style": null
+  },
+  "tn de grooth": {
+    "id": "52980a48",
+    "name": "TN de Grooth",
+    "country": null,
+    "role": "BATTER",
+    "style": null
+  },
+  "sultan ahmed": {
+    "id": "3bf7c034",
+    "name": "Sultan Ahmed",
+    "country": null,
+    "role": "BATTER",
+    "style": null
+  },
+  "sulaiman ali": {
+    "id": "13bf1d91",
+    "name": "Sulaiman Ali",
+    "country": null,
+    "role": "BATTER",
+    "style": "Slow / Spin (Inferred)"
+  },
+  "rp magar": {
+    "id": "95bcba19",
+    "name": "RP Magar",
+    "country": null,
+    "role": "BATTER",
+    "style": null
+  },
+  "rl vitas": {
+    "id": "869f61bc",
+    "name": "RL Vitas",
+    "country": null,
+    "role": "BATTER",
+    "style": null
+  },
+  "naseem khan": {
+    "id": "cfbd3998",
+    "name": "Naseem Khan",
+    "country": null,
+    "role": "BATTER",
+    "style": "Pace / Seam (Inferred)"
+  },
+  "muhammad kaleem": {
+    "id": "ff86a0e1",
+    "name": "Muhammad Kaleem",
+    "country": null,
+    "role": "BATTER",
+    "style": null
+  },
+  "mohammad usman": {
+    "id": "cee89f44",
+    "name": "Mohammad Usman",
+    "country": null,
+    "role": "BATTER",
+    "style": null
+  },
+  "m kyriacou": {
+    "id": "9818cc88",
+    "name": "M Kyriacou",
+    "country": null,
+    "role": "BATTER",
+    "style": "Pace / Seam (Inferred)"
+  },
+  "j reb": {
+    "id": "880eca04",
+    "name": "J Reb",
+    "country": null,
+    "role": "BATTER",
+    "style": "Pace / Seam (Inferred)"
+  },
+  "hjw gardiner": {
+    "id": "a1000a26",
+    "name": "HJW Gardiner",
+    "country": null,
+    "role": "BATTER",
+    "style": null
+  },
+  "frj coleman": {
+    "id": "971c3f6d",
+    "name": "FRJ Coleman",
+    "country": null,
+    "role": "BATTER",
+    "style": null
+  },
+  "d daesrath": {
+    "id": "4cbce738",
+    "name": "D Daesrath",
+    "country": null,
+    "role": "BATTER",
+    "style": null
+  },
+  "c mcauslan": {
+    "id": "d1f871a4",
+    "name": "C McAuslan",
+    "country": null,
+    "role": "BATTER",
+    "style": null
+  },
+  "asrar ahmed": {
+    "id": "88251c6c",
+    "name": "Asrar Ahmed",
+    "country": null,
+    "role": "BATTER",
+    "style": "Pace / Seam (Inferred)"
+  },
+  "anser mehmood": {
+    "id": "e871b2f0",
+    "name": "Anser Mehmood",
+    "country": null,
+    "role": "BATTER",
+    "style": null
+  },
+  "amir ali": {
+    "id": "3748955d",
+    "name": "Amir Ali",
+    "country": null,
+    "role": "BATTER",
+    "style": "Slow / Spin (Inferred)"
+  },
+  "adnan ilyas": {
+    "id": "d376bbaa",
+    "name": "Adnan Ilyas",
+    "country": null,
+    "role": "BATTER",
+    "style": null
+  },
+  "an kervezee": {
+    "id": "dc36a6a5",
+    "name": "AN Kervezee",
+    "country": null,
+    "role": "BATTER",
+    "style": null
+  },
+  "saim hussain": {
+    "id": "d300d274",
+    "name": "Saim Hussain",
+    "country": null,
+    "role": "BATTER",
+    "style": null
+  },
+  "kc d'souza": {
+    "id": "2687fff2",
+    "name": "KC D'Souza",
+    "country": null,
+    "role": "BATTER",
+    "style": "Pace / Seam (Inferred)"
+  },
+  "ia de silva": {
+    "id": "58973aaf",
+    "name": "IA De Silva",
+    "country": null,
+    "role": "BATTER",
+    "style": null
+  },
+  "l sreekumar": {
+    "id": "ddb41291",
+    "name": "L Sreekumar",
+    "country": null,
+    "role": "BATTER",
+    "style": null
+  },
+  "aj blackwell": {
+    "id": "b9164a9b",
+    "name": "AJ Blackwell",
+    "country": "Australia",
+    "role": "BATTER",
+    "style": "Right-hand bat"
+  },
+  "cj ferguson": {
+    "id": "9b4935c8",
+    "name": "CJ Ferguson",
+    "country": "Australia",
+    "role": "BATTER",
+    "style": "Right-hand bat"
+  },
+  "ej villani": {
+    "id": "cde96d97",
+    "name": "EJ Villani",
+    "country": "Australia",
+    "role": "BATTER",
+    "style": "right-hand bat"
+  },
+  "je cameron": {
+    "id": "5ebc3941",
+    "name": "JE Cameron",
+    "country": "Australia",
+    "role": "BATTER",
+    "style": "Right-hand bat"
+  },
+  "jm fields": {
+    "id": "62d34d5c",
+    "name": "JM Fields",
+    "country": "Australia",
+    "role": "BATTER",
+    "style": "Right-hand bat"
+  },
+  "sj elliott": {
+    "id": "13f8d4b5",
+    "name": "SJ Elliott",
+    "country": "Australia",
+    "role": "BATTER",
+    "style": "Right-hand bat"
+  },
+  "abul hasan": {
+    "id": "5c756df3",
+    "name": "Abul Hasan",
+    "country": "Bangladesh",
+    "role": "ALL_ROUNDER",
+    "style": "right-arm fast-medium"
+  },
+  "nasir hossain": {
+    "id": "6eea0b32",
+    "name": "Nasir Hossain",
+    "country": "Bangladesh",
+    "role": "ALL_ROUNDER",
+    "style": "right-arm fast-medium"
+  },
+  "a brindle": {
+    "id": "053dc208",
+    "name": "A Brindle",
+    "country": "England",
+    "role": "ALL_ROUNDER",
+    "style": "Right-arm fast"
+  },
+  "ad hales": {
+    "id": "92aeac25",
+    "name": "AD Hales",
+    "country": "England",
+    "role": "BATTER",
+    "style": "right-hand bat"
+  },
+  "cm edwards": {
+    "id": "d4188b60",
+    "name": "CM Edwards",
+    "country": "England",
+    "role": "BATTER",
+    "style": "Right-hand bat"
+  },
+  "ejg morgan": {
+    "id": "d2a6c0e6",
+    "name": "EJG Morgan",
+    "country": "England",
+    "role": "BATTER",
+    "style": "left-hand bat"
+  },
+  "fc wilson": {
+    "id": "a28132bd",
+    "name": "FC Wilson",
+    "country": "England",
+    "role": "BATTER",
+    "style": "right-hand bat"
+  },
+  "jl gunn": {
+    "id": "907c51ab",
+    "name": "JL Gunn",
+    "country": "England",
+    "role": "ALL_ROUNDER",
+    "style": "right-arm fast-medium"
+  },
+  "ls greenway": {
+    "id": "923b0e02",
+    "name": "LS Greenway",
+    "country": "England",
+    "role": "BATTER",
+    "style": "Right-hand bat"
+  },
+  "kv jain": {
+    "id": "b955802a",
+    "name": "KV Jain",
+    "country": "India",
+    "role": "BATTER",
+    "style": "Right-hand bat"
+  },
+  "mdt kamini": {
+    "id": "fefe8d52",
+    "name": "MDT Kamini",
+    "country": "India",
+    "role": "BATTER",
+    "style": "Right-hand bat"
+  },
+  "ms dhoni": {
+    "id": "4a8a2e3b",
+    "name": "MS Dhoni",
+    "country": "India",
+    "role": "BATTER",
+    "style": "right-hand bat"
+  },
+  "sk raina": {
+    "id": "1dc12ab9",
+    "name": "SK Raina",
+    "country": "India",
+    "role": "ALL_ROUNDER",
+    "style": "right-arm offbreak"
+  },
+  "aj redmond": {
+    "id": "48f177f5",
+    "name": "AJ Redmond",
+    "country": "New Zealand",
+    "role": "BATTER",
+    "style": "Right-hand bat"
+  },
+  "c munro": {
+    "id": "af2c687b",
+    "name": "C Munro",
+    "country": "New Zealand",
+    "role": "BATTER",
+    "style": "left-hand bat"
+  },
+  "hd rutherford": {
+    "id": "0605de92",
+    "name": "HD Rutherford",
+    "country": "New Zealand",
+    "role": "BATTER",
+    "style": "right-hand bat"
+  },
+  "mj guptill": {
+    "id": "2be41edb",
+    "name": "MJ Guptill",
+    "country": "New Zealand",
+    "role": "BATTER",
+    "style": "right-hand bat"
+  },
+  "ahmed shehzad": {
+    "id": "f8fd6e3f",
+    "name": "Ahmed Shehzad",
+    "country": "Pakistan",
+    "role": "BATTER",
+    "style": "right-hand bat"
+  },
+  "sharjeel khan": {
+    "id": "193ef196",
+    "name": "Sharjeel Khan",
+    "country": "Pakistan",
+    "role": "BATTER",
+    "style": "right-hand bat"
+  },
+  "shoaib malik": {
+    "id": "64c34cd0",
+    "name": "Shoaib Malik",
+    "country": "Pakistan",
+    "role": "ALL_ROUNDER",
+    "style": "right-arm offbreak"
+  },
+  "ch morris": {
+    "id": "fb66ce1f",
+    "name": "CH Morris",
+    "country": "South Africa",
+    "role": "ALL_ROUNDER",
+    "style": "right-arm fast-medium"
+  },
+  "jp duminy": {
+    "id": "2e8994e7",
+    "name": "JP Duminy",
+    "country": "South Africa",
+    "role": "ALL_ROUNDER",
+    "style": "right-arm fast-medium"
+  },
+  "das gunaratne": {
+    "id": "770494eb",
+    "name": "DAS Gunaratne",
+    "country": "Sri Lanka",
+    "role": "ALL_ROUNDER",
+    "style": "right-arm fast-medium"
+  },
+  "nltc perera": {
+    "id": "0f12f9df",
+    "name": "NLTC Perera",
+    "country": "Sri Lanka",
+    "role": "ALL_ROUNDER",
+    "style": "right-arm fast-medium"
+  },
+  "tam siriwardana": {
+    "id": "bf7842c9",
+    "name": "TAM Siriwardana",
+    "country": "Sri Lanka",
+    "role": "ALL_ROUNDER",
+    "style": "right-arm fast-medium"
+  },
+  "wu tharanga": {
+    "id": "7ed9fd56",
+    "name": "WU Tharanga",
+    "country": "Sri Lanka",
+    "role": "BATTER",
+    "style": "right-hand bat"
+  },
+  "ch gayle": {
+    "id": "db584dad",
+    "name": "CH Gayle",
+    "country": "West Indies",
+    "role": "BATTER",
+    "style": "left-hand bat"
+  },
+  "cr brathwaite": {
+    "id": "e342e5fb",
+    "name": "CR Brathwaite",
+    "country": "West Indies",
+    "role": "ALL_ROUNDER",
+    "style": "right-arm fast-medium"
+  },
+  "d ramdin": {
+    "id": "d1523761",
+    "name": "D Ramdin",
+    "country": "West Indies",
+    "role": "BATTER",
+    "style": "right-hand bat"
+  },
+  "mn samuels": {
+    "id": "f846de6a",
+    "name": "MN Samuels",
+    "country": "West Indies",
+    "role": "ALL_ROUNDER",
+    "style": "right-arm offbreak"
+  },
+  "e chigumbura": {
+    "id": "d2babdd5",
+    "name": "E Chigumbura",
+    "country": "Zimbabwe",
+    "role": "ALL_ROUNDER",
+    "style": "right-arm fast-medium"
+  },
+  "mn waller": {
+    "id": "ec4dada1",
+    "name": "MN Waller",
+    "country": "Zimbabwe",
+    "role": "BATTER",
+    "style": "right-hand bat"
+  },
+  "r mutumbami": {
+    "id": "5fef85ee",
+    "name": "R Mutumbami",
+    "country": "Zimbabwe",
+    "role": "BATTER",
+    "style": "right-hand bat"
+  },
+  "sf mire": {
+    "id": "3300d23c",
+    "name": "SF Mire",
+    "country": "Zimbabwe",
+    "role": "ALL_ROUNDER",
+    "style": "right-arm medium-fast"
+  },
+  "l ronchi": {
+    "id": "0fa5042b",
+    "name": "L Ronchi",
+    "country": "ICC World XI",
+    "role": "BATTER",
+    "style": "right-hand bat"
+  },
+  "cj anderson": {
+    "id": "8abdf100",
+    "name": "CJ Anderson",
+    "country": "United States of America",
+    "role": "ALL_ROUNDER",
+    "style": "left-arm medium-fast"
+  },
+  "a wellington": {
+    "id": "9b3bcca4",
+    "name": "A Wellington",
+    "country": "Australia",
+    "role": "BOWLER",
+    "style": "right-arm offbreak"
+  },
+  "ea osborne": {
+    "id": "fe731c62",
+    "name": "EA Osborne",
+    "country": "Australia",
+    "role": "BOWLER",
+    "style": "Right-arm fast"
+  },
+  "hl ferling": {
+    "id": "a594a6e0",
+    "name": "HL Ferling",
+    "country": "Australia",
+    "role": "BOWLER",
+    "style": "Right-arm fast"
+  },
+  "km beams": {
+    "id": "fa8f9dc3",
+    "name": "KM Beams",
+    "country": "Australia",
+    "role": "BOWLER",
+    "style": "Right-arm fast"
+  },
+  "sj coyte": {
+    "id": "a5f488bc",
+    "name": "SJ Coyte",
+    "country": "Australia",
+    "role": "BOWLER",
+    "style": "Right-arm fast"
+  },
+  "shafiul islam": {
+    "id": "1a8eebbe",
+    "name": "Shafiul Islam",
+    "country": "Bangladesh",
+    "role": "BOWLER",
+    "style": "right-arm fast-medium"
+  },
+  "cj jordan": {
+    "id": "ffe699c0",
+    "name": "CJ Jordan",
+    "country": "England",
+    "role": "BOWLER",
+    "style": "right-arm fast-medium"
+  },
+  "d hazell": {
+    "id": "ea8b65ab",
+    "name": "D Hazell",
+    "country": "England",
+    "role": "BOWLER",
+    "style": "right-arm offbreak"
+  },
+  "jt ball": {
+    "id": "3d0ed2f9",
+    "name": "JT Ball",
+    "country": "England",
+    "role": "BOWLER",
+    "style": "right-arm fast-medium"
+  },
+  "le plunkett": {
+    "id": "9a963804",
+    "name": "LE Plunkett",
+    "country": "England",
+    "role": "BOWLER",
+    "style": "right-arm fast-medium"
+  },
+  "sb odedra": {
+    "id": "c4e8d728",
+    "name": "SB Odedra",
+    "country": "England",
+    "role": "BOWLER",
+    "style": "Right-arm fast"
+  },
+  "sc kerrigan": {
+    "id": "b20f423b",
+    "name": "SC Kerrigan",
+    "country": "England",
+    "role": "BOWLER",
+    "style": "Right-arm fast"
+  },
+  "e bisht": {
+    "id": "705489eb",
+    "name": "E Bisht",
+    "country": "India",
+    "role": "BOWLER",
+    "style": "right-arm offbreak"
+  },
+  "n niranjana": {
+    "id": "b4bbe95c",
+    "name": "N Niranjana",
+    "country": "India",
+    "role": "BOWLER",
+    "style": "Right-arm fast"
+  },
+  "mohammad irfan": {
+    "id": "a8e3170f",
+    "name": "Mohammad Irfan",
+    "country": "Pakistan",
+    "role": "BOWLER",
+    "style": "right-arm fast-medium"
+  },
+  "imran tahir": {
+    "id": "acee4cc4",
+    "name": "Imran Tahir",
+    "country": "South Africa",
+    "role": "BOWLER",
+    "style": "legbreak googly"
+  },
+  "wd parnell": {
+    "id": "3a60e0b5",
+    "name": "WD Parnell",
+    "country": "South Africa",
+    "role": "BOWLER",
+    "style": "right-arm fast-medium"
+  },
+  "n pradeep": {
+    "id": "2af838ee",
+    "name": "N Pradeep",
+    "country": "Sri Lanka",
+    "role": "BOWLER",
+    "style": "right-arm fast-medium"
+  },
+  "fh edwards": {
+    "id": "a7c226e1",
+    "name": "FH Edwards",
+    "country": "West Indies",
+    "role": "BOWLER",
+    "style": "right-arm fast-medium"
+  },
+  "je taylor": {
+    "id": "4180d897",
+    "name": "JE Taylor",
+    "country": "West Indies",
+    "role": "BOWLER",
+    "style": "right-arm fast-medium"
+  },
+  "r rampaul": {
+    "id": "d68e7f48",
+    "name": "R Rampaul",
+    "country": "West Indies",
+    "role": "BOWLER",
+    "style": "right-arm fast-medium"
+  },
+  "sp narine": {
+    "id": "9d430b40",
+    "name": "SP Narine",
+    "country": "West Indies",
+    "role": "BOWLER",
+    "style": "right-arm offbreak"
+  },
+  "ss cottrell": {
+    "id": "a1d053dd",
+    "name": "SS Cottrell",
+    "country": "West Indies",
+    "role": "BOWLER",
+    "style": "right-arm fast-medium"
+  },
+  "cb mpofu": {
+    "id": "49691d7a",
+    "name": "CB Mpofu",
+    "country": "Zimbabwe",
+    "role": "BOWLER",
+    "style": "right-arm fast-medium"
+  },
+  "j nyumbu": {
+    "id": "024a173d",
+    "name": "J Nyumbu",
+    "country": "Zimbabwe",
+    "role": "BOWLER",
+    "style": "right-arm fast-medium"
   }
 }

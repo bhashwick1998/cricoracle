@@ -14,6 +14,7 @@ import logging
 import math
 import os
 import pickle
+import warnings
 from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
@@ -336,7 +337,9 @@ def _resolve_stage3_pars(
     bat_c = normalize_team_code(bat_team)
     bowl_c = normalize_team_code(bowl_team)
     v_str = str(venue_name or "")
-    sig = (fmt, bat_c, bowl_c, v_str.lower(), live_pitch_type)
+    bat_sig = tuple(str(p.get("name") or p.get("id") or "") for p in bat_xi[:3])
+    bowl_sig = tuple(str(p.get("name") or p.get("id") or "") for p in bowl_xi[:3])
+    sig = (fmt, bat_c, bowl_c, v_str.lower(), live_pitch_type, len(bat_xi), len(bowl_xi), bat_sig, bowl_sig)
     cached = _S3_DUAL_MEMO.get(sig)
     if cached is not None:
         return cached
@@ -522,7 +525,11 @@ def extract_innings1_stage4_features(
     bowl_xi = bw_list[:11]
 
     if s3_par_bat is None or s3_par_opp is None or s3_hist_par is None:
-        r_bat, r_opp, r_hist = _resolve_stage3_pars(f, bat_c, bowl_c, venue_name, canon_pitch, bat_xi, bowl_xi)
+        r_bat, r_opp, r_hist = _resolve_stage3_pars(
+            f, bat_c, bowl_c, venue_name, canon_pitch,
+            bat_xi if len(bat_xi) >= 5 else [],
+            bowl_xi if len(bowl_xi) >= 4 else [],
+        )
         s3_par_bat = r_bat if s3_par_bat is None else float(s3_par_bat)
         s3_par_opp = r_opp if s3_par_opp is None else float(s3_par_opp)
         s3_hist_par = float(hist_venue_par) if (hist_venue_par and hist_venue_par > 0) else (r_hist if s3_hist_par is None else float(s3_hist_par))
@@ -822,6 +829,11 @@ def _eval_expert_pair(
         + w_win["xgb"] * float(sp_logit(p_xgb_w))
         + w_win["p0"] * float(feats["p0_logit"])
     )
+    if "lgb_win" in expert and float(w_win.get("lgb", 0.0)) > 0.0:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", UserWarning)
+            p_lgb_w = float(np.clip(expert["lgb_win"].predict_proba(win_row)[0, 1], 0.02, 0.98))
+        logit_p += float(w_win["lgb"]) * float(sp_logit(p_lgb_w))
     p_win = float(np.clip(expit(logit_p), 0.02, 0.98))
     return proj_sc, p_win
 
@@ -993,6 +1005,11 @@ def predict_innings2_chase_calibrated(
     p_xgb = float(np.clip(chase_exp["xgb_win"].predict_proba(x_imp)[0, 1], 0.01, 0.99))
     w_c = chase_exp["win_weights"]
     logit_p = w_c["lr"] * float(sp_logit(p_lr)) + w_c["xgb"] * float(sp_logit(p_xgb)) + w_c["p0"] * float(feats["p0_logit"])
+    if "lgb_win" in chase_exp and float(w_c.get("lgb", 0.0)) > 0.0:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", UserWarning)
+            p_lgb = float(np.clip(chase_exp["lgb_win"].predict_proba(x_imp)[0, 1], 0.01, 0.99))
+        logit_p += float(w_c["lgb"]) * float(sp_logit(p_lgb))
     p_chase_win = float(np.clip(expit(logit_p), 0.01, 0.99))
 
     std_max_ov = float(scheduled_overs) if (scheduled_overs and float(scheduled_overs) > 0) else (20.0 if f == "T20I" else 50.0)
