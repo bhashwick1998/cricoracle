@@ -1833,15 +1833,16 @@ def run_live_vectorized_monte_carlo(
             if base_rpo > 0:
                 obs_ratio = max(0.82, min(1.28, inn1_rpo / base_rpo))
                 deck_scale = deck_scale * (0.55 + 0.45 * obs_ratio)
-                if balls_bowled >= 18 and wickets_remaining >= 7:
+                if balls_bowled >= 18 and wickets_remaining >= 5:
                     crr_chase = current_score / max(1.0, balls_bowled / 6.0)
                     if crr_chase > base_rpo:
-                        tempo_boost = min(1.14, 1.0 + ((crr_chase - base_rpo) / base_rpo) * 0.20 * (wickets_remaining / 10.0))
+                        wkt_share = min(1.0, (wickets_remaining - 4.0) / 5.0)
+                        tempo_boost = min(1.14, 1.0 + ((crr_chase - base_rpo) / base_rpo) * 0.20 * wkt_share)
                         deck_scale *= tempo_boost
 
         # Top-order collapse penalty in early chase overs (e.g. 3/2 in 2.2 ov)
         if current_wickets >= 2:
-            p_wkt *= min(1.35, 1.0 + 0.08 * max(0, current_wickets - 1))
+            p_wkt *= min(1.25, 1.0 + 0.06 * max(0, current_wickets - 1))
             if balls_bowled >= 6 and (current_score / max(1.0, balls_bowled / 6.0)) < (5.0 if fmt != "ODI" else 3.5):
                 p_4 *= 0.92
                 p_6 *= 0.90
@@ -1914,6 +1915,10 @@ def run_live_vectorized_monte_carlo(
         # Preserve exact discrete integer run outcomes {0, 1, 2, 4, 6} by folding rate scale
         # into scoring vs dot probabilities rather than scaling runs into sub-1 decimals.
         q_mult = max(0.55, min(1.45, batting_quality_mult / max(0.50, bowling_quality_mult)))
+        if wickets_remaining >= 5:
+            q_mult = max(0.76, q_mult)
+        elif wickets_remaining >= 4:
+            q_mult = max(0.70, q_mult)
         if wickets_remaining >= 3 and runs_needed <= 12 and balls_remaining <= 18:
             q_mult = max(0.90, q_mult)
         rate_scale = max(0.55, min(1.45, deck_scale * q_mult))
@@ -1952,7 +1957,12 @@ def run_live_vectorized_monte_carlo(
         valid_balls = (sim_wickets < wickets_remaining)
         valid_mask = np.concatenate([np.ones((n_sims, 1), dtype=bool), valid_balls[:, :-1]], axis=1)
         runs_clean = np.where((runs_per_ball == -1) | (~valid_mask), 0, runs_per_ball)
-        sim_runs = np.cumsum(runs_clean, axis=1) + (batting_pitch_edge * 0.7 + dew_bonus) * (balls_remaining / max_balls)
+        cum_runs = np.cumsum(runs_clean, axis=1)
+        if balls_remaining >= 24:
+            sigma_pace = (0.14 if fmt != "ODI" else 0.11) * math.sqrt(min(1.0, balls_remaining / max(1.0, max_balls * 0.6)))
+            sim_pace_mult = np.clip(rng.normal(loc=1.0, scale=sigma_pace, size=(n_sims, 1)), 0.72, 1.32)
+            cum_runs = cum_runs * sim_pace_mult
+        sim_runs = cum_runs + (batting_pitch_edge * 0.7 + dew_bonus) * (balls_remaining / max_balls)
 
         reached_target = (sim_runs >= runs_needed)
         target_reached_with_wickets = reached_target & valid_balls
@@ -1992,7 +2002,7 @@ def run_live_vectorized_monte_carlo(
         # Early chase overs (<20%) retain mild P0 + par prior so noisy early 5-over MC rollouts don't dip sharply
         # before the calibrated Innings-2 ensemble takes over. Zero effect at >= 20% checkpoints.
         p0_batting = max(0.02, min(0.98, (p0_pre_match / 100.0) if team_a_batting else (1.0 - (p0_pre_match / 100.0))))
-        early_cut = 54.0 if fmt == "ODI" else 20.0
+        early_cut = 72.0 if fmt == "ODI" else 30.0
         if balls_bowled < early_cut:
             rem_ratio = (early_cut - float(balls_bowled)) / early_cut
             p0_prior_w = (0.42 if fmt == "ODI" else 0.30) * (rem_ratio ** 1.1) * math.exp(-0.35 * max(0, int(current_wickets)))

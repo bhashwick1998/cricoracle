@@ -473,6 +473,30 @@ def _augment_telem_dropout(rows: List[Dict[str, Any]], fmt: str) -> List[Dict[st
     return out
 
 
+def _export_imputer(imp: Any) -> Dict[str, Any]:
+    return {"kind": "imputer", "medians": imp.statistics_.astype(float).tolist()}
+
+
+def _export_scaler(sc: Any) -> Dict[str, Any]:
+    return {"kind": "scaler", "mean": sc.mean_.astype(float).tolist(), "scale": sc.scale_.astype(float).tolist()}
+
+
+def _export_linear(mdl: Any) -> Dict[str, Any]:
+    return {"kind": "linear", "coef": np.asarray(mdl.coef_, dtype=float).tolist(), "intercept": float(mdl.intercept_)}
+
+
+def _export_logreg(mdl: Any) -> Dict[str, Any]:
+    return {"kind": "logreg", "coef": np.asarray(mdl.coef_[0], dtype=float).tolist(), "intercept": float(mdl.intercept_[0])}
+
+
+def _export_xgb(mdl: Any, kind: str) -> Dict[str, Any]:
+    return {"kind": kind, "raw": bytes(mdl.get_booster().save_raw("json"))}
+
+
+def _export_lgb(mdl: Any, kind: str) -> Dict[str, Any]:
+    return {"kind": kind, "model_str": mdl.booster_.model_to_string()}
+
+
 def _fit_inn1_expert(
     fmt: str,
     rows: List[Dict[str, Any]],
@@ -590,15 +614,23 @@ def _fit_inn1_expert(
             n_estimators=120, learning_rate=0.025, max_depth=2, min_child_weight=10,
             subsample=0.8, colsample_bytree=0.75, reg_alpha=4.0, reg_lambda=20.0, random_state=42, n_jobs=1
         ).fit(Xf_tv, y_res_v, sample_weight=sw_v)
-        et_v = ExtraTreesRegressor(
-            n_estimators=150, max_depth=5, min_samples_leaf=max(12, len(tr_v) // 35),
-            max_features=0.65, random_state=42, n_jobs=1
-        ).fit(Xf_tv, y_res_v, sample_weight=sw_v)
+        if lgb is not None:
+            et_v = lgb.LGBMRegressor(
+                n_estimators=140, learning_rate=0.025, num_leaves=8, max_depth=3,
+                min_child_samples=max(18, len(tr_v) // 35), subsample=0.8, colsample_bytree=0.75,
+                reg_alpha=5.0, reg_lambda=25.0, random_state=42, verbosity=-1, n_jobs=1
+            ).fit(Xf_tv, y_res_v, sample_weight=sw_v)
+            pv_e = np.maximum(sc_vv, anc_vv + et_v.predict(Xf_vv))
+        else:
+            et_v = ExtraTreesRegressor(
+                n_estimators=150, max_depth=5, min_samples_leaf=max(12, len(tr_v) // 35),
+                max_features=0.65, random_state=42, n_jobs=1
+            ).fit(Xf_tv, y_res_v, sample_weight=sw_v)
+            pv_e = np.maximum(sc_vv, anc_vv + et_v.predict(Xf_vv))
 
         pv_h = np.maximum(sc_vv, anc_vv + h_v.predict(Xs_vv))
         pv_r = np.maximum(sc_vv, anc_vv + r_v.predict(Xs_vv))
         pv_x = np.maximum(sc_vv, anc_vv + x_v.predict(Xf_vv))
-        pv_e = np.maximum(sc_vv, anc_vv + et_v.predict(Xf_vv))
         for ci, w_cand in enumerate(candidates):
             oof_preds[ci].append(w_cand["huber"] * pv_h + w_cand["ridge"] * pv_r + w_cand["xgb"] * pv_x + w_cand["et"] * pv_e)
         oof_y.append(y_vv)
@@ -638,10 +670,19 @@ def _fit_inn1_expert(
         n_estimators=130, learning_rate=0.025, max_depth=2, min_child_weight=10,
         subsample=0.8, colsample_bytree=0.75, reg_alpha=4.0, reg_lambda=20.0, random_state=42, n_jobs=1
     ).fit(Xf_full, y_res_full, sample_weight=sw_full)
-    et_reg = ExtraTreesRegressor(
-        n_estimators=160, max_depth=5, min_samples_leaf=max(12, len(full_aug) // 35),
-        max_features=0.65, random_state=42, n_jobs=1
-    ).fit(Xf_full, y_res_full, sample_weight=sw_full)
+    if lgb is not None:
+        et_reg = lgb.LGBMRegressor(
+            n_estimators=140, learning_rate=0.025, num_leaves=8, max_depth=3,
+            min_child_samples=max(18, len(full_aug) // 35), subsample=0.8, colsample_bytree=0.75,
+            reg_alpha=5.0, reg_lambda=25.0, random_state=42, verbosity=-1, n_jobs=1
+        ).fit(Xf_full, y_res_full, sample_weight=sw_full)
+        et_portable = _export_lgb(et_reg, "lgb_reg")
+    else:
+        et_reg = ExtraTreesRegressor(
+            n_estimators=160, max_depth=5, min_samples_leaf=max(12, len(full_aug) // 35),
+            max_features=0.65, random_state=42, n_jobs=1
+        ).fit(Xf_full, y_res_full, sample_weight=sw_full)
+        et_portable = et_reg
 
     # ---------- Win Probability (Bayesian Log-Odds Update, Multi-Fold CV) ----------
     def _build_win_x(rlist):
@@ -777,22 +818,22 @@ def _fit_inn1_expert(
     )
 
     out: Dict[str, Any] = {
-        "imp_full": imp_full,
-        "sc_compact": sc_compact,
-        "huber": huber_f,
-        "ridge": ridge_f,
-        "xgb_reg": xgb_reg,
-        "et_reg": et_reg,
+        "imp_full": _export_imputer(imp_full),
+        "sc_compact": _export_scaler(sc_compact),
+        "huber": _export_linear(huber_f),
+        "ridge": _export_linear(ridge_f),
+        "xgb_reg": _export_xgb(xgb_reg, "xgb_reg"),
+        "et_reg": et_portable,
         "score_weights": best_sw,
         "conf_q90_norm": conf_q90_norm,
-        "sc_win": sc_win,
-        "lr_win": lr_win,
-        "xgb_win": xgb_win,
+        "sc_win": _export_scaler(sc_win),
+        "lr_win": _export_logreg(lr_win),
+        "xgb_win": _export_xgb(xgb_win, "xgb_clf"),
         "win_weights": best_ww,
         "meta": {"tau": b_tau, "tau_win": best_tau_w, "alpha": b_alpha, "win_c": best_wc, "val_mae": round(best_bm, 2), "val_ll": round(best_bll, 4)},
     }
     if lgb_win is not None:
-        out["lgb_win"] = lgb_win
+        out["lgb_win"] = _export_lgb(lgb_win, "lgb_clf")
     if multi_horizon:
         out["rem_tbl"] = tbl_full
     else:
@@ -904,15 +945,15 @@ def _fit_inn2_chase(fmt: str, rows: List[Dict[str, Any]]) -> Dict[str, Any]:
     )
 
     out = {
-        "imp": imp,
-        "sc": sc,
-        "lr_win": lr_win,
-        "xgb_win": xgb_win,
+        "imp": _export_imputer(imp),
+        "sc": _export_scaler(sc),
+        "lr_win": _export_logreg(lr_win),
+        "xgb_win": _export_xgb(xgb_win, "xgb_clf"),
         "win_weights": best_wc,
         "meta": {"tau": best_tau, "c": best_c, "val_ll": round(best_bll, 4)},
     }
     if lgb_win is not None:
-        out["lgb_win"] = lgb_win
+        out["lgb_win"] = _export_lgb(lgb_win, "lgb_clf")
     return out
 
 

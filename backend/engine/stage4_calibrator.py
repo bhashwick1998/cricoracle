@@ -161,6 +161,74 @@ _S3_DUAL_MEMO: Dict[Tuple[str, ...], Tuple[float, float, float]] = {}
 _ATTRS_MEMO: Dict[Tuple[str, str, str], Dict[str, Any]] = {}
 
 
+def _hydrate_portable_model(mdl: Any) -> Any:
+    """Hydrates sklearn-free portable dicts into fast numpy arrays or native XGB/LGBM Boosters."""
+    if not isinstance(mdl, dict):
+        if hasattr(mdl, "n_jobs"):
+            mdl.n_jobs = 1
+        return mdl
+    kind = mdl.get("kind")
+    if kind == "imputer":
+        return {"kind": "imputer", "medians": np.asarray(mdl["medians"], dtype=float)}
+    if kind == "scaler":
+        scale = np.asarray(mdl["scale"], dtype=float)
+        return {"kind": "scaler", "mean": np.asarray(mdl["mean"], dtype=float), "scale": np.where(scale == 0.0, 1.0, scale)}
+    if kind in ("linear", "logreg"):
+        return {"kind": kind, "coef": np.asarray(mdl["coef"], dtype=float), "intercept": float(mdl["intercept"])}
+    if kind in ("xgb_reg", "xgb_clf"):
+        import xgboost as xgb
+        bst = xgb.Booster()
+        bst.load_model(bytearray(mdl["raw"]))
+        bst.set_param({"nthread": 1})
+        return {"kind": kind, "booster": bst}
+    if kind in ("lgb_reg", "lgb_clf"):
+        import lightgbm as lgb
+        bst = lgb.Booster(model_str=mdl["model_str"])
+        return {"kind": kind, "booster": bst}
+    return mdl
+
+
+def _impute_rows(imp: Any, X: np.ndarray) -> np.ndarray:
+    if isinstance(imp, dict) and imp.get("kind") == "imputer":
+        med = imp["medians"]
+        return np.where(np.isnan(X), med, X)
+    return imp.transform(X)
+
+
+def _scale_rows(sc: Any, X: np.ndarray) -> np.ndarray:
+    if isinstance(sc, dict) and sc.get("kind") == "scaler":
+        return (X - sc["mean"]) / sc["scale"]
+    return sc.transform(X)
+
+
+def _predict_reg_scalar(mdl: Any, X: np.ndarray) -> float:
+    if isinstance(mdl, dict):
+        kind = mdl.get("kind")
+        if kind == "linear":
+            return float(X[0] @ mdl["coef"] + mdl["intercept"])
+        if kind == "xgb_reg":
+            import xgboost as xgb
+            return float(mdl["booster"].predict(xgb.DMatrix(X))[0])
+        if kind == "lgb_reg":
+            return float(mdl["booster"].predict(X)[0])
+    return float(mdl.predict(X)[0])
+
+
+def _predict_clf_scalar(mdl: Any, X: np.ndarray) -> float:
+    if isinstance(mdl, dict):
+        kind = mdl.get("kind")
+        if kind == "logreg":
+            return float(expit(float(X[0] @ mdl["coef"] + mdl["intercept"])))
+        if kind == "xgb_clf":
+            import xgboost as xgb
+            return float(mdl["booster"].predict(xgb.DMatrix(X))[0])
+        if kind == "lgb_clf":
+            return float(mdl["booster"].predict(X)[0])
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", UserWarning)
+        return float(mdl.predict_proba(X)[0, 1])
+
+
 def load_stage4_calibrator(force_reload: bool = False) -> Optional[Dict[str, Any]]:
     """Loads calibrated Stage 4 artifact once cleanly into memory."""
     global _CALIBRATOR_BUNDLE
@@ -177,10 +245,9 @@ def load_stage4_calibrator(force_reload: bool = False) -> Optional[Dict[str, Any
             for sub_k in ("early", "mid_late", "chase"):
                 exp_d = fmt_v.get(sub_k)
                 if isinstance(exp_d, dict):
-                    for m_k in ("et_reg", "xgb_reg", "xgb_win"):
-                        mdl = exp_d.get(m_k)
-                        if mdl is not None and hasattr(mdl, "n_jobs"):
-                            mdl.n_jobs = 1
+                    for m_k in ("imp_full", "sc_compact", "huber", "ridge", "xgb_reg", "et_reg", "sc_win", "lr_win", "xgb_win", "lgb_win", "imp", "sc"):
+                        if m_k in exp_d and exp_d[m_k] is not None:
+                            exp_d[m_k] = _hydrate_portable_model(exp_d[m_k])
         _CALIBRATOR_BUNDLE = bundle
         return _CALIBRATOR_BUNDLE
     except Exception as exc:
@@ -777,9 +844,9 @@ def _eval_expert_pair(
 ) -> Tuple[float, float]:
     """Runs score & decisive win probability models for one Innings-1 phase expert."""
     x_full = np.array([[float(feats[n]) for n in SCORE_FEAT_NAMES]], dtype=float)
-    x_f_imp = expert["imp_full"].transform(x_full)
+    x_f_imp = _impute_rows(expert["imp_full"], x_full)
     x_comp = x_f_imp[:, SCORE_COMPACT_IDX]
-    x_c_sc = expert["sc_compact"].transform(x_comp)
+    x_c_sc = _scale_rows(expert["sc_compact"], x_comp)
 
     w_idx = int(max(0, min(9, round(feats["wickets"]))))
     if "rem_tbl" in expert:
@@ -790,10 +857,10 @@ def _eval_expert_pair(
         rem_frac = float(expert["rem_w"][w_idx])
 
     anchor = float(feats["score"]) + float(feats["era_par"]) * rem_frac
-    p_huber = anchor + float(expert["huber"].predict(x_c_sc)[0])
-    p_ridge = anchor + float(expert["ridge"].predict(x_c_sc)[0])
-    p_xgb = anchor + float(expert["xgb_reg"].predict(x_f_imp)[0])
-    p_et = anchor + float(expert["et_reg"].predict(x_f_imp)[0])
+    p_huber = anchor + _predict_reg_scalar(expert["huber"], x_c_sc)
+    p_ridge = anchor + _predict_reg_scalar(expert["ridge"], x_c_sc)
+    p_xgb = anchor + _predict_reg_scalar(expert["xgb_reg"], x_f_imp)
+    p_et = anchor + _predict_reg_scalar(expert["et_reg"], x_f_imp)
 
     w_s = expert["score_weights"]
     proj_sc = max(
@@ -819,9 +886,9 @@ def _eval_expert_pair(
         float(feats["dew_factor"]) * float(feats["is_day_night"]),
     ]], dtype=float)
 
-    x_w_lr = np.column_stack([win_row[:, :1], expert["sc_win"].transform(win_row[:, 1:])])
-    p_lr = float(np.clip(expert["lr_win"].predict_proba(x_w_lr)[0, 1], 0.02, 0.98))
-    p_xgb_w = float(np.clip(expert["xgb_win"].predict_proba(win_row)[0, 1], 0.02, 0.98))
+    x_w_lr = np.column_stack([win_row[:, :1], _scale_rows(expert["sc_win"], win_row[:, 1:])])
+    p_lr = float(np.clip(_predict_clf_scalar(expert["lr_win"], x_w_lr), 0.02, 0.98))
+    p_xgb_w = float(np.clip(_predict_clf_scalar(expert["xgb_win"], win_row), 0.02, 0.98))
 
     w_win = expert["win_weights"]
     logit_p = (
@@ -830,9 +897,7 @@ def _eval_expert_pair(
         + w_win["p0"] * float(feats["p0_logit"])
     )
     if "lgb_win" in expert and float(w_win.get("lgb", 0.0)) > 0.0:
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore", UserWarning)
-            p_lgb_w = float(np.clip(expert["lgb_win"].predict_proba(win_row)[0, 1], 0.02, 0.98))
+        p_lgb_w = float(np.clip(_predict_clf_scalar(expert["lgb_win"], win_row), 0.02, 0.98))
         logit_p += float(w_win["lgb"]) * float(sp_logit(p_lgb_w))
     p_win = float(np.clip(expit(logit_p), 0.02, 0.98))
     return proj_sc, p_win
@@ -998,17 +1063,15 @@ def predict_innings2_chase_calibrated(
     )
 
     x_raw = np.array([[float(feats[n]) for n in CHASE_FEAT_NAMES]], dtype=float)
-    x_imp = chase_exp["imp"].transform(x_raw)
-    x_sc = np.column_stack([x_imp[:, :1], chase_exp["sc"].transform(x_imp[:, 1:])])
+    x_imp = _impute_rows(chase_exp["imp"], x_raw)
+    x_sc = np.column_stack([x_imp[:, :1], _scale_rows(chase_exp["sc"], x_imp[:, 1:])])
 
-    p_lr = float(np.clip(chase_exp["lr_win"].predict_proba(x_sc)[0, 1], 0.01, 0.99))
-    p_xgb = float(np.clip(chase_exp["xgb_win"].predict_proba(x_imp)[0, 1], 0.01, 0.99))
+    p_lr = float(np.clip(_predict_clf_scalar(chase_exp["lr_win"], x_sc), 0.01, 0.99))
+    p_xgb = float(np.clip(_predict_clf_scalar(chase_exp["xgb_win"], x_imp), 0.01, 0.99))
     w_c = chase_exp["win_weights"]
     logit_p = w_c["lr"] * float(sp_logit(p_lr)) + w_c["xgb"] * float(sp_logit(p_xgb)) + w_c["p0"] * float(feats["p0_logit"])
     if "lgb_win" in chase_exp and float(w_c.get("lgb", 0.0)) > 0.0:
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore", UserWarning)
-            p_lgb = float(np.clip(chase_exp["lgb_win"].predict_proba(x_imp)[0, 1], 0.01, 0.99))
+        p_lgb = float(np.clip(_predict_clf_scalar(chase_exp["lgb_win"], x_imp), 0.01, 0.99))
         logit_p += float(w_c["lgb"]) * float(sp_logit(p_lgb))
     p_chase_win = float(np.clip(expit(logit_p), 0.01, 0.99))
 

@@ -1516,6 +1516,8 @@ def _should_persist_frozen_stage3(match_row: Dict[str, Any], new_frozen: Any) ->
 def _p0_needs_stage3_sync(existing_row: Optional[Dict[str, Any]], p0_a_frozen: Optional[float]) -> bool:
     if p0_a_frozen is None or existing_row is None:
         return False
+    if str(existing_row.get("id") or "").startswith("m_replay_"):
+        return False
     cur = existing_row.get("p0_pre_match")
     if cur is None:
         return True

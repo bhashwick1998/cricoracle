@@ -1172,6 +1172,69 @@ class TestStage4StabilityAndStage3P0(unittest.TestCase):
         self.assertGreaterEqual(r_after[1], r_before[1])
         self.assertLess(abs(r_after[1] - r_before[1]), 15.0)
 
+    def test_stage4_calibrator_portable_without_sklearn_instances(self):
+        from backend.engine.stage4_calibrator import (
+            invalidate_stage4_calibrator_cache,
+            load_stage4_calibrator,
+            predict_innings1_calibrated,
+            predict_innings2_chase_calibrated,
+        )
+
+        invalidate_stage4_calibrator_cache()
+        bundle = load_stage4_calibrator(force_reload=True)
+        self.assertIsNotNone(bundle)
+        for fmt in ("T20I", "ODI", "TEST"):
+            fmt_b = bundle.get(fmt, {})
+            for phase in ("early", "mid_late", "chase"):
+                exp_b = fmt_b.get(phase)
+                if not isinstance(exp_b, dict):
+                    continue
+                for k, v in exp_b.items():
+                    mod = getattr(type(v), "__module__", "")
+                    self.assertFalse(
+                        mod.startswith("sklearn"),
+                        f"{fmt}.{phase}.{k} contains pickled sklearn object ({mod}); Render has no scikit-learn",
+                    )
+        r1 = predict_innings1_calibrated(
+            fmt="T20I", score=46, wickets=0, overs_f=4.0, p0_bat_dec=0.26,
+            bat_team="NZ", bowl_team="IND", venue_name="Hagley Oval, Christchurch", live_pitch_type="flat",
+        )
+        r2 = predict_innings2_chase_calibrated(
+            fmt="T20I", score=72, wickets=0, overs_f=4.1667, target=226, inn1_score=225,
+            p0_chase_dec=0.74, chase_team="IND", defend_team="NZ", venue_name="Hagley Oval, Christchurch", live_pitch_type="flat",
+        )
+        self.assertIsNotNone(r1)
+        self.assertIsNotNone(r2)
+
+    def test_t20i_chase_smoothness_at_4_1_and_12_3(self):
+        from backend.engine.stage4_live import calculate_stage4_live, run_live_vectorized_monte_carlo
+
+        mc_4_1 = run_live_vectorized_monte_carlo(
+            innings=2, current_score=72, current_wickets=0, current_overs=4, current_balls=1,
+            target_runs=226, innings_1_score=225, p0_pre_match=25.2, team_a_batting=False,
+            team_a="NZ", team_b="IND", n_sims=3000, match_format="T20I", live_pitch_type="flat",
+            is_day_night=True, dew_factor=0.35,
+        )
+        mc_12_3 = run_live_vectorized_monte_carlo(
+            innings=2, current_score=140, current_wickets=4, current_overs=12, current_balls=3,
+            target_runs=226, innings_1_score=225, p0_pre_match=25.2, team_a_batting=False,
+            team_a="NZ", team_b="IND", n_sims=3000, match_format="T20I", live_pitch_type="flat",
+            is_day_night=True, dew_factor=0.35,
+        )
+        self.assertGreaterEqual(mc_4_1[0], 1.5)
+        self.assertLessEqual(mc_4_1[1], 98.5)
+        self.assertGreaterEqual(mc_12_3[1], 4.0)
+
+        full_4_1 = calculate_stage4_live(
+            match_format="T20I", innings=2, score=72, wickets=0, overs=4, balls=1,
+            target=226, innings_1_score=225, striker={"name": "SV Samson"}, non_striker={"name": "Abhishek Sharma"},
+            bowler={"name": "MJ Henry"}, dugout_players=[], bowlers_list=[], team_a="NZ", team_b="IND",
+            team_a_batting=False, p0_pre_match=25.2, previous_p_team_a=20.0, live_pitch_type="flat",
+            venue_name="Hagley Oval, Christchurch", historical_venue_par=156.0, is_day_night=True, is_progress_step=True,
+        )
+        self.assertGreater(full_4_1["p_team_b"], 65.0)
+        self.assertLess(full_4_1["p_team_b"], 96.0)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -770,7 +770,12 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
 
   const wormData = deliveries.map((d: any, idx: number) => {
     let pTeamAVal = Number(d.p_team_a_after ?? match.p_team_a ?? 50.0);
-    if (pTeamAVal <= 1.0) pTeamAVal = Math.round(pTeamAVal * 1000) / 10;
+    const isLegacyFraction =
+      d.p_team_b_after !== undefined &&
+      Number(d.p_team_a_after) + Number(d.p_team_b_after) <= 1.05 &&
+      pTeamAVal > 0 &&
+      pTeamAVal <= 1.0;
+    if (isLegacyFraction) pTeamAVal = Math.round(pTeamAVal * 1000) / 10;
     else pTeamAVal = Math.round(pTeamAVal * 10) / 10;
 
     const innPrefix = d.innings === 2 ? "Inn 2" : "Inn 1";
