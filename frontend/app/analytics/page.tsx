@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import Navbar from "@/components/Navbar";
 import { ExternalLink, BarChart3 } from "lucide-react";
 
-const ANALYTICS_URL = "https://cricket-analytics-ghpv.onrender.com/";
+const ANALYTICS_URL = "https://analytics.cricoracle.site/";
 
 export default function AnalyticsPage() {
   const router = useRouter();
