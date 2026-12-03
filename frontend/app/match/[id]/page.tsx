@@ -2169,23 +2169,39 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
                           </div>
 
                           {/* Scores in this stage */}
-                          {stg.id === "stage_4_live" && d.active_team_projected_final ? (
+                          {stg.id === "stage_4_live" && (d.active_team_projected_final || (match.format !== "TEST" && match.current_innings === 2)) ? (
                             <div className="space-y-1.5 font-mono text-xs">
                               <div className="p-2 rounded-xl bg-slate-950/80 border border-slate-800">
-                                <span className="text-[9px] text-rose-300 block font-sans font-semibold">
-                                  {d.active_team_id || "Active"} Live Projected Total
-                                </span>
-                                <span className="text-lg font-black text-emerald-400 whitespace-nowrap">
-                                  ~{d.active_team_projected_final} runs
-                                </span>
-                                <span className="text-[10px] text-slate-400 block whitespace-nowrap">
-                                  Range: {d.active_team_score_range}
-                                </span>
-                                <span className="text-[9px] text-emerald-300/90 block mt-1 font-sans italic border-t border-slate-800/80 pt-1">
-                                  {match.current_innings === 2 && match.format !== "TEST" && match.target_runs
-                                    ? `💡 Projected chase finish vs target ${match.target_runs}`
-                                    : "💡 Indicating total possible if batting continues until 10 wickets fall"}
-                                </span>
+                                {match.format !== "TEST" && match.current_innings === 2 ? (
+                                  <>
+                                    <span className="text-[9px] text-rose-300 block font-sans font-semibold">
+                                      {d.active_team_id || ((match as any).batting_team_id === match.team_b_id ? metaB.short : metaA.short)} Win Probability
+                                    </span>
+                                    <span className="text-lg font-black text-emerald-400 whitespace-nowrap">
+                                      {((match as any).batting_team_id === match.team_b_id || d.active_team_id === metaB.short) ? match.p_team_b : match.p_team_a}%
+                                    </span>
+                                    {match.target_runs ? (
+                                      <span className="text-[10px] text-slate-400 block whitespace-nowrap">
+                                        Target: {match.target_runs}
+                                      </span>
+                                    ) : null}
+                                  </>
+                                ) : (
+                                  <>
+                                    <span className="text-[9px] text-rose-300 block font-sans font-semibold">
+                                      {d.active_team_id || "Active"} Live Projected Total
+                                    </span>
+                                    <span className="text-lg font-black text-emerald-400 whitespace-nowrap">
+                                      ~{d.active_team_projected_final} runs
+                                    </span>
+                                    <span className="text-[10px] text-slate-400 block whitespace-nowrap">
+                                      Range: {d.active_team_score_range}
+                                    </span>
+                                    <span className="text-[9px] text-emerald-300/90 block mt-1 font-sans italic border-t border-slate-800/80 pt-1">
+                                      💡 Indicating total possible if batting continues until 10 wickets fall
+                                    </span>
+                                  </>
+                                )}
                               </div>
                               {d.current_score_str && (
                                 <div className="text-[10px] text-slate-400 truncate">
