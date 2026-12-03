@@ -541,7 +541,7 @@ export default function HomePage() {
                   </span>
                 </h2>
                 <p className="text-xs text-slate-300 mt-0.5">
-                  Calibrated 6-signal Stage 3 1st-innings projections shown for both batting-first scenarios upon Playing 11 &amp; venue lock.
+                  Calibrated Stage 3 Ridge 1st-innings projections (8-league franchise priors, chronological MOV-Elo, pitch distribution &amp; 7×5 crease duels) for both batting-first scenarios upon Playing 11 &amp; venue lock.
                 </p>
               </div>
             </div>
@@ -602,19 +602,19 @@ export default function HomePage() {
 
             <div className="p-4 rounded-2xl bg-slate-900/90 border border-slate-800 hover:border-emerald-500/40 transition">
               <span className="font-extrabold text-emerald-400 block text-xs">
-                Stage 3: Crease Duel Tensors & Pre-Match P₀
+                Stage 3: Franchise Priors, Ridge Par &amp; P₀
               </span>
               <p className="text-slate-300 text-[11px] mt-1.5 leading-relaxed">
-                Simulates 11x6 pairwise matchups, foreign pitch adaptability, and toss equity to establish calibrated pre-match prior baseline P₀.
+                Fuses L2 Ridge 1st-innings scores, 8-league T20 franchise Empirical Bayes priors, chronological MOV-Elo, 7×5 crease duels &amp; venue inn2 bias to lock P₀.
               </p>
             </div>
 
             <div className="p-4 rounded-2xl bg-slate-900/90 border border-slate-800 hover:border-rose-500/40 transition">
               <span className="font-extrabold text-rose-400 block text-xs">
-                Stage 4: Adaptive Kalman Drift & 2-Innings MC
+                Stage 4: GBDT Hazard, Chase DP &amp; 3,000 MC
               </span>
               <p className="text-slate-300 text-[11px] mt-1.5 leading-relaxed">
-                Kalman filter tracks scoring velocity drift (Flat ──► Dusty), running 3,000 vectorized 2-innings Monte Carlo chase rollouts in &lt; 80ms per delivery.
+                Combines 8-class LightGBM delivery hazard, constrained Stage 4 stackers, Open-Meteo dew physics, ≤24-ball backward Chase DP &amp; 3,000-rollout MC.
               </p>
             </div>
           </div>

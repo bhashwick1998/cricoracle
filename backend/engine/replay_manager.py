@@ -251,12 +251,17 @@ async def _reset_replay_db(conn, data: Dict[str, Any], ctx: Dict[str, Any]) -> N
             pid = p_obj["db_id"]
             pname = p_obj["name"]
             role = p_obj["role"]
+            cid_val = str(p_obj.get("cricsheet_id") or "").strip() or None
+            rid_val = str(p_obj.get("render_id") or cid_val or "").strip() or None
             await conn.execute(
                 """
-                INSERT OR IGNORE INTO players (id, name, team_id, role, batting_hand, bowling_style)
-                VALUES (?, ?, ?, ?, ?, ?)
+                INSERT INTO players (id, name, team_id, role, batting_hand, bowling_style, cricsheet_id, render_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(id) DO UPDATE SET
+                    cricsheet_id = COALESCE(NULLIF(excluded.cricsheet_id, ''), players.cricsheet_id),
+                    render_id = COALESCE(NULLIF(excluded.render_id, ''), players.render_id)
                 """,
-                (pid, pname, team_code, role, p_obj["batting_hand"], p_obj["bowling_style"]),
+                (pid, pname, team_code, role, p_obj["batting_hand"], p_obj["bowling_style"], cid_val, rid_val),
             )
             await conn.execute(
                 """

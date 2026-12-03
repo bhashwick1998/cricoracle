@@ -1519,7 +1519,7 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
                   {match.p0_pre_match || match.p_team_a}% <span className="text-sm font-bold text-slate-400">vs {Math.round((100 - (match.p0_pre_match || match.p_team_a))*10)/10}%</span>
                 </div>
                 <div className="text-xs text-slate-300 mt-2 font-sans leading-relaxed">
-                  11v11 H2H Duel Matrix • Unified 4-Layer Batting Weights ({match.format === "T20I" ? "0.45/0.30/0.15/0.10" : match.format === "ODI" ? "0.40/0.30/0.20/0.10" : "0.30/0.35/0.25/0.10"}) • Bowling Quota Tanks ({match.format === "T20I" ? "4 ov max" : match.format === "ODI" ? "10 ov max" : "Test fatigue"}) • Toss Shift: Δ {match.delta_toss_shift ? (match.delta_toss_shift > 0 ? `+${match.delta_toss_shift}%` : `${match.delta_toss_shift}%`) : "0%"}
+                  L2 Ridge 1st-Innings Model • 8-League T20 Franchise Priors &amp; Pure-Bowler Floors • Chronological MOV-Elo &amp; Venue RPO Diff • 7×5 Crease Duel Matrix ({match.format === "T20I" ? "4 ov max" : match.format === "ODI" ? "10 ov max" : "Test fatigue"}) • Toss Shift: Δ {match.delta_toss_shift ? (match.delta_toss_shift > 0 ? `+${match.delta_toss_shift}%` : `${match.delta_toss_shift}%`) : "0%"}
                 </div>
               </div>
 

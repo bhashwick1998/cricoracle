@@ -37,6 +37,8 @@ CREATE TABLE IF NOT EXISTS players (
     role TEXT NOT NULL, -- 'top_order_batter', 'middle_order_batter', 'finisher', 'all_rounder', 'wicket_keeper', 'frontline_pacer', 'frontline_spinner'
     batting_hand TEXT NOT NULL DEFAULT 'right', -- 'right', 'left'
     bowling_style TEXT NOT NULL DEFAULT 'NONE', -- 'RF', 'RMF', 'SLA', 'LBG', 'OB', 'LAWS', 'NONE'
+    cricsheet_id TEXT DEFAULT NULL,
+    render_id TEXT DEFAULT NULL,
     intl_balls_faced INTEGER NOT NULL DEFAULT 500,
     intl_balls_bowled INTEGER NOT NULL DEFAULT 300,
     t20_batting_sr REAL NOT NULL DEFAULT 130.0,

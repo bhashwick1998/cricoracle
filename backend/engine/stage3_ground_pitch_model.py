@@ -569,7 +569,8 @@ def _player_surface_adapt_score(
 
     if score is None:
         p_adapt = (player.get("pitch_adaptability") or {}).get(pitch_type)
-        score = float(p_adapt) if p_adapt is not None else (55.0 if is_bowler else 60.0)
+        base_unmatched = 55.0 if is_bowler else 60.0
+        score = (base_unmatched + (float(p_adapt) - 80.0) * 0.25) if p_adapt is not None else base_unmatched
     return float(max(20.0, min(99.0, score)))
 
 
@@ -681,6 +682,30 @@ def _build_render_backed_attrs(
     }
 
 
+def _resolve_stage3_player_prior_id(
+    player: Dict[str, Any],
+    render_fmt: str,
+    players_cache: Dict[str, Any],
+    train_adapt_map: Dict[str, Any],
+) -> str:
+    """Resolves Cricsheet/Render prior ID for bat or bowl XI players, falling back cleanly by name."""
+    for key in ("render_id", "cricsheet_id", "id", "player_id"):
+        val = str(player.get(key) or "").strip()
+        if val and val in train_adapt_map:
+            return val
+    name = str(player.get("name") or "").strip()
+    if name:
+        resolved_r = _resolve_render_player_record(player, render_fmt, players_cache)
+        if resolved_r and resolved_r.get("id"):
+            rid = str(resolved_r["id"]).strip()
+            if rid in train_adapt_map or not any(player.get(k) for k in ("render_id", "cricsheet_id")):
+                return rid
+        rid_alias = resolve_render_player_id(name, str(player.get("country") or player.get("team_id") or ""))
+        if rid_alias and rid_alias in train_adapt_map:
+            return rid_alias
+    return str(player.get("render_id") or player.get("cricsheet_id") or player.get("id") or "").strip()
+
+
 def compute_stage3_xi_score_features(
     fmt: str,
     bat_team_id: str,
@@ -780,11 +805,7 @@ def compute_stage3_xi_score_features(
     bat_power_vals: List[float] = []
 
     for idx, p in enumerate(bat_xi[:9]):
-        pid_c = str(p.get("render_id") or p.get("cricsheet_id") or p.get("id") or "")
-        if pid_c not in train_bat_adapt and p.get("name"):
-            resolved_r = _resolve_render_player_record(p, render_fmt, players_cache)
-            if resolved_r and resolved_r.get("id"):
-                pid_c = str(resolved_r["id"])
+        pid_c = _resolve_stage3_player_prior_id(p, render_fmt, players_cache, train_bat_adapt)
         fb_bat = train_bat_adapt.get(pid_c)
         if fb_bat and fb_bat.get("balls"):
             wb = float(fb_bat["balls"]) / (float(fb_bat["balls"]) + 90.0)
@@ -835,7 +856,7 @@ def compute_stage3_xi_score_features(
 
     scored_bowlers: List[Tuple[float, Dict[str, Any], Dict[str, Any], Optional[Dict[str, Any]]]] = []
     for idx, p in enumerate(bowl_xi):
-        pid_c = str(p.get("render_id") or p.get("cricsheet_id") or p.get("id") or "")
+        pid_c = _resolve_stage3_player_prior_id(p, render_fmt, players_cache, train_bowl_adapt)
         fb_bw = train_bowl_adapt.get(pid_c)
         role_hint = str(p.get("role") or "").upper()
         slot_bowl = ("BOWL" in role_hint) or ("ALL" in role_hint) or idx >= max(0, len(bowl_xi) - 5)

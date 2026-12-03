@@ -118,6 +118,8 @@ async def init_db():
         await add_col("match_squads", "wickets_taken", "INTEGER DEFAULT 0")
         await add_col("match_squads", "bowling_economy", "REAL DEFAULT 0.0")
         await add_col("venues", "avg_first_innings_score_test", "INTEGER DEFAULT 310")
+        await add_col("players", "cricsheet_id", "TEXT DEFAULT NULL")
+        await add_col("players", "render_id", "TEXT DEFAULT NULL")
 
         await conn.execute("""
             CREATE TABLE IF NOT EXISTS team_recent_results (

@@ -434,6 +434,98 @@ class TestStage3ScoreProjection(unittest.TestCase):
         self.assertEqual(s3_live["top_performers"], s3_pre["top_performers"])
         self.assertNotEqual(out_live["four_stage_progression"]["stage_4_live"]["active_team_projected_final"], s3_live["team_a_par"])
 
+    def test_stage3_bowl_xi_name_resolution_parity_without_cricsheet_ids(self):
+        import json
+        from backend.engine.replay_manager import REPLAY_JSON_PATH, build_replay_context
+
+        data = json.loads(REPLAY_JSON_PATH.read_text(encoding="utf-8"))
+        ctx = build_replay_context(data)
+
+        def _strip_ids(xi_list, offset):
+            out = []
+            for idx, p in enumerate(xi_list):
+                cp = dict(p)
+                cp["id"] = offset + idx
+                cp["player_id"] = f"sqlite_{offset + idx}"
+                cp["cricsheet_id"] = None
+                cp["render_id"] = None
+                cp["pitch_adaptability"] = {"bouncy": 82.0, "flat": 82.0, "balanced": 82.0, "green": 82.0, "dusty": 82.0}
+                out.append(cp)
+            return out
+
+        d_ids = compute_stage3_dual_first_innings_projections(
+            fmt="T20I",
+            team_a_id="NZ",
+            team_b_id="IND",
+            xi_a=ctx["xis"]["NZ"],
+            xi_b=ctx["xis"]["IND"],
+            venue_name="Hagley Oval",
+            city="Christchurch",
+            toss_winner_id="IND",
+            toss_decision="field",
+            boundary_multiplier=0.984,
+            match_date="2026-10-22",
+        )
+        d_stripped = compute_stage3_dual_first_innings_projections(
+            fmt="T20I",
+            team_a_id="NZ",
+            team_b_id="IND",
+            xi_a=_strip_ids(ctx["xis"]["NZ"], 5000),
+            xi_b=_strip_ids(ctx["xis"]["IND"], 6000),
+            venue_name="Hagley Oval",
+            city="Christchurch",
+            toss_winner_id="IND",
+            toss_decision="field",
+            boundary_multiplier=0.984,
+            match_date="2026-10-22",
+        )
+        self.assertEqual(
+            d_ids["if_team_b_bats_first"]["projected_score"],
+            d_stripped["if_team_b_bats_first"]["projected_score"],
+        )
+        self.assertEqual(
+            d_ids["if_team_a_bats_first"]["projected_score"],
+            d_stripped["if_team_a_bats_first"]["projected_score"],
+        )
+        self.assertAlmostEqual(
+            d_ids["if_team_b_bats_first"]["features"]["xi_bowl_adapt"],
+            d_stripped["if_team_b_bats_first"]["features"]["xi_bowl_adapt"],
+            places=2,
+        )
+        self.assertAlmostEqual(
+            d_ids["if_team_b_bats_first"]["features"]["duel_run_delta"],
+            d_stripped["if_team_b_bats_first"]["features"]["duel_run_delta"],
+            places=2,
+        )
+
+    def test_replay_db_seeding_preserves_cricsheet_and_render_ids(self):
+        import json
+        from backend.database.db import init_db
+        from backend.engine.replay_manager import REPLAY_JSON_PATH, _reset_replay_db, build_replay_context
+
+        data = json.loads(REPLAY_JSON_PATH.read_text(encoding="utf-8"))
+        ctx = build_replay_context(data)
+
+        async def _run():
+            with tempfile.TemporaryDirectory() as tmpdir:
+                db_path = Path(tmpdir) / "replay_ids.db"
+                with patch("backend.database.db.DB_PATH", db_path):
+                    await init_db()
+                conn = await aiosqlite.connect(str(db_path))
+                try:
+                    await _reset_replay_db(conn, data, ctx)
+                    rows = await (await conn.execute(
+                        "SELECT id, name, cricsheet_id, render_id FROM players WHERE id LIKE 'replay_%'"
+                    )).fetchall()
+                    return [tuple(r) for r in rows]
+                finally:
+                    await conn.close()
+
+        rows = asyncio.run(_run())
+        self.assertEqual(len(rows), 22)
+        with_ids = [r for r in rows if r[2] and r[3]]
+        self.assertGreaterEqual(len(with_ids), 20)
+
 
 if __name__ == "__main__":
     unittest.main()

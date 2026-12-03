@@ -837,16 +837,16 @@ async def get_matches(state: Optional[str] = None):
 
         # Batch-load squad players for matches that have declared squads
         squads_by_match: Dict[str, List[Dict[str, Any]]] = {}
-        async with conn.execute("""
+        for s_r in await _fetch_player_ext_id_rows(conn, """
             SELECT ms.*, p.name, p.role, p.batting_hand, p.bowling_style,
+                   p.cricsheet_id, p.render_id,
                    p.intl_balls_faced, p.intl_balls_bowled, p.t20_batting_sr, p.t20_batting_avg,
                    p.t20_economy, p.t20_bowling_sr,
                    p.powerplay_batting_rating, p.middle_batting_rating, p.death_batting_rating,
                    p.powerplay_bowling_rating, p.middle_bowling_rating, p.death_bowling_rating
             FROM match_squads ms
             JOIN players p ON ms.player_id = p.id
-        """) as s_c:
-            for s_r in await s_c.fetchall():
+        """):
                 p_item = dict(s_r)
                 adapt_dict = compute_player_5way_pitch_adaptability(p_item)
                 p_item["pitch_adaptability"] = adapt_dict["pitch_adaptability"]
@@ -1538,6 +1538,31 @@ async def get_matches(state: Optional[str] = None):
     finally:
         await conn.close()
 
+
+async def _ensure_player_ext_id_columns(conn) -> None:
+    """Self-heal missing players.cricsheet_id/render_id on unmigrated SQLite DBs."""
+    for col in ("cricsheet_id", "render_id"):
+        try:
+            await conn.execute(f"ALTER TABLE players ADD COLUMN {col} TEXT DEFAULT NULL")
+        except Exception:
+            pass
+    await conn.commit()
+
+
+async def _fetch_player_ext_id_rows(conn, query: str, params: tuple = ()) -> List[Dict[str, Any]]:
+    """Run a match_squads + players query, auto-migrating missing ID columns once."""
+    try:
+        async with conn.execute(query, params) as cursor:
+            return [dict(r) for r in await cursor.fetchall()]
+    except Exception as exc:
+        msg = str(exc).lower()
+        if "cricsheet_id" in msg or "render_id" in msg:
+            await _ensure_player_ext_id_columns(conn)
+            async with conn.execute(query, params) as cursor:
+                return [dict(r) for r in await cursor.fetchall()]
+        raise
+
+
 _LIVE_STRIPPED_MATCH_KEYS = (
     "team_a_22_attributes",
     "team_b_22_attributes",
@@ -1961,7 +1986,9 @@ async def get_match_detail(match_id: str, view: str = Query(default="full", patt
 
         # Squads & Lineup (All confirmed XI and bench reserves)
         squad_query = """
-            SELECT ms.*, p.name, p.role, p.batting_hand, p.bowling_style, p.intl_balls_faced, p.intl_balls_bowled,
+            SELECT ms.*, p.name, p.role, p.batting_hand, p.bowling_style,
+                   p.cricsheet_id, p.render_id,
+                   p.intl_balls_faced, p.intl_balls_bowled,
                    p.t20_batting_sr, p.t20_batting_avg, p.t20_economy, p.t20_bowling_sr,
                    p.powerplay_batting_rating, p.middle_batting_rating, p.death_batting_rating,
                    p.foreign_condition_ratio_subcontinent, p.foreign_condition_ratio_sena,
@@ -1971,8 +1998,7 @@ async def get_match_detail(match_id: str, view: str = Query(default="full", patt
             WHERE ms.match_id = ?
             ORDER BY ms.team_id, ms.is_confirmed_xi DESC, ms.is_probable_xi DESC, ms.batting_order ASC
         """
-        async with conn.execute(squad_query, (match_id,)) as cursor:
-            squad_rows = [dict(r) for r in await cursor.fetchall()]
+        squad_rows = await _fetch_player_ext_id_rows(conn, squad_query, (match_id,))
 
         # Early Playing XI Guard: Ensure both teams have complete 11 confirmed players from CricPulse / CricAPI
         ta_confirmed = len([p for p in squad_rows if p.get("is_confirmed_xi") == 1 and p.get("team_id") == ta])
