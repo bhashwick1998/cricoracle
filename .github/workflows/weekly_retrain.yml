@@ -1,0 +1,73 @@
+name: Weekly OOS-Gated ML Retraining
+
+on:
+  schedule:
+    # Runs every Sunday at 03:00 UTC cleanly offline (off Render 512MB runtime)
+    - cron: "0 3 * * 0"
+  workflow_dispatch:
+    inputs:
+      cutoff_date:
+        description: "Explicit cutoff date YYYY-MM-DD, or 'auto' for rolling holdout"
+        required: false
+        default: "auto"
+      rolling_holdout_days:
+        description: "Days held out strictly unseen when cutoff_date is 'auto'"
+        required: false
+        default: "120"
+
+permissions:
+  contents: write
+
+jobs:
+  retrain-and-verify:
+    name: Retrain Models, Run OOS Gate & Verify Tests
+    runs-on: ubuntu-latest
+    env:
+      CRICSHEET_ZIP_DIR: ${{ github.workspace }}/backend/data/cricsheet_cache
+      OMP_NUM_THREADS: "2"
+      OPENBLAS_NUM_THREADS: "2"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      - name: Cache Cricsheet JSON archives
+        uses: actions/cache@v4
+        with:
+          path: backend/data/cricsheet_cache
+          key: cricsheet-zips-${{ github.run_id }}
+          restore-keys: |
+            cricsheet-zips-
+
+      - name: Install runtime and training dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt scikit-learn
+
+      - name: Run automated OOS-gated retraining pipeline
+        run: |
+          CUTOFF="${{ github.event.inputs.cutoff_date || 'auto' }}"
+          DAYS="${{ github.event.inputs.rolling_holdout_days || '120' }}"
+          python -m backend.ml.auto_retrain_pipeline --cutoff-date "$CUTOFF" --rolling-holdout-days "$DAYS"
+
+      - name: Run full backend test suite on newly trained models
+        run: |
+          python -m unittest discover -s backend/tests -v
+
+      - name: Commit and push updated model artifacts if changed
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add backend/data/stage3_calibrated_priors.json backend/data/oos_validation_metrics.json backend/data/piml_models/
+          if git diff --cached --quiet; then
+            echo "No model artifact changes to commit."
+            exit 0
+          fi
+          git commit -m "Weekly OOS-gated ML model retrain ($(date -u +%Y-%m-%d))"
+          git push

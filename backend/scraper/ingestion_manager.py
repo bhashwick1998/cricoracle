@@ -729,6 +729,7 @@ class IngestionManager:
                     """, (res_text, m['id']))
                     try:
                         from ..engine.cricsheet_pitch_intelligence import record_completed_match_result_async
+                        from ..engine.self_learning_engine import process_completed_match_learning
                         await record_completed_match_result_async(
                             conn=conn,
                             match_id=m['id'],
@@ -739,6 +740,9 @@ class IngestionManager:
                             result_description=res_text,
                             match_date=str(m.get('scheduled_start') or '')[:10] or None,
                             source='auto_discover',
+                        )
+                        await process_completed_match_learning(
+                            m['id'], conn, winning_team_id=comp_eval.get('winning_team_id')
                         )
                     except Exception:
                         pass

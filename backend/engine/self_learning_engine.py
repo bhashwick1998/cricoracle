@@ -49,7 +49,8 @@ async def init_learning_tables(db_conn):
 async def process_completed_match_learning(
     match_id: str,
     db_conn,
-    force: bool = False
+    force: bool = False,
+    winning_team_id: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
     Executes the continuous learning loop when a match completes:
@@ -81,38 +82,70 @@ async def process_completed_match_learning(
     team_b_id = match["team_b_id"]
     venue_id = match.get("venue_id", "")
 
-    # Fetch teams and venue
+    # Fetch teams and venue safely (CricAPI auto-discovered teams may not exist in teams table yet)
     async with db_conn.execute("SELECT * FROM teams WHERE id = ?", (team_a_id,)) as t_cur:
-        team_a = dict(await t_cur.fetchone())
-    async with db_conn.execute("SELECT * FROM teams WHERE id = ?", (team_b_id,)) as t_cur:
-        team_b = dict(await t_cur.fetchone())
-    async with db_conn.execute("SELECT * FROM venues WHERE id = ?", (venue_id,)) as v_cur:
-        v_row = await v_cur.fetchone()
-        venue = dict(v_row) if v_row else {}
+        ta_row = await t_cur.fetchone()
+    team_a_exists = ta_row is not None
+    team_a = dict(ta_row) if ta_row else {"id": team_a_id, "name": team_a_id, "short_name": team_a_id}
 
-    # Determine winning team
+    async with db_conn.execute("SELECT * FROM teams WHERE id = ?", (team_b_id,)) as t_cur:
+        tb_row = await t_cur.fetchone()
+    team_b_exists = tb_row is not None
+    team_b = dict(tb_row) if tb_row else {"id": team_b_id, "name": team_b_id, "short_name": team_b_id}
+
+    venue: Dict[str, Any] = {}
+    if venue_id:
+        async with db_conn.execute("SELECT * FROM venues WHERE id = ?", (venue_id,)) as v_cur:
+            v_row = await v_cur.fetchone()
+            venue = dict(v_row) if v_row else {}
+
+    # Determine winning team (explicit arg -> rules evaluator -> probability / text / chase fallback)
     status_text = (match.get("match_status_text") or match.get("last_event_description") or "").lower()
     target_val = match.get("target_runs")
     cur_score = match.get("current_score") or 0
     cur_inn = match.get("current_innings") or 1
 
-    winning_team_id = None
-    if match.get("p_team_a") == 100.0:
-        winning_team_id = team_a_id
-    elif match.get("p_team_b") == 100.0:
-        winning_team_id = team_b_id
-    elif team_a.get("short_name", "").lower() in status_text and "won" in status_text:
-        winning_team_id = team_a_id
-    elif team_b.get("short_name", "").lower() in status_text and "won" in status_text:
-        winning_team_id = team_b_id
-    elif target_val:
-        team_a_batting = (match.get("innings_1_team_id") != team_a_id) if cur_inn == 2 else (match.get("innings_1_team_id") == team_a_id)
-        if cur_score >= target_val:
-            winning_team_id = team_a_id if team_a_batting else team_b_id
+    resolved_winner = winning_team_id
+    is_draw_or_tie = any(k in status_text for k in ("draw", "drawn", "tied", "tie"))
+    if not resolved_winner and not is_draw_or_tie:
+        try:
+            from .cricket_rules import evaluate_match_completion
+            comp_eval = evaluate_match_completion({
+                **match,
+                "team_a_name": team_a.get("name"),
+                "team_b_name": team_b.get("name"),
+                "state": "COMPLETED",
+            })
+            resolved_winner = comp_eval.get("winning_team_id")
+            if not is_draw_or_tie:
+                desc_c = str(comp_eval.get("result_description") or "").lower()
+                is_draw_or_tie = any(k in desc_c for k in ("draw", "drawn", "tied", "tie"))
+        except Exception:
+            resolved_winner = None
+
+    ta_tokens = [tok.lower() for tok in (team_a_id, team_a.get("short_name"), team_a.get("name")) if tok]
+    tb_tokens = [tok.lower() for tok in (team_b_id, team_b.get("short_name"), team_b.get("name")) if tok]
+    if not resolved_winner and not is_draw_or_tie:
+        if match.get("p_team_a") == 100.0:
+            resolved_winner = team_a_id
+        elif match.get("p_team_b") == 100.0:
+            resolved_winner = team_b_id
+        elif match.get("p_draw") == 100.0:
+            is_draw_or_tie = True
+        elif any(tok in status_text for tok in ta_tokens) and "won" in status_text:
+            resolved_winner = team_a_id
+        elif any(tok in status_text for tok in tb_tokens) and "won" in status_text:
+            resolved_winner = team_b_id
+        elif target_val:
+            team_a_batting = (match.get("innings_1_team_id") != team_a_id) if cur_inn == 2 else (match.get("innings_1_team_id") == team_a_id)
+            if cur_score >= target_val:
+                resolved_winner = team_a_id if team_a_batting else team_b_id
+            else:
+                resolved_winner = team_b_id if team_a_batting else team_a_id
         else:
-            winning_team_id = team_b_id if team_a_batting else team_a_id
-    else:
-        winning_team_id = team_a_id if (match.get("p_team_a", 50.0) >= 50.0) else team_b_id
+            resolved_winner = team_a_id if ((match.get("p_team_a") or 50.0) >= 50.0) else team_b_id
+
+    winning_team_id = resolved_winner
 
     # Actual outcome for Team A: 1.0 (win), 0.0 (loss), 0.5 (draw/tie)
     actual_outcome_a = 1.0 if winning_team_id == team_a_id else (0.0 if winning_team_id == team_b_id else 0.5)
@@ -166,8 +199,10 @@ async def process_completed_match_learning(
     col_a = update_elo_col(team_a_is_host)
     col_b = update_elo_col(team_b_is_host)
 
-    await db_conn.execute(f"UPDATE teams SET {col_a} = ? WHERE id = ?", (elo_a_after, team_a_id))
-    await db_conn.execute(f"UPDATE teams SET {col_b} = ? WHERE id = ?", (elo_b_after, team_b_id))
+    if team_a_exists:
+        await db_conn.execute(f"UPDATE teams SET {col_a} = ? WHERE id = ?", (elo_a_after, team_a_id))
+    if team_b_exists:
+        await db_conn.execute(f"UPDATE teams SET {col_b} = ? WHERE id = ?", (elo_b_after, team_b_id))
 
     # --- FEEDBACK LOOP 3: Incremental Player Performance Learning from Match Deliveries ---
     # Query all balls bowled in this match
@@ -261,22 +296,30 @@ async def process_completed_match_learning(
                 players_updated += 1
 
     # --- FEEDBACK LOOP 4: Continuous Venue Intelligence Learning ---
-    venue_par_before = float(venue.get("avg_first_innings_score_t20") or 185.0) if "T20" in fmt else float(venue.get("avg_first_innings_score_odi") or 280.0)
+    if "T20" in fmt:
+        col_venue = "avg_first_innings_score_t20"
+        default_par = 185.0
+    elif "ODI" in fmt:
+        col_venue = "avg_first_innings_score_odi"
+        default_par = 280.0
+    else:
+        col_venue = "avg_first_innings_score_test"
+        default_par = 330.0
+    venue_par_before = float(venue.get(col_venue) or default_par)
     venue_par_after = venue_par_before
 
-    # Get Innings 1 total score
+    # Get Innings 1 total score (prefer ball-by-ball max score_after, fallback to matches.innings_1_score)
     async with db_conn.execute("""
         SELECT MAX(score_after) as inn1_total FROM match_deliveries WHERE match_id = ? AND innings = 1
     """, (match_id,)) as inn1_cur:
         inn1_row = await inn1_cur.fetchone()
-        inn1_total = inn1_row[0] if (inn1_row and inn1_row[0]) else None
+        inn1_total = inn1_row[0] if (inn1_row and inn1_row[0]) else match.get("innings_1_score")
 
     if inn1_total and inn1_total > 50:
         # Smooth EMA learning rate (alpha = 0.08)
         alpha = 0.08
         venue_par_after = round((1.0 - alpha) * venue_par_before + alpha * inn1_total, 1)
-        col_venue = "avg_first_innings_score_t20" if "T20" in fmt else "avg_first_innings_score_odi"
-        if venue_id:
+        if venue_id and col_venue in venue:
             await db_conn.execute(f"UPDATE venues SET {col_venue} = ? WHERE id = ?", (venue_par_after, venue_id))
 
     # --- FEEDBACK LOOP 5: Persist in Model Learning Audit Ledger ---

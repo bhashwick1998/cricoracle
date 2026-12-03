@@ -1136,6 +1136,7 @@ class CricApiSquadProvider:
                     try:
                         from ...engine.cricket_rules import evaluate_match_completion
                         from ...engine.cricsheet_pitch_intelligence import record_completed_match_result_async
+                        from ...engine.self_learning_engine import process_completed_match_learning
                         comp_in = evaluate_match_completion({**db_m, "match_status_text": status_text, "state": "COMPLETED"})
                         await record_completed_match_result_async(
                             conn=conn,
@@ -1147,6 +1148,9 @@ class CricApiSquadProvider:
                             result_description=status_text,
                             match_date=str(db_m.get("scheduled_start") or "")[:10] or None,
                             source="cricapi_live",
+                        )
+                        await process_completed_match_learning(
+                            mid, conn, winning_team_id=comp_in.get("winning_team_id")
                         )
                     except Exception:
                         pass
@@ -1831,6 +1835,7 @@ class CricApiSquadProvider:
                         """, (st_txt, st_txt, p_a_end, p_b_end, p_d_end, r_id))
                         try:
                             from ...engine.cricsheet_pitch_intelligence import record_completed_match_result_async
+                            from ...engine.self_learning_engine import process_completed_match_learning
                             await record_completed_match_result_async(
                                 conn=conn,
                                 match_id=r_id,
@@ -1842,6 +1847,7 @@ class CricApiSquadProvider:
                                 match_date=str(row_dict.get("scheduled_start") or "")[:10] or None,
                                 source="cricapi_prune",
                             )
+                            await process_completed_match_learning(r_id, conn, winning_team_id=win_id)
                         except Exception:
                             pass
                         updated_matches.append(r_id)

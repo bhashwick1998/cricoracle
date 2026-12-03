@@ -10,11 +10,13 @@ Leakage-Free Calibration & Out-of-Sample Accuracy Evaluation for Stage 3 (ODI & 
 
 from __future__ import annotations
 
+import argparse
 import json
 import math
+import os
 import zipfile
 from collections import defaultdict
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -43,9 +45,22 @@ from backend.engine.stage3_ground_pitch_model import (
 )
 from backend.engine.stage3_xi_locked import calculate_stage3_xi_locked
 
-DEFAULT_CRICSHEET_ZIP_DIR = Path(
-    r"C:\Users\bhash\.gemini\antigravity\brain\7500a1f7-932d-4128-87dd-5d7a38d31d98\scratch\cricsheet_eval"
-)
+def resolve_cricsheet_zip_dir(zip_dir: Optional[str] = None) -> Path:
+    """Resolves Cricsheet archive directory cleanly across local Windows and CI Linux environments."""
+    if zip_dir:
+        return Path(zip_dir)
+    env_dir = os.environ.get("CRICSHEET_ZIP_DIR", "").strip()
+    if env_dir:
+        return Path(env_dir)
+    local_scratch = Path(
+        r"C:\Users\bhash\.gemini\antigravity\brain\7500a1f7-932d-4128-87dd-5d7a38d31d98\scratch\cricsheet_eval"
+    )
+    if local_scratch.exists():
+        return local_scratch
+    return Path(__file__).resolve().parent.parent / "data" / "cricsheet_cache"
+
+
+DEFAULT_CRICSHEET_ZIP_DIR = resolve_cricsheet_zip_dir()
 SENIOR_TEAMS = {
     "India", "Australia", "England", "South Africa", "New Zealand",
     "Pakistan", "Sri Lanka", "West Indies", "Bangladesh", "Afghanistan",
@@ -685,6 +700,7 @@ def merge_franchise_t20_priors(
     t20_priors: Dict[str, Any],
     split_date: str = "2025-01-01",
     min_date: str = "2012-01-01",
+    zip_dir: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
     Ingests major franchise T20 leagues (IPL, BBL, PSL, CPL, Hundred, ILT20, LPL, MLC) strictly `< split_date`,
@@ -705,13 +721,14 @@ def merge_franchise_t20_priors(
     t20i_econ = (tot_iw_r * 6.0) / max(1.0, tot_iw_b)
     t20i_wkt = (tot_iw_w * 24.0) / max(1.0, tot_iw_b)
 
-    ref_date = min(split_date, "2024-12-31")
+    ref_date = (datetime.fromisoformat(split_date) - timedelta(days=1)).strftime("%Y-%m-%d")
     fr_bat: Dict[str, Dict[str, List[float]]] = defaultdict(lambda: defaultdict(lambda: [0.0, 0.0, 0.0]))
     fr_bowl: Dict[str, Dict[str, List[float]]] = defaultdict(lambda: defaultdict(lambda: [0.0, 0.0, 0.0]))
     mu_extra: Dict[str, List[float]] = defaultdict(lambda: [0.0, 0.0, 0.0, 0.0, 0.0])
 
+    zip_root = resolve_cricsheet_zip_dir(zip_dir)
     for lg_code, zname in FRANCHISE_T20_ZIPS:
-        zpath = DEFAULT_CRICSHEET_ZIP_DIR / zname
+        zpath = zip_root / zname
         if not zpath.exists():
             continue
         with zipfile.ZipFile(zpath, "r") as z:
@@ -1420,7 +1437,9 @@ def run_calibration_and_evaluation(
     split_date: str = "2025-01-01",
     save_priors: bool = True,
     min_date: str = "2012-01-01",
+    zip_dir: Optional[str] = None,
 ) -> Dict[str, Any]:
+    zip_root = resolve_cricsheet_zip_dir(zip_dir)
     priors_all: Dict[str, Any] = {
         "metadata": {
             "min_train_date": min_date,
@@ -1434,7 +1453,7 @@ def run_calibration_and_evaluation(
     eval_report: Dict[str, Any] = {"min_date": min_date, "split_date": split_date, "formats": {}}
 
     for fmt, zname in [("ODI", "odis_male_json.zip"), ("T20I", "t20s_male_json.zip"), ("TEST", "tests_male_json.zip")]:
-        zpath = DEFAULT_CRICSHEET_ZIP_DIR / zname
+        zpath = zip_root / zname
         if not zpath.exists():
             continue
         rows = extract_clean_matches_from_zip(zpath, fmt, min_date=min_date)
@@ -1448,7 +1467,7 @@ def run_calibration_and_evaluation(
         chron_win = _fit_stage3_full_chronological_win_priors(zpath, fmt, split_date=split_date, min_date=min_date)
         fmt_priors.update(chron_win)
         if fmt == "T20I":
-            merge_franchise_t20_priors(fmt_priors, split_date=split_date, min_date=min_date)
+            merge_franchise_t20_priors(fmt_priors, split_date=split_date, min_date=min_date, zip_dir=str(zip_root))
         for _tmp_k in ("_raw_bat", "_raw_bowl", "_raw_mu"):
             fmt_priors.pop(_tmp_k, None)
         priors_all[fmt] = fmt_priors
@@ -1545,5 +1564,16 @@ def run_calibration_and_evaluation(
 
 
 if __name__ == "__main__":
-    rep = run_calibration_and_evaluation(split_date="2025-01-01", save_priors=True)
+    parser = argparse.ArgumentParser(description="Calibrate Stage 3 priors and evaluate OOS accuracy")
+    parser.add_argument("--split-date", default="2025-01-01")
+    parser.add_argument("--min-date", default="2012-01-01")
+    parser.add_argument("--zip-dir", default=None)
+    parser.add_argument("--no-save", action="store_true")
+    args = parser.parse_args()
+    rep = run_calibration_and_evaluation(
+        split_date=args.split_date,
+        save_priors=not args.no_save,
+        min_date=args.min_date,
+        zip_dir=args.zip_dir,
+    )
     print(json.dumps(rep, indent=2))

@@ -17,6 +17,7 @@ Usage:
 
 from __future__ import annotations
 
+import argparse
 import json
 import math
 import os
@@ -42,6 +43,7 @@ from backend.engine.replay_manager import REPLAY_JSON_PATH, _flatten_cricsheet_d
 from backend.engine.stage3_ground_pitch_model import (
     TEAM_NAME_TO_CODE,
     compute_stage3_dual_first_innings_projections,
+    invalidate_stage3_priors_cache,
     load_stage3_calibrated_priors,
     normalize_venue_key,
 )
@@ -52,8 +54,8 @@ from backend.engine.stage4_calibrator import (
     predict_test_inplay_calibrated,
 )
 from backend.engine.stage4_live import calculate_stage4_live
-from backend.ml.evaluate_stage3_scores import DEFAULT_CRICSHEET_ZIP_DIR, SENIOR_TEAMS
-from backend.ml.gbdt_delivery_hazard import get_gbdt_hazard_engine
+from backend.ml.evaluate_stage3_scores import SENIOR_TEAMS, resolve_cricsheet_zip_dir
+from backend.ml.gbdt_delivery_hazard import get_gbdt_hazard_engine, invalidate_gbdt_hazard_cache
 
 OOS_METRICS_PATH = Path(
     os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "data", "oos_validation_metrics.json"))
@@ -263,8 +265,15 @@ def audit_replay_smoothness() -> Dict[str, Any]:
     }
 
 
-def run_full_oos_evaluation(split_date: str = "2025-01-01", save_json: bool = True) -> Dict[str, Any]:
+def run_full_oos_evaluation(
+    split_date: str = "2025-01-01",
+    save_json: bool = True,
+    zip_dir: Optional[str] = None,
+) -> Dict[str, Any]:
+    zip_root = resolve_cricsheet_zip_dir(zip_dir)
+    invalidate_stage3_priors_cache()
     invalidate_stage4_calibrator_cache()
+    invalidate_gbdt_hazard_cache()
     priors = load_stage3_calibrated_priors()
     lpc = LivePitchClassifier()
 
@@ -280,7 +289,7 @@ def run_full_oos_evaluation(split_date: str = "2025-01-01", save_json: bool = Tr
         ("ODI", "odis_male_json.zip", 50.0, [0.20, 0.50, 0.80, 0.90], [0.20, 0.50, 0.80, 0.90]),
         ("TEST", "tests_male_json.zip", 100.0, [0.20, 0.50, 0.80], []),
     ]:
-        zp = DEFAULT_CRICSHEET_ZIP_DIR / zn
+        zp = zip_root / zn
         if not zp.exists():
             continue
         rfmt = "TEST" if fmt == "TEST" else ("ODI" if fmt == "ODI" else "T20")
@@ -539,5 +548,14 @@ def run_full_oos_evaluation(split_date: str = "2025-01-01", save_json: bool = Tr
 
 
 if __name__ == "__main__":
-    out = run_full_oos_evaluation(split_date="2025-01-01", save_json=True)
+    parser = argparse.ArgumentParser(description="Run full out-of-sample evaluation across CricOracle models")
+    parser.add_argument("--split-date", default="2025-01-01")
+    parser.add_argument("--zip-dir", default=None)
+    parser.add_argument("--no-save", action="store_true")
+    args = parser.parse_args()
+    out = run_full_oos_evaluation(
+        split_date=args.split_date,
+        save_json=not args.no_save,
+        zip_dir=args.zip_dir,
+    )
     print(json.dumps(out, indent=2))

@@ -18,6 +18,7 @@ import pickle
 import sys
 import zipfile
 from collections import defaultdict
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -28,7 +29,7 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "../.
 
 from backend.engine.render_analytics_bridge import _load_players_cache
 from backend.engine.stage3_ground_pitch_model import load_stage3_calibrated_priors
-from backend.ml.evaluate_stage3_scores import DEFAULT_CRICSHEET_ZIP_DIR, classify_match_pitch_telemetry
+from backend.ml.evaluate_stage3_scores import classify_match_pitch_telemetry, resolve_cricsheet_zip_dir
 
 DELIVERY_HAZARD_MODEL_PATH = Path(
     os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "data", "piml_models", "delivery_hazard_lgb.pkl"))
@@ -221,9 +222,14 @@ def _extract_deliveries_from_zip(
     return X_arr, y_arr, dates_out
 
 
-def train_delivery_hazard_model(cutoff_date: str = "2025-01-01", min_date: str = "2014-01-01") -> Dict[str, Any]:
+def train_delivery_hazard_model(
+    cutoff_date: str = "2025-01-01",
+    min_date: str = "2014-01-01",
+    zip_dir: Optional[str] = None,
+) -> Dict[str, Any]:
     """Trains portable 8-class LightGBM delivery hazard model strictly on Cricsheet `< cutoff_date`."""
     rng = np.random.default_rng(42)
+    zip_root = resolve_cricsheet_zip_dir(zip_dir)
     priors = load_stage3_calibrated_priors()
     X_parts, y_parts, dt_parts = [], [], []
 
@@ -234,7 +240,7 @@ def train_delivery_hazard_model(cutoff_date: str = "2025-01-01", min_date: str =
         ("TEST", "tests_male_json.zip", "TEST", 90000, False),
     ]
     for fmt, zname, r_fmt, cap, is_fr in sources:
-        zp = DEFAULT_CRICSHEET_ZIP_DIR / zname
+        zp = zip_root / zname
         if not zp.exists():
             continue
         p_cache = _load_players_cache(r_fmt)
@@ -252,8 +258,14 @@ def train_delivery_hazard_model(cutoff_date: str = "2025-01-01", min_date: str =
     y_all = np.concatenate(y_parts)
     dt_arr = np.array(dt_parts)
 
-    # Strict chronological split inside pre-cutoff window: < 2024-01-01 train, 2024 val for early stopping
-    val_mask = dt_arr >= "2024-01-01"
+    # Strict chronological split inside pre-cutoff window: final 365 days before cutoff for early stopping
+    val_start = (datetime.fromisoformat(cutoff_date) - timedelta(days=366)).strftime("%Y-%m-%d")
+    val_mask = dt_arr >= val_start
+    if int(np.sum(val_mask)) < 500 or int(np.sum(~val_mask)) < 500:
+        split_idx = max(1, int(len(dt_arr) * 0.85))
+        order = np.argsort(dt_arr)
+        val_mask = np.zeros(len(dt_arr), dtype=bool)
+        val_mask[order[split_idx:]] = True
     tr_mask = ~val_mask
     X_tr, y_tr = X_all[tr_mask], y_all[tr_mask]
     X_va, y_va = X_all[val_mask], y_all[val_mask]
@@ -289,10 +301,10 @@ def train_delivery_hazard_model(cutoff_date: str = "2025-01-01", min_date: str =
     emp_priors = np.bincount(y_tr, minlength=8).astype(float) / max(1, len(y_tr))
     base_ll = float(-np.mean(np.log(np.clip(emp_priors[y_va], 1e-6, 1.0))))
 
-    # Evaluate on strict OOS 2025+ Cricsheet T20I & ODI
+    # Evaluate on strict OOS Cricsheet T20I & ODI >= cutoff_date
     oos_metrics: Dict[str, Any] = {}
     for fmt, zname, r_fmt in [("T20I", "t20s_male_json.zip", "T20"), ("ODI", "odis_male_json.zip", "ODI")]:
-        zp = DEFAULT_CRICSHEET_ZIP_DIR / zname
+        zp = zip_root / zname
         if not zp.exists():
             continue
         p_cache = _load_players_cache(r_fmt)
@@ -339,6 +351,11 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--cutoff-date", default="2025-01-01")
     parser.add_argument("--min-date", default="2014-01-01")
+    parser.add_argument("--zip-dir", default=None)
     args = parser.parse_args()
-    summary = train_delivery_hazard_model(cutoff_date=args.cutoff_date, min_date=args.min_date)
+    summary = train_delivery_hazard_model(
+        cutoff_date=args.cutoff_date,
+        min_date=args.min_date,
+        zip_dir=args.zip_dir,
+    )
     print(json.dumps(summary, indent=2))

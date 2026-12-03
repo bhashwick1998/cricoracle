@@ -61,7 +61,7 @@ from backend.engine.stage4_calibrator import (
     extract_test_multi_innings_features,
     invalidate_stage4_calibrator_cache,
 )
-from backend.ml.evaluate_stage3_scores import DEFAULT_CRICSHEET_ZIP_DIR, SENIOR_TEAMS
+from backend.ml.evaluate_stage3_scores import SENIOR_TEAMS, resolve_cricsheet_zip_dir
 
 CHECKPOINTS_INN1 = [0.10, 0.20, 0.35, 0.55, 0.70, 0.85, 0.92]
 CHECKPOINTS_INN2 = [0.15, 0.30, 0.45, 0.60, 0.75, 0.85, 0.90, 0.95]
@@ -71,7 +71,9 @@ CHECKPOINTS_TEST_MULTI = [0.15, 0.35, 0.55, 0.75, 0.90]
 def _extract_training_rows(
     cutoff_date: str,
     min_date: str = "2012-01-01",
+    zip_dir: Optional[str] = None,
 ) -> Tuple[Dict[str, List[Dict[str, Any]]], Dict[str, List[Dict[str, Any]]], List[Dict[str, Any]]]:
+    zip_root = resolve_cricsheet_zip_dir(zip_dir)
     priors = load_stage3_calibrated_priors()
     lpc = LivePitchClassifier()
     ds_inn1: Dict[str, List[Dict[str, Any]]] = {}
@@ -91,7 +93,10 @@ def _extract_training_rows(
         cp1_targets = [(fr, int(round(fr * std_max_ov * 6))) for fr in CHECKPOINTS_INN1]
         cp2_targets = [(fr, int(round(fr * std_max_ov * 6))) for fr in CHECKPOINTS_INN2]
 
-        with zipfile.ZipFile(DEFAULT_CRICSHEET_ZIP_DIR / zname, "r") as z:
+        zpath = zip_root / zname
+        if not zpath.exists():
+            continue
+        with zipfile.ZipFile(zpath, "r") as z:
             for fn in sorted(z.namelist()):
                 if not fn.endswith(".json"):
                     continue
@@ -1188,8 +1193,12 @@ def _fit_test_multi_innings(rows: List[Dict[str, Any]]) -> Dict[str, Any]:
     return out
 
 
-def train_and_save(cutoff_date: str = "2025-01-01", min_date: str = "2012-01-01") -> None:
-    ds_inn1, ds_inn2, ds_test_multi = _extract_training_rows(cutoff_date, min_date=min_date)
+def train_and_save(
+    cutoff_date: str = "2025-01-01",
+    min_date: str = "2012-01-01",
+    zip_dir: Optional[str] = None,
+) -> None:
+    ds_inn1, ds_inn2, ds_test_multi = _extract_training_rows(cutoff_date, min_date=min_date, zip_dir=zip_dir)
     bundle: Dict[str, Any] = {"min_date": min_date, "cutoff_date": cutoff_date}
 
     from backend.engine.piml_engine import CricketPIMLEngine
@@ -1258,8 +1267,9 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Train Stage 4 Innings-1 & Innings-2 Calibrator")
     parser.add_argument("--cutoff-date", type=str, default="2025-01-01")
     parser.add_argument("--min-date", type=str, default="2012-01-01")
+    parser.add_argument("--zip-dir", type=str, default=None)
     args = parser.parse_args()
-    train_and_save(cutoff_date=args.cutoff_date, min_date=args.min_date)
+    train_and_save(cutoff_date=args.cutoff_date, min_date=args.min_date, zip_dir=args.zip_dir)
 
 
 if __name__ == "__main__":
