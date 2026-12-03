@@ -27,6 +27,7 @@ except ImportError:
 from scipy.special import expit, logit as sp_logit
 from sklearn.ensemble import ExtraTreesRegressor
 from sklearn.impute import SimpleImputer
+from sklearn.isotonic import IsotonicRegression
 from sklearn.linear_model import HuberRegressor, LogisticRegression, Ridge
 from sklearn.metrics import log_loss
 from sklearn.preprocessing import StandardScaler
@@ -52,25 +53,30 @@ from backend.engine.stage4_calibrator import (
     CHASE_FEAT_NAMES,
     SCORE_COMPACT_IDX,
     SCORE_FEAT_NAMES,
+    TEST_MULTI_FEAT_NAMES,
     _horizon_norm,
+    compute_inn1_coupled_win_vector,
     extract_innings1_stage4_features,
     extract_innings2_chase_features,
+    extract_test_multi_innings_features,
     invalidate_stage4_calibrator_cache,
 )
 from backend.ml.evaluate_stage3_scores import DEFAULT_CRICSHEET_ZIP_DIR, SENIOR_TEAMS
 
-CHECKPOINTS_INN1 = [0.10, 0.20, 0.35, 0.55, 0.75]
-CHECKPOINTS_INN2 = [0.20, 0.40, 0.60, 0.80]
+CHECKPOINTS_INN1 = [0.10, 0.20, 0.35, 0.55, 0.70, 0.85, 0.92]
+CHECKPOINTS_INN2 = [0.15, 0.30, 0.45, 0.60, 0.75, 0.85, 0.90, 0.95]
+CHECKPOINTS_TEST_MULTI = [0.15, 0.35, 0.55, 0.75, 0.90]
 
 
 def _extract_training_rows(
     cutoff_date: str,
     min_date: str = "2012-01-01",
-) -> Tuple[Dict[str, List[Dict[str, Any]]], Dict[str, List[Dict[str, Any]]]]:
+) -> Tuple[Dict[str, List[Dict[str, Any]]], Dict[str, List[Dict[str, Any]]], List[Dict[str, Any]]]:
     priors = load_stage3_calibrated_priors()
     lpc = LivePitchClassifier()
     ds_inn1: Dict[str, List[Dict[str, Any]]] = {}
     ds_inn2: Dict[str, List[Dict[str, Any]]] = {"T20I": [], "ODI": []}
+    ds_test_multi: List[Dict[str, Any]] = []
 
     specs = [
         ("T20I", "t20s_male_json.zip", 20.0),
@@ -232,6 +238,8 @@ def _extract_training_rows(
                             "runs_batter": r_bat,
                             "batter_runs": r_bat,
                             "extras_runs": int(dl.get("runs", {}).get("extras", 0)),
+                            "bowler": last_bowler,
+                            "batter": last_striker,
                             "is_wicket": len(dl.get("wickets", [])) > 0,
                             "is_wide": is_w,
                             "is_noball": is_nb,
@@ -362,6 +370,8 @@ def _extract_training_rows(
                                     "runs_batter": r_bat,
                                     "batter_runs": r_bat,
                                     "extras_runs": int(dl.get("runs", {}).get("extras", 0)),
+                                    "bowler": c_bw,
+                                    "batter": c_st,
                                     "is_wicket": len(dl.get("wickets", [])) > 0,
                                     "is_wide": is_w,
                                     "is_noball": is_nb,
@@ -430,13 +440,93 @@ def _extract_training_rows(
                                         "feats": ch_feat,
                                     })
 
+                # Replay Test Innings 2, 3, 4 checkpoints for calibrated 3-way [Bat1, Bat2, Draw] model
+                if fmt == "TEST" and outcome.get("result") not in ("no result", "abandoned", "tie"):
+                    if outcome.get("result") == "draw":
+                        y_test_cls = 2
+                    elif winner_name == team_a_name:
+                        y_test_cls = 0
+                    elif winner_name == team_b_name:
+                        y_test_cls = 1
+                    else:
+                        y_test_cls = -1
+                    if y_test_cls >= 0:
+                        cum_legal_balls = legal_balls
+                        inn_scores_done = [tot_runs1, 0, 0, 0]
+                        p0_draw_0 = float(dual.get("p0_draw", 14.0)) / 100.0
+                        date_yr_t = float(dt[:4]) + (float(dt[5:7]) - 1.0) / 12.0 if len(dt) >= 7 else 2022.0
+                        for t_idx in range(1, min(4, len(innings))):
+                            inn_t = innings[t_idx]
+                            ovs_t = inn_t.get("overs", [])
+                            if not ovs_t:
+                                continue
+                            inn_legal_tot = sum(
+                                1 for _ov in ovs_t for _dl in _ov.get("deliveries", [])
+                                if "wides" not in _dl.get("extras", {}) and "noballs" not in _dl.get("extras", {})
+                            )
+                            if inn_legal_tot < 24:
+                                continue
+                            cp_t = [max(12, int(round(fr * inn_legal_tot))) for fr in CHECKPOINTS_TEST_MULTI]
+                            t_sc, t_wk, t_lb, cp_ti = 0, 0, 0, 0
+                            t_bat_team = inn_t.get("team") or (team_b_name if t_idx == 1 else team_a_name)
+                            curr_is_t1 = (t_bat_team == team_a_name)
+                            tgt_t = float(inn_t.get("target", {}).get("runs") or 0.0)
+                            for _ov in ovs_t:
+                                for _dl in _ov.get("deliveries", []):
+                                    et_t = _dl.get("extras", {})
+                                    t_sc += int(_dl.get("runs", {}).get("total", 0))
+                                    if "wides" not in et_t and "noballs" not in et_t:
+                                        t_lb += 1
+                                        cum_legal_balls += 1
+                                    t_wk += len(_dl.get("wickets", []))
+                                    while cp_ti < len(cp_t) and t_lb >= cp_t[cp_ti]:
+                                        cp_ti += 1
+                                        if t_wk >= 10:
+                                            continue
+                                        tot_ov_m = cum_legal_balls / 6.0
+                                        ov_t_f = t_lb / 6.0
+                                        est_rem = max(5.0, 450.0 - tot_ov_m)
+                                        lpe_t = lpc.classify_live_pitch(
+                                            venue_id=vkey, match_format="TEST",
+                                            current_overs=int(t_lb // 6), current_balls=int(t_lb % 6),
+                                            current_score=t_sc, current_wickets=t_wk,
+                                            deliveries=delivs_all[-24:], match_day=min(5, 1 + int(tot_ov_m // 90.0)),
+                                        )
+                                        t_feat = extract_test_multi_innings_features(
+                                            innings_num=t_idx + 1,
+                                            curr_bat_is_t1=curr_is_t1,
+                                            score=float(t_sc),
+                                            wickets=int(t_wk),
+                                            overs_f=ov_t_f,
+                                            inn1_score=float(inn_scores_done[0]),
+                                            inn2_score=float(inn_scores_done[1]),
+                                            inn3_score=float(inn_scores_done[2]),
+                                            target=tgt_t,
+                                            total_match_overs_elapsed=tot_ov_m,
+                                            est_overs_remaining=est_rem,
+                                            p0_t1_dec=p0_dec,
+                                            p0_draw_prob=p0_draw_0,
+                                            live_pitch_type=canonicalize_pitch_type(lpe_t.get("classified_pitch_type", "balanced")),
+                                            pitch_probs=lpe_t.get("probabilities", {}),
+                                        )
+                                        ds_test_multi.append({
+                                            "date": dt,
+                                            "date_yr": date_yr_t,
+                                            "innings": t_idx + 1,
+                                            "y_class": y_test_cls,
+                                            "feats": t_feat,
+                                        })
+                            inn_scores_done[t_idx] = t_sc
+
         rows1.sort(key=lambda r: (r["date"], r["cp_frac"]))
         ds_inn1[fmt] = rows1
         if fmt in ds_inn2:
             rows2.sort(key=lambda r: (r["date"], r["cp_frac"]))
             ds_inn2[fmt] = rows2
         print(f"Prepared pre-{cutoff_date} {fmt}: Inn1={len(rows1)}, Inn2={len(rows2)}", flush=True)
-    return ds_inn1, ds_inn2
+    ds_test_multi.sort(key=lambda r: (r["date"], r["innings"]))
+    print(f"Prepared pre-{cutoff_date} TEST Innings 2-4 multi-way checkpoints: {len(ds_test_multi)}", flush=True)
+    return ds_inn1, ds_inn2, ds_test_multi
 
 
 def _recency_weights(rows: List[Dict[str, Any]], tau_years: float) -> np.ndarray:
@@ -495,6 +585,71 @@ def _export_xgb(mdl: Any, kind: str) -> Dict[str, Any]:
 
 def _export_lgb(mdl: Any, kind: str) -> Dict[str, Any]:
     return {"kind": kind, "model_str": mdl.booster_.model_to_string()}
+
+
+def _export_mc_logreg(mdl: Any) -> Dict[str, Any]:
+    return {
+        "kind": "mc_logreg",
+        "coef": np.asarray(mdl.coef_, dtype=float).tolist(),
+        "intercept": np.asarray(mdl.intercept_, dtype=float).tolist(),
+    }
+
+
+def _fit_stacker_and_iso(
+    p_lr_va: np.ndarray,
+    p_xgb_va: np.ndarray,
+    p_lgb_va: np.ndarray,
+    p0_lo_va: np.ndarray,
+    y_va: np.ndarray,
+) -> Tuple[Dict[str, Any], Dict[str, Any], Dict[str, float], float]:
+    """
+    Fits an L2-regularized non-negative OOF logistic meta-stacker over [LR, XGB, LGB, P0]
+    plus portable monotone Isotonic Calibration knots (x, y) for np.interp runtime evaluation.
+    """
+    from scipy.optimize import minimize
+
+    Z = np.column_stack([
+        sp_logit(np.clip(p_lr_va, 0.01, 0.99)),
+        sp_logit(np.clip(p_xgb_va, 0.01, 0.99)),
+        sp_logit(np.clip(p_lgb_va, 0.01, 0.99)),
+        np.clip(p0_lo_va, -3.5, 3.5),
+    ])
+
+    def _obj(theta: np.ndarray) -> float:
+        w = theta[:4]
+        b = theta[4]
+        p = np.clip(expit(Z @ w + b), 1e-5, 1.0 - 1e-5)
+        nll = float(-np.mean(y_va * np.log(p) + (1.0 - y_va) * np.log(1.0 - p)))
+        reg = 0.015 * float(np.sum((w - np.array([0.35, 0.30, 0.25, 0.10])) ** 2)) + 0.02 * (b ** 2)
+        return nll + reg
+
+    opt = minimize(
+        _obj,
+        x0=np.array([0.35, 0.30, 0.25, 0.10, 0.0]),
+        method="L-BFGS-B",
+        bounds=[(0.05, 0.70), (0.05, 0.70), (0.05, 0.70), (0.02, 0.45), (-0.45, 0.45)],
+    )
+    th = opt.x
+    p_stack = np.clip(expit(Z @ th[:4] + th[4]), 0.01, 0.99)
+    iso = IsotonicRegression(y_min=0.02, y_max=0.98, out_of_bounds="clip").fit(p_stack, y_va)
+    xs = np.asarray(iso.X_thresholds_, dtype=float)
+    ys = np.asarray(iso.y_thresholds_, dtype=float)
+    if len(xs) > 40:
+        pick = np.linspace(0, len(xs) - 1, 40, dtype=int)
+        xs, ys = xs[pick], ys[pick]
+
+    p_final = np.clip(0.80 * p_stack + 0.20 * np.interp(p_stack, xs, ys), 0.01, 0.99)
+    val_ll = float(log_loss(y_va, p_final))
+    stack_mdl = {"kind": "logreg", "coef": [round(float(v), 5) for v in th[:4]], "intercept": round(float(th[4]), 5)}
+    iso_mdl = {"kind": "iso_knots", "x": [round(float(v), 5) for v in xs], "y": [round(float(v), 5) for v in ys]}
+    w_sum = max(1e-6, float(np.sum(th[:4])))
+    w_dict = {
+        "lr": round(float(th[0] / w_sum), 4),
+        "xgb": round(float(th[1] / w_sum), 4),
+        "lgb": round(float(th[2] / w_sum), 4),
+        "p0": round(float(th[3] / w_sum), 4),
+    }
+    return stack_mdl, iso_mdl, w_dict, val_ll
 
 
 def _fit_inn1_expert(
@@ -677,14 +832,28 @@ def _fit_inn1_expert(
             reg_alpha=5.0, reg_lambda=25.0, random_state=42, verbosity=-1, n_jobs=1
         ).fit(Xf_full, y_res_full, sample_weight=sw_full)
         et_portable = _export_lgb(et_reg, "lgb_reg")
+        q15_lgb = lgb.LGBMRegressor(
+            objective="quantile", alpha=0.15, n_estimators=130, learning_rate=0.025, num_leaves=8, max_depth=3,
+            min_child_samples=max(18, len(full_aug) // 35), subsample=0.8, colsample_bytree=0.75,
+            reg_alpha=4.0, reg_lambda=20.0, random_state=42, verbosity=-1, n_jobs=1
+        ).fit(Xf_full, y_res_full, sample_weight=sw_full)
+        q85_lgb = lgb.LGBMRegressor(
+            objective="quantile", alpha=0.85, n_estimators=130, learning_rate=0.025, num_leaves=8, max_depth=3,
+            min_child_samples=max(18, len(full_aug) // 35), subsample=0.8, colsample_bytree=0.75,
+            reg_alpha=4.0, reg_lambda=20.0, random_state=42, verbosity=-1, n_jobs=1
+        ).fit(Xf_full, y_res_full, sample_weight=sw_full)
+        q15_portable = _export_lgb(q15_lgb, "lgb_reg")
+        q85_portable = _export_lgb(q85_lgb, "lgb_reg")
     else:
         et_reg = ExtraTreesRegressor(
             n_estimators=160, max_depth=5, min_samples_leaf=max(12, len(full_aug) // 35),
             max_features=0.65, random_state=42, n_jobs=1
         ).fit(Xf_full, y_res_full, sample_weight=sw_full)
         et_portable = et_reg
+        q15_lgb, q85_lgb = None, None
+        q15_portable, q85_portable = None, None
 
-    # ---------- Win Probability (Bayesian Log-Odds Update, Multi-Fold CV) ----------
+    # ---------- Win Probability (Distributional Coupled Quantiles + OOF Stacking + Isotonic) ----------
     def _build_win_x(rlist):
         Xd_imp = imp_full.transform(np.array([[float(r["feats"][n]) for n in SCORE_FEAT_NAMES] for r in rlist], dtype=float))
         Xd_sc = sc_compact.transform(Xd_imp[:, SCORE_COMPACT_IDX])
@@ -693,26 +862,20 @@ def _fit_inn1_expert(
             [r["feats"]["score"] for r in rlist],
             anc_d + best_sw["huber"] * huber_f.predict(Xd_sc) + best_sw["ridge"] * ridge_f.predict(Xd_sc) + best_sw["xgb"] * xgb_reg.predict(Xd_imp) + best_sw["et"] * et_reg.predict(Xd_imp),
         )
-        scale = 20.0 if fmt == "T20I" else (30.0 if fmt == "ODI" else 70.0)
-        return np.array([
-            [
-                float(r["feats"]["p0_logit"]),
-                (float(proj_d[idx]) - float(r["feats"]["s3_par_opp"])) / scale,
-                float(r["feats"]["sc_above_dls_used"]) / scale,
-                float(r["feats"]["wkts_saved"]),
-                float(r["feats"]["rem_tank_edge"]),
-                float(r["feats"]["adapt_diff"]) / 15.0,
-                float(r["feats"]["pitch_bat_edge"]),
-                float(r["feats"]["duel_net_rpo"]) / 2.0,
-                (float(r["feats"]["rem_bat_dep"]) - float(r["feats"]["opp_bowl_death"])) / 20.0,
-                float(r["feats"]["prog"]),
-                float(r["feats"]["rec3_minus_crr"]) / 2.5,
-                float(r["feats"]["dot_pct"]),
-                float(r["feats"]["bdry_pct"]),
-                float(r["feats"]["dew_factor"]) * float(r["feats"]["is_day_night"]),
-            ]
-            for idx, r in enumerate(rlist)
-        ], dtype=float)
+        if q15_lgb is not None and q85_lgb is not None:
+            raw_q15 = anc_d + q15_lgb.predict(Xd_imp)
+            raw_q85 = anc_d + q85_lgb.predict(Xd_imp)
+        else:
+            raw_q15 = proj_d - 20.0
+            raw_q85 = proj_d + 20.0
+        rows_out = []
+        for idx, r in enumerate(rlist):
+            p_sc = float(proj_d[idx])
+            hn = _horizon_norm(float(r["feats"]["prog"]), float(r["feats"]["wickets_left"]))
+            q15_i = min(p_sc, max(float(r["feats"]["score"]), 0.65 * float(raw_q15[idx]) + 0.35 * (p_sc + 0.72 * conf_q90_norm[0] * hn)))
+            q85_i = max(p_sc, max(q15_i + 8.0, 0.65 * float(raw_q85[idx]) + 0.35 * (p_sc + 0.72 * conf_q90_norm[1] * hn)))
+            rows_out.append(compute_inn1_coupled_win_vector(r["feats"], p_sc, q15_i, q85_i, fmt))
+        return np.array(rows_out, dtype=float)
 
     dec_clean = [r for r in rows_adj if r["actual_bat1_won"] is not None]
     n_dec = len(dec_clean)
@@ -734,7 +897,7 @@ def _fit_inn1_expert(
 
     best_tau_w, best_wc, best_wll = 9.0, 0.03, 999.0
     for tau_w in (4.0, 6.0, 9.0, 15.0, 100.0):
-        for c_val in (0.01, 0.025, 0.06, 0.15):
+        for c_val in (0.008, 0.015, 0.03, 0.05):
             f_lls = []
             for d_tr, _, Xwv_tr, yw_tv, _, Xwv_va, yw_vv in win_folds:
                 sw_try = _recency_weights(d_tr, tau_w)
@@ -750,7 +913,7 @@ def _fit_inn1_expert(
         sw_wv = _recency_weights(d_tr, best_tau_w)
         cl_v = LogisticRegression(C=best_wc, max_iter=1000).fit(Xwv_tr, yw_tv, sample_weight=sw_wv)
         xgb_v = xgb.XGBClassifier(
-            n_estimators=100, learning_rate=0.02, max_depth=2, min_child_weight=15,
+            n_estimators=110, learning_rate=0.02, max_depth=2, min_child_weight=15,
             subsample=0.8, colsample_bytree=0.75, reg_alpha=4.5, reg_lambda=20.0,
             eval_metric="logloss", random_state=42, n_jobs=1
         ).fit(Xw_tv, yw_tv, sample_weight=sw_wv)
@@ -758,7 +921,7 @@ def _fit_inn1_expert(
         oof_xg.append(np.clip(xgb_v.predict_proba(Xw_vv)[:, 1], 0.02, 0.98))
         if lgb is not None:
             lgb_v = lgb.LGBMClassifier(
-                n_estimators=100, learning_rate=0.02, num_leaves=6, max_depth=2,
+                n_estimators=110, learning_rate=0.02, num_leaves=6, max_depth=2,
                 min_child_samples=max(20, len(d_tr) // 40), subsample=0.8, colsample_bytree=0.75,
                 reg_alpha=4.5, reg_lambda=25.0, random_state=42, verbosity=-1, n_jobs=1
             ).fit(Xw_tv, yw_tv, sample_weight=sw_wv)
@@ -768,33 +931,13 @@ def _fit_inn1_expert(
         oof_p0.append(Xw_vv[:, 0])
         oof_yw.append(yw_vv)
 
-    p_lr_va = np.concatenate(oof_lr)
-    p_xgb_va = np.concatenate(oof_xg)
-    p_lgb_va = np.concatenate(oof_lg)
-    p0_lo_va = np.concatenate(oof_p0)
-    yw_all_va = np.concatenate(oof_yw)
-    win_cands = [
-        {"lr": 0.65, "xgb": 0.15, "lgb": 0.05, "p0": 0.15},
-        {"lr": 0.55, "xgb": 0.15, "lgb": 0.15, "p0": 0.15},
-        {"lr": 0.50, "xgb": 0.15, "lgb": 0.20, "p0": 0.15},
-        {"lr": 0.45, "xgb": 0.20, "lgb": 0.20, "p0": 0.15},
-        {"lr": 0.70, "xgb": 0.10, "lgb": 0.05, "p0": 0.15},
-        {"lr": 0.60, "xgb": 0.05, "lgb": 0.15, "p0": 0.20},
-    ]
-    best_ww, best_bll = win_cands[0], 999.0
-    for wc_d in win_cands:
-        p_blend = np.clip(
-            expit(
-                wc_d["lr"] * sp_logit(p_lr_va)
-                + wc_d["xgb"] * sp_logit(p_xgb_va)
-                + wc_d["lgb"] * sp_logit(p_lgb_va)
-                + wc_d["p0"] * p0_lo_va
-            ),
-            0.02, 0.98,
-        )
-        ll_b = log_loss(yw_all_va, p_blend)
-        if ll_b < best_bll:
-            best_bll, best_ww = ll_b, wc_d
+    stack_lr, iso_knots, best_ww, best_bll = _fit_stacker_and_iso(
+        np.concatenate(oof_lr),
+        np.concatenate(oof_xg),
+        np.concatenate(oof_lg),
+        np.concatenate(oof_p0),
+        np.concatenate(oof_yw),
+    )
 
     dec_full = _augment_telem_dropout(dec_clean, fmt)
     Xw_f = _build_win_x(dec_full)
@@ -804,13 +947,13 @@ def _fit_inn1_expert(
     Xw_lr_full = np.column_stack([Xw_f[:, :1], sc_win.fit_transform(Xw_f[:, 1:])])
     lr_win = LogisticRegression(C=best_wc, max_iter=1000).fit(Xw_lr_full, yw_f, sample_weight=sw_wf)
     xgb_win = xgb.XGBClassifier(
-        n_estimators=100, learning_rate=0.02, max_depth=2, min_child_weight=15,
+        n_estimators=110, learning_rate=0.02, max_depth=2, min_child_weight=15,
         subsample=0.8, colsample_bytree=0.75, reg_alpha=4.5, reg_lambda=20.0,
         eval_metric="logloss", random_state=42, n_jobs=1
     ).fit(Xw_f, yw_f, sample_weight=sw_wf)
     lgb_win = (
         lgb.LGBMClassifier(
-            n_estimators=100, learning_rate=0.02, num_leaves=6, max_depth=2,
+            n_estimators=110, learning_rate=0.02, num_leaves=6, max_depth=2,
             min_child_samples=max(20, len(dec_full) // 40), subsample=0.8, colsample_bytree=0.75,
             reg_alpha=4.5, reg_lambda=25.0, random_state=42, verbosity=-1, n_jobs=1
         ).fit(Xw_f, yw_f, sample_weight=sw_wf)
@@ -824,12 +967,16 @@ def _fit_inn1_expert(
         "ridge": _export_linear(ridge_f),
         "xgb_reg": _export_xgb(xgb_reg, "xgb_reg"),
         "et_reg": et_portable,
+        "q15_lgb": q15_portable,
+        "q85_lgb": q85_portable,
         "score_weights": best_sw,
         "conf_q90_norm": conf_q90_norm,
         "sc_win": _export_scaler(sc_win),
         "lr_win": _export_logreg(lr_win),
         "xgb_win": _export_xgb(xgb_win, "xgb_clf"),
         "win_weights": best_ww,
+        "stack_lr": stack_lr,
+        "iso_knots": iso_knots,
         "meta": {"tau": b_tau, "tau_win": best_tau_w, "alpha": b_alpha, "win_c": best_wc, "val_mae": round(best_bm, 2), "val_ll": round(best_bll, 4)},
     }
     if lgb_win is not None:
@@ -863,9 +1010,9 @@ def _fit_inn2_chase(fmt: str, rows: List[Dict[str, Any]]) -> Dict[str, Any]:
         X_vvs = np.column_stack([X_vvi[:, :1], sc_v.transform(X_vvi[:, 1:])])
         chase_folds.append((tr_v, X_tvi, X_tvs, y_tv, X_vvi, X_vvs, y_vv))
 
-    best_tau, best_c, best_ll = 6.0, 0.05, 999.0
+    best_tau, best_c, best_ll = 6.0, 0.03, 999.0
     for tau_c in (3.0, 5.0, 8.0, 12.0):
-        for cv in (0.015, 0.03, 0.08, 0.20):
+        for cv in (0.008, 0.015, 0.03, 0.05):
             f_lls = []
             for tr_v, _, X_tvs, y_tv, _, X_vvs, y_vv in chase_folds:
                 sw_v = _recency_weights(tr_v, tau_c)
@@ -881,17 +1028,17 @@ def _fit_inn2_chase(fmt: str, rows: List[Dict[str, Any]]) -> Dict[str, Any]:
         sw_v = _recency_weights(tr_v, best_tau)
         cl_v = LogisticRegression(C=best_c, max_iter=1000).fit(X_tvs, y_tv, sample_weight=sw_v)
         xgb_v = xgb.XGBClassifier(
-            n_estimators=130, learning_rate=0.03, max_depth=3, min_child_weight=12,
-            subsample=0.8, colsample_bytree=0.75, reg_alpha=3.5, reg_lambda=18.0,
+            n_estimators=150, learning_rate=0.025, max_depth=3, min_child_weight=12,
+            subsample=0.8, colsample_bytree=0.75, reg_alpha=3.5, reg_lambda=20.0,
             eval_metric="logloss", random_state=42, n_jobs=1
         ).fit(X_tvi, y_tv, sample_weight=sw_v)
         oof_lr.append(np.clip(cl_v.predict_proba(X_vvs)[:, 1], 0.01, 0.99))
         oof_xg.append(np.clip(xgb_v.predict_proba(X_vvi)[:, 1], 0.01, 0.99))
         if lgb is not None:
             lgb_v = lgb.LGBMClassifier(
-                n_estimators=130, learning_rate=0.025, num_leaves=8, max_depth=3,
+                n_estimators=150, learning_rate=0.025, num_leaves=10, max_depth=3,
                 min_child_samples=max(20, len(tr_v) // 40), subsample=0.8, colsample_bytree=0.75,
-                reg_alpha=3.5, reg_lambda=20.0, random_state=42, verbosity=-1, n_jobs=1
+                reg_alpha=3.5, reg_lambda=22.0, random_state=42, verbosity=-1, n_jobs=1
             ).fit(X_tvi, y_tv, sample_weight=sw_v)
             oof_lg.append(np.clip(lgb_v.predict_proba(X_vvi)[:, 1], 0.01, 0.99))
         else:
@@ -899,26 +1046,13 @@ def _fit_inn2_chase(fmt: str, rows: List[Dict[str, Any]]) -> Dict[str, Any]:
         oof_p0.append(X_vvi[:, 0])
         oof_yc.append(y_vv)
 
-    p_lr_v = np.concatenate(oof_lr)
-    p_xg_v = np.concatenate(oof_xg)
-    p_lg_v = np.concatenate(oof_lg)
-    p0_lv = np.concatenate(oof_p0)
-    y_all_c = np.concatenate(oof_yc)
-    cands = [
-        {"lr": 0.60, "xgb": 0.20, "lgb": 0.15, "p0": 0.05},
-        {"lr": 0.50, "xgb": 0.25, "lgb": 0.20, "p0": 0.05},
-        {"lr": 0.70, "xgb": 0.15, "lgb": 0.10, "p0": 0.05},
-        {"lr": 0.80, "xgb": 0.10, "lgb": 0.10, "p0": 0.00},
-    ]
-    best_wc, best_bll = cands[0], 999.0
-    for wc_d in cands:
-        pb = np.clip(
-            expit(wc_d["lr"] * sp_logit(p_lr_v) + wc_d["xgb"] * sp_logit(p_xg_v) + wc_d["lgb"] * sp_logit(p_lg_v) + wc_d["p0"] * p0_lv),
-            0.01, 0.99,
-        )
-        ll_b = log_loss(y_all_c, pb)
-        if ll_b < best_bll:
-            best_bll, best_wc = ll_b, wc_d
+    stack_lr, iso_knots, best_wc, best_bll = _fit_stacker_and_iso(
+        np.concatenate(oof_lr),
+        np.concatenate(oof_xg),
+        np.concatenate(oof_lg),
+        np.concatenate(oof_p0),
+        np.concatenate(oof_yc),
+    )
 
     full_aug = _augment_telem_dropout(rows, fmt)
     X_f = np.array([[float(r["feats"][n]) for n in CHASE_FEAT_NAMES] for r in full_aug], dtype=float)
@@ -931,15 +1065,15 @@ def _fit_inn2_chase(fmt: str, rows: List[Dict[str, Any]]) -> Dict[str, Any]:
 
     lr_win = LogisticRegression(C=best_c, max_iter=1000).fit(X_fs, y_f, sample_weight=sw_f)
     xgb_win = xgb.XGBClassifier(
-        n_estimators=130, learning_rate=0.03, max_depth=3, min_child_weight=12,
-        subsample=0.8, colsample_bytree=0.75, reg_alpha=3.5, reg_lambda=18.0,
+        n_estimators=150, learning_rate=0.025, max_depth=3, min_child_weight=12,
+        subsample=0.8, colsample_bytree=0.75, reg_alpha=3.5, reg_lambda=20.0,
         eval_metric="logloss", random_state=42, n_jobs=1
     ).fit(X_fi, y_f, sample_weight=sw_f)
     lgb_win = (
         lgb.LGBMClassifier(
-            n_estimators=130, learning_rate=0.025, num_leaves=8, max_depth=3,
+            n_estimators=150, learning_rate=0.025, num_leaves=10, max_depth=3,
             min_child_samples=max(20, len(full_aug) // 40), subsample=0.8, colsample_bytree=0.75,
-            reg_alpha=3.5, reg_lambda=20.0, random_state=42, verbosity=-1, n_jobs=1
+            reg_alpha=3.5, reg_lambda=22.0, random_state=42, verbosity=-1, n_jobs=1
         ).fit(X_fi, y_f, sample_weight=sw_f)
         if lgb is not None else None
     )
@@ -950,6 +1084,8 @@ def _fit_inn2_chase(fmt: str, rows: List[Dict[str, Any]]) -> Dict[str, Any]:
         "lr_win": _export_logreg(lr_win),
         "xgb_win": _export_xgb(xgb_win, "xgb_clf"),
         "win_weights": best_wc,
+        "stack_lr": stack_lr,
+        "iso_knots": iso_knots,
         "meta": {"tau": best_tau, "c": best_c, "val_ll": round(best_bll, 4)},
     }
     if lgb_win is not None:
@@ -957,8 +1093,103 @@ def _fit_inn2_chase(fmt: str, rows: List[Dict[str, Any]]) -> Dict[str, Any]:
     return out
 
 
+def _fit_test_multi_innings(rows: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """Fits calibrated 3-way [Bat1, Bat2, Draw] Test Match ensemble over Innings 2, 3, and 4."""
+    fold_fracs = [(0.60, 0.72), (0.72, 0.84), (0.84, 1.00)]
+    n_tot = len(rows)
+    oof_lr, oof_xg, oof_lg, oof_y = [], [], [], []
+    for f_s, f_e in fold_fracs:
+        i_s, i_e = int(n_tot * f_s), int(n_tot * f_e)
+        tr_v, va_v = rows[:i_s], rows[i_s:i_e]
+        if len(tr_v) < 80 or len(va_v) < 20:
+            continue
+        X_t = np.array([[float(r["feats"][n]) for n in TEST_MULTI_FEAT_NAMES] for r in tr_v], dtype=float)
+        y_t = np.array([int(r["y_class"]) for r in tr_v], dtype=int)
+        X_v = np.array([[float(r["feats"][n]) for n in TEST_MULTI_FEAT_NAMES] for r in va_v], dtype=float)
+        y_v = np.array([int(r["y_class"]) for r in va_v], dtype=int)
+        sw_v = _recency_weights(tr_v, 8.0)
+
+        imp_v = SimpleImputer(strategy="median")
+        X_ti, X_vi = imp_v.fit_transform(X_t), imp_v.transform(X_v)
+        sc_v = StandardScaler()
+        X_ts, X_vs = sc_v.fit_transform(X_ti), sc_v.transform(X_vi)
+
+        mc_lr_v = LogisticRegression(C=0.05, max_iter=1000).fit(X_ts, y_t, sample_weight=sw_v)
+        mc_xg_v = xgb.XGBClassifier(
+            objective="multi:softprob", num_class=3, n_estimators=150, learning_rate=0.025, max_depth=3,
+            min_child_weight=15, subsample=0.8, colsample_bytree=0.75, reg_alpha=3.5, reg_lambda=20.0,
+            eval_metric="mlogloss", random_state=42, n_jobs=1,
+        ).fit(X_ti, y_t, sample_weight=sw_v)
+        oof_lr.append(np.clip(mc_lr_v.predict_proba(X_vs), 1e-4, 1.0))
+        oof_xg.append(np.clip(mc_xg_v.predict_proba(X_vi), 1e-4, 1.0))
+        if lgb is not None:
+            mc_lg_v = lgb.LGBMClassifier(
+                objective="multiclass", num_class=3, n_estimators=150, learning_rate=0.025, num_leaves=10,
+                max_depth=3, min_child_samples=max(25, len(tr_v) // 40), subsample=0.8, colsample_bytree=0.75,
+                reg_alpha=3.5, reg_lambda=25.0, random_state=42, verbosity=-1, n_jobs=1,
+            ).fit(X_ti, y_t, sample_weight=sw_v)
+            oof_lg.append(np.clip(mc_lg_v.predict_proba(X_vi), 1e-4, 1.0))
+        else:
+            oof_lg.append(oof_xg[-1])
+        oof_y.append(y_v)
+
+    p_lr_a = np.vstack(oof_lr)
+    p_xg_a = np.vstack(oof_xg)
+    p_lg_a = np.vstack(oof_lg)
+    y_all = np.concatenate(oof_y)
+    cands = [
+        {"lr": 0.25, "xgb": 0.35, "lgb": 0.40},
+        {"lr": 0.35, "xgb": 0.30, "lgb": 0.35},
+        {"lr": 0.20, "xgb": 0.40, "lgb": 0.40},
+        {"lr": 0.40, "xgb": 0.30, "lgb": 0.30},
+    ]
+    best_w, best_mll = cands[0], 999.0
+    for wc in cands:
+        lm = wc["lr"] * np.log(p_lr_a) + wc["xgb"] * np.log(p_xg_a) + wc["lgb"] * np.log(p_lg_a)
+        pm = np.exp(lm - np.max(lm, axis=1, keepdims=True))
+        pm /= np.sum(pm, axis=1, keepdims=True)
+        mll = float(-np.mean(np.log(np.clip(pm[np.arange(len(y_all)), y_all], 1e-5, 1.0))))
+        if mll < best_mll:
+            best_mll, best_w = mll, wc
+
+    X_f = np.array([[float(r["feats"][n]) for n in TEST_MULTI_FEAT_NAMES] for r in rows], dtype=float)
+    y_f = np.array([int(r["y_class"]) for r in rows], dtype=int)
+    sw_f = _recency_weights(rows, 8.0)
+    imp = SimpleImputer(strategy="median")
+    X_fi = imp.fit_transform(X_f)
+    sc = StandardScaler()
+    X_fs = sc.fit_transform(X_fi)
+
+    mc_lr = LogisticRegression(C=0.05, max_iter=1000).fit(X_fs, y_f, sample_weight=sw_f)
+    mc_xg = xgb.XGBClassifier(
+        objective="multi:softprob", num_class=3, n_estimators=150, learning_rate=0.025, max_depth=3,
+        min_child_weight=15, subsample=0.8, colsample_bytree=0.75, reg_alpha=3.5, reg_lambda=20.0,
+        eval_metric="mlogloss", random_state=42, n_jobs=1,
+    ).fit(X_fi, y_f, sample_weight=sw_f)
+    mc_lg = (
+        lgb.LGBMClassifier(
+            objective="multiclass", num_class=3, n_estimators=150, learning_rate=0.025, num_leaves=10,
+            max_depth=3, min_child_samples=max(25, len(rows) // 40), subsample=0.8, colsample_bytree=0.75,
+            reg_alpha=3.5, reg_lambda=25.0, random_state=42, verbosity=-1, n_jobs=1,
+        ).fit(X_fi, y_f, sample_weight=sw_f)
+        if lgb is not None else None
+    )
+
+    out = {
+        "imp": _export_imputer(imp),
+        "sc": _export_scaler(sc),
+        "mc_lr": _export_mc_logreg(mc_lr),
+        "mc_xgb": _export_xgb(mc_xg, "xgb_mc"),
+        "weights": best_w,
+        "meta": {"n": len(rows), "val_mlogloss": round(best_mll, 4)},
+    }
+    if mc_lg is not None:
+        out["mc_lgb"] = _export_lgb(mc_lg, "lgb_mc")
+    return out
+
+
 def train_and_save(cutoff_date: str = "2025-01-01", min_date: str = "2012-01-01") -> None:
-    ds_inn1, ds_inn2 = _extract_training_rows(cutoff_date, min_date=min_date)
+    ds_inn1, ds_inn2, ds_test_multi = _extract_training_rows(cutoff_date, min_date=min_date)
     bundle: Dict[str, Any] = {"min_date": min_date, "cutoff_date": cutoff_date}
 
     from backend.engine.piml_engine import CricketPIMLEngine
@@ -1002,6 +1233,10 @@ def train_and_save(cutoff_date: str = "2025-01-01", min_date: str = "2012-01-01"
             ch_exp = _fit_inn2_chase(fmt, ds_inn2[fmt])
             fmt_d["chase"] = ch_exp
             chase_str = f" | chase(n={len(ds_inn2[fmt])}) val_ll={ch_exp['meta']['val_ll']}"
+        if fmt == "TEST" and ds_test_multi:
+            tm_exp = _fit_test_multi_innings(ds_test_multi)
+            fmt_d["multi_inn"] = tm_exp
+            chase_str += f" | test_multi(n={len(ds_test_multi)}) val_mll={tm_exp['meta']['val_mlogloss']}"
 
         bundle[fmt] = fmt_d
         print(

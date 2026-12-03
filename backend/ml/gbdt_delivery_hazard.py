@@ -1,14 +1,17 @@
 """
 GBDT Delivery-by-Delivery Hazard Engine (LightGBM / Survival Analysis)
-Models delivery-level transition probabilities and dynamic wicket hazard:
-P(outcome | balls_faced, control_pct, bowler_econ, phase, pitch, dot_streak)
-Outcomes: [dot, one, two, three, four, six, extra, wicket]
-Uses vectorized matrix transition to avoid 36-second sequential simulation bottlenecks.
+Loads the real Cricsheet-trained portable LightGBM multinomial hazard model
+(`backend/data/piml_models/delivery_hazard_lgb.pkl`, zero scikit-learn dependency)
+predicting [dot, one, two, three, four, six, extra, wicket].
 """
 
+import logging
 import math
+import os
+import pickle
+from typing import Any, Dict, List, Optional
+
 import numpy as np
-from typing import Dict, Any, List, Tuple, Optional
 
 try:
     import lightgbm as lgb
@@ -16,89 +19,76 @@ try:
 except ImportError:
     HAS_LIGHTGBM = False
 
+logger = logging.getLogger(__name__)
+
+DELIVERY_HAZARD_MODEL_PATH = os.path.abspath(
+    os.path.join(os.path.dirname(__file__), "..", "data", "piml_models", "delivery_hazard_lgb.pkl")
+)
+OUTCOME_KEYS = ["dot", "one", "two", "three", "four", "six", "extra", "wicket"]
+PITCH_CODE_MAP = {"flat": 0.0, "balanced": 1.0, "bouncy": 2.0, "green": 3.0, "dusty": 4.0}
+FMT_CODE_MAP = {"T20": 0.0, "T20I": 0.0, "ODI": 1.0, "TEST": 2.0}
+
+
 class GBDTDeliveryHazardModel:
-    def __init__(self):
-        self.model = None
+    """Portable Cricsheet-calibrated 8-class LightGBM delivery outcome & wicket hazard predictor."""
+
+    def __init__(self, model_path: Optional[str] = None):
+        self.model: Any = None
+        self.metadata: Dict[str, Any] = {}
         self._is_trained = False
-        self._init_and_train_baseline_model()
+        self._model_path = model_path or DELIVERY_HAZARD_MODEL_PATH
+        self._load_pretrained_artifact()
 
-    def _init_and_train_baseline_model(self):
-        """
-        Trains LightGBM multi-class hazard model on representative delivery states:
-        Features:
-        0: balls_faced (batter survival time t)
-        1: control_pct (0.4 to 1.0)
-        2: batter_sr (80 to 180)
-        3: bowler_econ (4.0 to 12.0)
-        4: overs_bowled (0.1 to 49.5)
-        5: wickets_lost (0 to 9)
-        6: consecutive_dots (0 to 6)
-        7: pitch_code (0: flat, 1: balanced, 2: bouncy, 3: green, 4: dusty)
-        8: dew_active (0 or 1)
-        9: format_code (0: T20, 1: ODI, 2: TEST)
-        Classes (8 outcomes):
-        0: dot, 1: one, 2: two, 3: three, 4: four, 5: six, 6: extra, 7: wicket
-        """
-        if not HAS_LIGHTGBM:
+    def _load_pretrained_artifact(self) -> None:
+        if not HAS_LIGHTGBM or not os.path.exists(self._model_path):
             return
+        try:
+            with open(self._model_path, "rb") as fh:
+                payload = pickle.load(fh)
+            model_str = payload.get("model_str") if isinstance(payload, dict) else None
+            if model_str:
+                bst = lgb.Booster(model_str=model_str)
+                self.model = bst
+                self.metadata = {k: v for k, v in payload.items() if k != "model_str"}
+                self._is_trained = True
+        except Exception as exc:
+            logger.warning("Failed to load delivery_hazard_lgb.pkl: %s", exc)
+            self.model = None
+            self._is_trained = False
 
-        np.random.seed(42)
-        N = 5000
+    def _fallback_vector(self, overs_bowled: float, bowler_econ: float, pitch_type: str, fmt_code: int) -> np.ndarray:
+        if fmt_code == 2:
+            base = np.array([0.66, 0.19, 0.035, 0.008, 0.055, 0.006, 0.021, 0.025], dtype=float)
+        elif fmt_code == 1:
+            base = np.array([0.46, 0.31, 0.065, 0.010, 0.085, 0.022, 0.024, 0.024], dtype=float)
+        else:
+            p_map = {
+                "flat": [0.33, 0.34, 0.075, 0.005, 0.125, 0.062, 0.028, 0.035],
+                "dusty": [0.41, 0.33, 0.065, 0.005, 0.088, 0.032, 0.025, 0.045],
+                "green": [0.38, 0.33, 0.065, 0.005, 0.100, 0.048, 0.027, 0.045],
+                "bouncy": [0.35, 0.33, 0.070, 0.005, 0.120, 0.058, 0.027, 0.040],
+                "balanced": [0.37, 0.34, 0.070, 0.005, 0.108, 0.045, 0.026, 0.036],
+            }
+            base = np.array(p_map.get(str(pitch_type).lower(), p_map["balanced"]), dtype=float)
+        if bowler_econ > 0:
+            ratio = max(0.75, min(1.30, bowler_econ / (3.3 if fmt_code == 2 else (5.4 if fmt_code == 1 else 8.0))))
+            base[4] *= ratio
+            base[5] *= ratio
+            base[0] *= (2.0 - ratio) * 0.5 + 0.5
+        return base / np.sum(base)
 
-        # Synthesize realistic delivery features
-        bf = np.random.exponential(scale=20.0, size=N) # balls faced
-        ctrl = np.random.beta(a=8, b=2, size=N)        # control % around 80%
-        b_sr = np.random.normal(loc=130.0, scale=25.0, size=N)
-        bw_econ = np.random.normal(loc=7.8, scale=1.8, size=N)
-        ov = np.random.uniform(0.1, 20.0, size=N)
-        wk = np.random.choice(range(10), size=N, p=[0.25, 0.20, 0.18, 0.14, 0.10, 0.06, 0.03, 0.02, 0.01, 0.01])
-        dots = np.random.choice(range(7), size=N, p=[0.45, 0.25, 0.15, 0.08, 0.04, 0.02, 0.01])
-        pitch = np.random.choice([0, 1, 2, 3, 4], size=N)
-        dew = np.random.choice([0, 1], size=N, p=[0.75, 0.25])
-        fmt = np.random.choice([0, 1, 2], size=N, p=[0.60, 0.25, 0.15])
-
-        X = np.column_stack([bf, ctrl, b_sr, bw_econ, ov, wk, dots, pitch, dew, fmt])
-
-        # Generate realistic outcome labels matching cricket survival hazard:
-        # High balls_faced -> lower wicket hazard, higher boundary probability
-        # Low control -> high wicket hazard
-        # Dots streak -> high risk release shot (boundary or wicket)
-        y = np.zeros(N, dtype=int)
-        for i in range(N):
-            wkt_h = 0.045
-            if bf[i] < 10: wkt_h += 0.020 # early vulnerability
-            elif bf[i] > 35: wkt_h -= 0.015 # settled survival
-            if ctrl[i] < 0.65: wkt_h += 0.040 # false shot hazard
-            if dots[i] >= 3: wkt_h += 0.025 # dot pressure
-            
-            four_p = 0.11 + (b_sr[i] - 120.0) * 0.0008 + (0.02 if bf[i] > 25 else 0.0)
-            six_p = 0.06 + (b_sr[i] - 120.0) * 0.0006
-            if ov[i] >= 16.0: four_p += 0.04; six_p += 0.04 # death phase acceleration
-
-            wkt_h = max(0.015, min(0.18, wkt_h))
-            four_p = max(0.04, min(0.22, four_p))
-            six_p = max(0.01, min(0.16, six_p))
-            dot_p = max(0.25, 0.45 - (ov[i] / 40.0) + (0.08 if pitch[i] == 4 else 0.0))
-            one_p = max(0.18, 0.32 - (four_p + six_p) * 0.5)
-            two_p = 0.05
-            three_p = 0.005
-            extra_p = 0.02
-
-            probs = np.array([dot_p, one_p, two_p, three_p, four_p, six_p, extra_p, wkt_h])
-            probs = probs / np.sum(probs)
-            y[i] = np.random.choice(range(8), p=probs)
-
-        clf = lgb.LGBMClassifier(
-            n_estimators=45,
-            max_depth=4,
-            learning_rate=0.08,
-            num_leaves=15,
-            verbose=-1,
-            random_state=42
-        )
-        clf.fit(X, y)
-        self.model = clf
-        self._is_trained = True
+    def predict_probs_batch(self, X: np.ndarray) -> np.ndarray:
+        """Vectorized prediction for an (N, 14) float feature matrix."""
+        if self._is_trained and self.model is not None:
+            probs = np.asarray(self.model.predict(X), dtype=float)
+            if probs.ndim == 1:
+                probs = probs.reshape(1, -1)
+            row_sums = np.maximum(1e-9, probs.sum(axis=1, keepdims=True))
+            return probs / row_sums
+        out = np.zeros((len(X), 8), dtype=float)
+        for i in range(len(X)):
+            out[i] = self._fallback_vector(float(X[i, 3]), float(X[i, 2]), "balanced", int(X[i, 9]))
+        return out
 
     def predict_delivery_probabilities(
         self,
@@ -111,44 +101,65 @@ class GBDTDeliveryHazardModel:
         consecutive_dots: int = 0,
         pitch_type: str = "flat",
         is_day_night: int = 0,
-        fmt: str = "T20"
+        fmt: str = "T20",
+        rrr_pressure: float = 0.0,
+        innings_num: int = 1,
+        is_spin: int = 0,
+        bat_hand_left: int = 0,
     ) -> Dict[str, float]:
-        """
-        Uses the trained GBDT to predict the 8-class probability vector for the next delivery.
-        """
-        pitch_map = {"flat": 0, "balanced": 1, "bouncy": 2, "green": 3, "dusty": 4}
-        p_code = pitch_map.get(str(pitch_type).lower(), 0)
-        fmt_code = 0 if "T20" in fmt.upper() else (1 if "ODI" in fmt.upper() else 2)
+        """Predicts calibrated 8-class outcome probabilities for the next delivery."""
+        from backend.engine.cricsheet_pitch_intelligence import canonicalize_pitch_type
+
+        canon_p = canonicalize_pitch_type(pitch_type)
+        p_code = PITCH_CODE_MAP.get(canon_p, 1.0)
+        fmt_u = str(fmt or "T20").upper()
+        fmt_code = 0 if "T20" in fmt_u else (1 if "ODI" in fmt_u else 2)
+        std_ov = 20.0 if fmt_code == 0 else (50.0 if fmt_code == 1 else 110.0)
+        prog = max(0.0, min(1.0, float(overs_bowled) / std_ov))
 
         x_vec = np.array([[
-            float(balls_faced),
-            float(control_pct),
+            float(max(0, balls_faced)),
             float(batter_sr),
             float(bowler_econ),
-            float(overs_bowled),
-            float(wickets_lost),
-            float(consecutive_dots),
+            float(max(0.0, overs_bowled)),
+            float(prog),
+            float(max(0, min(9, wickets_lost))),
+            float(max(0, min(6, consecutive_dots))),
             float(p_code),
-            float(is_day_night),
-            float(fmt_code)
-        ]])
+            float(1 if is_day_night else 0),
+            float(fmt_code),
+            float(max(1, min(4, innings_num))),
+            float(max(-5.0, min(14.0, rrr_pressure))),
+            float(1 if is_spin else 0),
+            float(1 if bat_hand_left else 0),
+        ]], dtype=np.float32)
 
-        if self._is_trained and self.model:
-            probs = self.model.predict_proba(x_vec)[0]
+        if self._is_trained and self.model is not None:
+            probs = np.asarray(self.model.predict(x_vec)[0], dtype=float)
+            # Subtle residual false-shot adjustment when live commentary signals control loss
+            ctrl = float(control_pct)
+            if abs(ctrl - 0.80) > 0.03 and len(probs) >= 8:
+                wkt_adj = max(0.75, min(1.35, 1.0 + (0.80 - ctrl) * 0.90))
+                probs[7] *= wkt_adj
+                probs[0] *= max(0.85, 1.0 + (0.80 - ctrl) * 0.25)
+                probs = np.maximum(1e-6, probs)
+                probs /= float(np.sum(probs))
         else:
-            # Mathematical benchmark fallback
-            probs = [0.42, 0.28, 0.05, 0.005, 0.11, 0.06, 0.025, 0.05]
+            probs = self._fallback_vector(overs_bowled, bowler_econ, canon_p, fmt_code)
 
-        outcomes = ["dot", "one", "two", "three", "four", "six", "extra", "wicket"]
-        # Ensure all 8 classes are mapped properly
-        res = {}
-        for idx, o in enumerate(outcomes):
+        res: Dict[str, float] = {}
+        for idx, o in enumerate(OUTCOME_KEYS):
             res[o] = round(float(probs[idx]), 4) if idx < len(probs) else 0.0
-
         return res
 
-# Global Singleton instance
-_GBDT_HAZARD_ENGINE = None
+
+_GBDT_HAZARD_ENGINE: Optional[GBDTDeliveryHazardModel] = None
+
+
+def invalidate_gbdt_hazard_cache() -> None:
+    global _GBDT_HAZARD_ENGINE
+    _GBDT_HAZARD_ENGINE = None
+
 
 def get_gbdt_hazard_engine() -> GBDTDeliveryHazardModel:
     global _GBDT_HAZARD_ENGINE

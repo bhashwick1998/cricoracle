@@ -12,6 +12,7 @@ Sub-50ms inference engine providing:
 """
 
 import hashlib
+import logging
 import math
 import numpy as np
 from typing import Dict, Any, List, Tuple, Optional, Union
@@ -400,6 +401,55 @@ def predict_next_ball_multinomial(
     )
     p_wicket *= fatigue_threat
     p_4 *= fatigue_leakage
+
+    # Blend real Cricsheet-trained LightGBM multinomial hazard baseline when available
+    try:
+        from backend.ml.gbdt_delivery_hazard import get_gbdt_hazard_engine
+        hz = get_gbdt_hazard_engine()
+        if hz._is_trained:
+            def_sr_f = 131.0 if "T20" in fmt else (88.0 if fmt == "ODI" else 54.0)
+            def_ec_f = 7.9 if "T20" in fmt else (5.4 if fmt == "ODI" else 3.25)
+            st_sr_val = float(striker.get("overall_sr") or striker.get("t20_batting_sr") or def_sr_f)
+            bw_ec_val = float(bowler.get("t20_economy") or bowler.get("economy") or def_ec_f)
+            rrr_p_val = 0.0
+            if fmt != "TEST" and innings == 2 and target is not None:
+                t_ov = float(scheduled_overs) if (scheduled_overs and float(scheduled_overs) > 0) else (50.0 if fmt == "ODI" else 20.0)
+                b_rem = max(1, int(t_ov * 6) - total_balls_bowled)
+                rrr_v = max(0.0, target - score) / (b_rem / 6.0)
+                rrr_p_val = rrr_v - def_ec_f
+            gbdt_d = hz.predict_delivery_probabilities(
+                balls_faced=int(striker_balls),
+                control_pct=0.80,
+                batter_sr=st_sr_val,
+                bowler_econ=bw_ec_val,
+                overs_bowled=float(overs) + float(balls) / 6.0,
+                wickets_lost=int(wickets),
+                consecutive_dots=int(consec_dots),
+                pitch_type=pitch_type,
+                is_day_night=1 if is_day_night else 0,
+                fmt=fmt,
+                rrr_pressure=rrr_p_val,
+                innings_num=int(innings),
+                is_spin=1 if is_spinner_ball else 0,
+                bat_hand_left=1 if "left" in striker_hand else 0,
+            )
+            tot_c = p_dot + p_1 + p_2 + p_3 + p_4 + p_6 + p_extra + p_wicket
+            if tot_c > 0:
+                w_g = 0.55
+                probs_raw = {
+                    "dot": w_g * gbdt_d["dot"] + (1.0 - w_g) * (p_dot / tot_c),
+                    "one": w_g * gbdt_d["one"] + (1.0 - w_g) * (p_1 / tot_c),
+                    "two": w_g * gbdt_d["two"] + (1.0 - w_g) * (p_2 / tot_c),
+                    "three": w_g * gbdt_d["three"] + (1.0 - w_g) * (p_3 / tot_c),
+                    "four": w_g * gbdt_d["four"] + (1.0 - w_g) * (p_4 / tot_c),
+                    "six": w_g * gbdt_d["six"] + (1.0 - w_g) * (p_6 / tot_c),
+                    "extra": w_g * gbdt_d["extra"] + (1.0 - w_g) * (p_extra / tot_c),
+                    "wicket": w_g * gbdt_d["wicket"] + (1.0 - w_g) * (p_wicket / tot_c),
+                }
+                s_p = sum(probs_raw.values()) or 1.0
+                return {k: round(v / s_p, 3) for k, v in probs_raw.items()}
+    except Exception:
+        pass
 
     # Normalize to 1.0
     total = p_dot + p_1 + p_2 + p_3 + p_4 + p_6 + p_extra + p_wicket
@@ -2287,9 +2337,14 @@ def calculate_stage4_live(
     fmt = match_format.upper()
     is_chasing = (fmt != "TEST" and innings == 2) or (fmt == "TEST" and innings == 4)
 
-    # Calibrated Stage 4 Blends (Innings 1 + Limited-Overs Innings 2 Chases)
+    # Calibrated Stage 4 Blends (Innings 1 + Limited-Overs Innings 2 Chases + DP Endgame + Test Inn 2-4)
     # Applied symmetrically to live prediction, par projection, and counterfactual WPA.
-    from .stage4_calibrator import predict_innings1_calibrated, predict_innings2_chase_calibrated
+    from .chase_dp_solver import solve_chase_endgame_dp
+    from .stage4_calibrator import (
+        predict_innings1_calibrated,
+        predict_innings2_chase_calibrated,
+        predict_test_inplay_calibrated,
+    )
     ov_f_stage4 = float(overs) + float(balls) / 6.0
     std_ov_cal = 100.0 if fmt == "TEST" else (50.0 if fmt == "ODI" else 20.0)
     is_curtailed_match = bool(resolved_sched_ov and fmt != "TEST" and resolved_sched_ov < 0.85 * std_ov_cal)
@@ -2304,10 +2359,87 @@ def calculate_stage4_live(
 
     def _eval_cal_for_state(st_sc: int, st_wk: int, st_ov: int, st_bl: int) -> Optional[Dict[str, Any]]:
         st_ov_f = float(st_ov) + float(st_bl) / 6.0
-        if is_curtailed_match or st_wk >= 10 or st_ov_f < 1.0:
+        if st_wk >= 10:
             return None
         try:
-            if innings == 1 and st_ov_f < (std_ov_cal * 0.82):
+            if fmt == "TEST" and innings >= 2 and not is_stumps and st_ov_f >= 1.0:
+                is_follow_on_est = bool(
+                    innings == 3
+                    and innings_1_score is not None
+                    and innings_2_score is not None
+                    and (float(innings_1_score) - float(innings_2_score)) >= 200.0
+                    and (target is None or float(target) <= 0.0)
+                )
+                curr_bat_is_t1 = (False if innings == 2 else (not is_follow_on_est if innings == 3 else False))
+                t1_is_a = (not team_a_batting) if (innings in (2, 4) or is_follow_on_est) else bool(team_a_batting)
+                p0_t1_d = p0_a_dec_cal if t1_is_a else (1.0 - p0_a_dec_cal)
+                inn3_est = (
+                    max(0.0, float(target or 200.0) + float(innings_2_score or 0.0) - float(innings_1_score or 320.0) - 1.0)
+                    if innings >= 4 else 0.0
+                )
+                m_ov_el = (
+                    (float(innings_1_score or 320.0) / 3.3)
+                    + (float(innings_2_score or 0.0) / 3.2 if innings >= 3 else 0.0)
+                    + (inn3_est / 3.2 if innings >= 4 else 0.0)
+                    + st_ov_f
+                )
+                if match_day and int(match_day) >= 1:
+                    comm_s = str(commentary or "").lower()
+                    if "1st session" in comm_s or "session 1" in comm_s:
+                        today_ov_rem = 78.0
+                    elif "2nd session" in comm_s or "session 2" in comm_s or "lunch" in comm_s:
+                        today_ov_rem = 52.0
+                    elif "3rd session" in comm_s or "session 3" in comm_s or "tea" in comm_s:
+                        today_ov_rem = 28.0
+                    else:
+                        today_ov_rem = max(15.0, 90.0 - (m_ov_el % 90.0))
+                    day_ov_rem = max(0, 5 - min(5, int(match_day))) * 90.0 + today_ov_rem
+                    w_m = (weather_report or {}).get("weather_metrics") or (weather_report or {})
+                    w_cnd = str((weather_report or {}).get("condition") or w_m.get("condition") or "").upper()
+                    is_r_halt = bool(
+                        w_m.get("is_live_interruption")
+                        or w_cnd in ("RAIN_DELAY", "HEAVY_RAIN_STOPPAGE", "WASHED_OUT")
+                        or any(k in comm_s for k in ("rain", "halted", "covers", "wet outfield", "bad light"))
+                    )
+                    wx_loss = 0.0
+                    if is_r_halt:
+                        r_p = max(75.0, float(w_m.get("rain_probability_pct") or 75.0))
+                        pr_mm = float(w_m.get("precipitation_mm_hr") or 0.0)
+                        wx_loss = max(15.0, day_ov_rem * min(0.50, ((r_p - 25.0) / 100.0) * (0.35 + 0.03 * min(8.0, pr_mm))))
+                    est_ov_rem = max(5.0, day_ov_rem - float(overs_lost or 0.0) - wx_loss)
+                else:
+                    est_ov_rem = max(5.0, 450.0 - float(overs_lost or 0.0) - m_ov_el)
+                t_res = predict_test_inplay_calibrated(
+                    innings_num=int(innings),
+                    curr_bat_is_t1=curr_bat_is_t1,
+                    score=float(st_sc),
+                    wickets=int(st_wk),
+                    overs_f=st_ov_f,
+                    inn1_score=float(innings_1_score or 320.0),
+                    inn2_score=float(innings_2_score or 0.0),
+                    inn3_score=inn3_est,
+                    target=float(target or 0.0),
+                    total_match_overs_elapsed=m_ov_el,
+                    est_overs_remaining=est_ov_rem,
+                    p0_t1_dec=p0_t1_d,
+                    p0_draw_prob=(draw_pool_p0 / 100.0) if draw_pool_p0 > 0 else 0.14,
+                    live_pitch_type=canon_pitch,
+                    rem_bat_score=50.0 * float(resource_tanks.get("batting_quality_mult", 1.0)),
+                    opp_bowl_score=50.0 * float(resource_tanks.get("bowling_quality_mult", 1.0)),
+                )
+                if t_res:
+                    t_res["t1_is_a"] = t1_is_a
+                    if match_day and int(match_day) >= 1 and is_r_halt:
+                        wash_lift = min(0.45, 0.16 + float(overs_lost or 0.0) / 80.0)
+                        d_boost = 1.0 - (1.0 - float(t_res["p_draw"])) * (1.0 - wash_lift)
+                        rem_d = max(0.01, 1.0 - d_boost)
+                        old_dec = max(0.01, float(t_res["p_t1_win"]) + float(t_res["p_t2_win"]))
+                        t_res["p_draw"] = d_boost
+                        t_res["p_t1_win"] = rem_d * (float(t_res["p_t1_win"]) / old_dec)
+                        t_res["p_t2_win"] = rem_d * (float(t_res["p_t2_win"]) / old_dec)
+                    return t_res
+
+            if innings == 1 and (not is_curtailed_match) and 1.0 <= st_ov_f < (std_ov_cal * 0.96):
                 return predict_innings1_calibrated(
                     fmt=fmt,
                     score=float(st_sc),
@@ -2336,31 +2468,63 @@ def calculate_stage4_live(
                 if eff_tgt_cal <= 0 or st_sc >= eff_tgt_cal:
                     return None
                 eff_i1_cal = float(innings_1_score if innings_1_score is not None else max(1.0, eff_tgt_cal - 1.0))
-                return predict_innings2_chase_calibrated(
-                    fmt=fmt,
-                    score=float(st_sc),
-                    wickets=int(st_wk),
-                    overs_f=st_ov_f,
-                    target=eff_tgt_cal,
-                    inn1_score=eff_i1_cal,
-                    p0_chase_dec=p0_bat_dec_cal,
-                    chase_team=bat_t_cal,
-                    defend_team=bowl_t_cal,
-                    venue_name=venue_name or "",
-                    live_pitch_type=canon_pitch,
-                    chase_adapt=bat_adp_cal,
-                    defend_adapt=bowl_adp_cal,
-                    striker=striker,
-                    non_striker=non_striker,
-                    bowler=bowler,
-                    dugout_players=dugout_players,
-                    bowlers_list=bowlers_list,
-                    is_day_night=bool(is_day_night),
-                    dew_factor=eff_dew_factor,
-                    dew_intelligence=dew_intelligence,
-                    deliveries=deliveries,
-                    scheduled_overs=resolved_sched_ov,
-                )
+                eff_max_ov = float(resolved_sched_ov) if (resolved_sched_ov and float(resolved_sched_ov) > 0) else (50.0 if fmt == "ODI" else 20.0)
+                balls_rem_dp = int(round((eff_max_ov - st_ov_f) * 6.0))
+
+                ml_res = None
+                if (not is_curtailed_match) and st_ov_f >= 1.0:
+                    ml_res = predict_innings2_chase_calibrated(
+                        fmt=fmt,
+                        score=float(st_sc),
+                        wickets=int(st_wk),
+                        overs_f=st_ov_f,
+                        target=eff_tgt_cal,
+                        inn1_score=eff_i1_cal,
+                        p0_chase_dec=p0_bat_dec_cal,
+                        chase_team=bat_t_cal,
+                        defend_team=bowl_t_cal,
+                        venue_name=venue_name or "",
+                        live_pitch_type=canon_pitch,
+                        chase_adapt=bat_adp_cal,
+                        defend_adapt=bowl_adp_cal,
+                        striker=striker,
+                        non_striker=non_striker,
+                        bowler=bowler,
+                        dugout_players=dugout_players,
+                        bowlers_list=bowlers_list,
+                        is_day_night=bool(is_day_night),
+                        dew_factor=eff_dew_factor,
+                        dew_intelligence=dew_intelligence,
+                        deliveries=deliveries,
+                        scheduled_overs=resolved_sched_ov,
+                    )
+
+                if 1 <= balls_rem_dp <= 24:
+                    runs_need_dp = max(1, int(round(eff_tgt_cal - st_sc)))
+                    wk_left_dp = max(1, 10 - int(st_wk))
+                    p_dp = solve_chase_endgame_dp(
+                        fmt=fmt,
+                        runs_needed=runs_need_dp,
+                        balls_rem=balls_rem_dp,
+                        wickets_left=wk_left_dp,
+                        overs_bowled=st_ov_f,
+                        pitch_type=canon_pitch,
+                        is_day_night=bool(is_day_night),
+                        dew_factor=eff_dew_factor,
+                        striker=striker,
+                        bowler=bowler,
+                        bowlers_list=bowlers_list,
+                        scheduled_overs=eff_max_ov,
+                        bat_strength_mult=float(resource_tanks.get("batting_quality_mult", 1.0)),
+                    )
+                    w_dp = 0.14 + 0.84 * ((24.0 - float(balls_rem_dp)) / 23.0)
+                    if ml_res is not None:
+                        p_comb = (1.0 - w_dp) * float(ml_res["p_chase_win"]) + w_dp * p_dp
+                        ml_res["p_chase_win"] = float(max(0.005, min(0.995, p_comb)))
+                        ml_res["fade_weight"] = max(float(ml_res["fade_weight"]), w_dp)
+                        return ml_res
+                    return {"p_chase_win": float(max(0.005, min(0.995, p_dp))), "fade_weight": w_dp}
+                return ml_res
         except Exception as exc:
             logging.getLogger("stage4_live").debug("Stage4 calibrator fallback: %s", exc)
             return None
@@ -2369,12 +2533,31 @@ def calculate_stage4_live(
     def _blend_calibrated_probs(raw_pa: float, raw_pd: float, cal_d: Optional[Dict[str, Any]]) -> Tuple[float, float, float]:
         if cal_d is None or cal_d.get("fade_weight", 0.0) <= 0.01:
             return raw_pa, round(max(0.0, 100.0 - raw_pd - raw_pa), 1) if fmt == "TEST" else round(100.0 - raw_pa, 1), raw_pd
+        if fmt == "TEST" and "p_draw" in cal_d and "p_t1_win" in cal_d:
+            w_t = float(cal_d["fade_weight"])
+            t1_is_a = bool(cal_d.get("t1_is_a", True))
+            c_pa = float(cal_d["p_t1_win"] if t1_is_a else cal_d["p_t2_win"]) * 100.0
+            c_pb = float(cal_d["p_t2_win"] if t1_is_a else cal_d["p_t1_win"]) * 100.0
+            c_pd = float(cal_d["p_draw"]) * 100.0
+            raw_pb = max(0.0, 100.0 - float(raw_pd) - float(raw_pa))
+            blend_d = round(max(2.0, min(95.0, (1.0 - w_t) * float(raw_pd) + w_t * c_pd)), 1)
+            dec_raw = max(1.0, float(raw_pa) + raw_pb)
+            dec_cal = max(1.0, c_pa + c_pb)
+            ra_share = max(0.01, min(0.99, float(raw_pa) / dec_raw))
+            ca_share = max(0.01, min(0.99, c_pa / dec_cal))
+            lg_share = (1.0 - w_t) * math.log(ra_share / (1.0 - ra_share)) + w_t * math.log(ca_share / (1.0 - ca_share))
+            eff_share = 1.0 / (1.0 + math.exp(-max(-5.5, min(5.5, lg_share))))
+            dec_pool_t = max(2.0, 100.0 - blend_d)
+            eff_pa = round(max(0.5, min(dec_pool_t - 0.5, dec_pool_t * eff_share)), 1)
+            eff_pb = round(max(0.0, dec_pool_t - eff_pa), 1)
+            return eff_pa, eff_pb, blend_d
+
         dec_pool = max(5.0, 100.0 - float(raw_pd)) if fmt == "TEST" else 100.0
         mc_a_dec = max(0.01, min(0.99, float(raw_pa) / dec_pool))
         mc_bat_dec = mc_a_dec if team_a_batting else (1.0 - mc_a_dec)
         if "p_chase_win" in cal_d:
             w_cal = float(cal_d["fade_weight"])
-            p_c = max(0.01, min(0.99, float(cal_d["p_chase_win"])))
+            p_c = max(0.005, min(0.995, float(cal_d["p_chase_win"])))
         else:
             base_w = 0.45 if fmt == "TEST" else 0.78
             w_cal = base_w * float(cal_d["fade_weight"])

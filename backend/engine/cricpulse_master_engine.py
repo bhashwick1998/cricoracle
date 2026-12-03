@@ -92,17 +92,41 @@ def compute_22_master_attributes(
         fmt = "T20I"
 
     # Resolve base metrics
-    role = str(player.get("role", "top_order_batter")).lower()
-    is_batter = any(r in role for r in ["batter", "wicket_keeper", "all_rounder"])
-    is_bowler = any(r in role for r in ["pacer", "spinner", "bowler", "all_rounder"])
+    role = str(player.get("role") or player.get("player_role") or "top_order_batter").lower()
+    is_batter = any(r in role for r in ["batter", "batsman", "wicket_keeper", "keeper", "all_rounder", "allrounder"])
+    is_bowler = any(r in role for r in ["pacer", "spinner", "bowler", "all_rounder", "allrounder"])
 
-    base_bat_avg = float(player.get("overall_avg") or player.get("t20_batting_avg") or 30.0)
-    base_bat_sr = float(player.get("overall_sr") or player.get("t20_batting_sr") or 130.0)
-    balls_faced = int(player.get("intl_balls_faced") or player.get("balls_faced") or 600)
+    exp_bf = player.get("exp_balls_faced")
+    raw_bf = player.get("intl_balls_faced") if player.get("intl_balls_faced") is not None else (
+        player.get("balls_faced") if player.get("balls_faced") is not None else exp_bf
+    )
+    balls_faced = int(raw_bf) if raw_bf is not None else 600
+
+    explicit_avg = player.get("overall_avg") if player.get("overall_avg") is not None else player.get("t20_batting_avg")
+    explicit_sr = player.get("overall_sr") if player.get("overall_sr") is not None else player.get("t20_batting_sr")
+    pure_bowler_tail = (is_bowler and not is_batter and balls_faced < 45)
+    if explicit_avg is not None:
+        base_bat_avg = float(explicit_avg)
+    elif pure_bowler_tail:
+        base_bat_avg = 11.5 if fmt in ("T20I", "T20") else (13.5 if fmt == "ODI" else 14.5)
+    elif is_bowler and not is_batter:
+        base_bat_avg = 16.0 if fmt in ("T20I", "T20") else (18.0 if fmt == "ODI" else 18.0)
+    else:
+        base_bat_avg = 30.0 if fmt in ("T20I", "T20") else (33.0 if fmt == "ODI" else 34.0)
+
+    if explicit_sr is not None:
+        base_bat_sr = float(explicit_sr)
+    elif pure_bowler_tail:
+        base_bat_sr = 98.0 if fmt in ("T20I", "T20") else (76.0 if fmt == "ODI" else 44.0)
+    elif is_bowler and not is_batter:
+        base_bat_sr = 114.0 if fmt in ("T20I", "T20") else (84.0 if fmt == "ODI" else 50.0)
+    else:
+        base_bat_sr = 130.0 if fmt in ("T20I", "T20") else (88.0 if fmt == "ODI" else 54.0)
 
     base_bowl_econ = float(player.get("t20_economy") or player.get("economy") or 7.8)
     base_bowl_sr = float(player.get("t20_bowling_sr") or player.get("bowling_sr") or 19.5)
-    balls_bowled = int(player.get("intl_balls_bowled") or player.get("balls_bowled") or 450)
+    raw_bb = player.get("intl_balls_bowled") if player.get("intl_balls_bowled") is not None else player.get("balls_bowled")
+    balls_bowled = int(raw_bb) if raw_bb is not None else 450
     career_wickets = int(player.get("career_wickets") or (balls_bowled / max(1.0, base_bowl_sr)))
 
     # Match tier multiplier

@@ -52,6 +52,17 @@ SENIOR_TEAMS = {
     "Zimbabwe", "Ireland", "Netherlands", "Scotland",
 }
 
+FRANCHISE_T20_ZIPS: List[Tuple[str, str]] = [
+    ("IPL", "ipl_male_json.zip"),
+    ("BBL", "bbl_male_json.zip"),
+    ("PSL", "psl_male_json.zip"),
+    ("CPL", "cpl_male_json.zip"),
+    ("HND", "hnd_male_json.zip"),
+    ("ILT", "ilt_male_json.zip"),
+    ("LPL", "lpl_male_json.zip"),
+    ("MLC", "mlc_male_json.zip"),
+]
+
 
 _CALIBRATION_CFG: Dict[str, Dict[str, Any]] = {
     "ODI": {
@@ -245,20 +256,36 @@ def extract_clean_matches_from_zip(zip_path: Path, fmt_label: str, min_date: str
                     })
                 return out_list
 
-            # Also summarize per-player batting/bowling contributions across BOTH innings for train-only fallback stats
-            player_contrib_bat: Dict[str, Tuple[int, int, int]] = {}
-            player_contrib_bowl: Dict[str, Tuple[int, int, int]] = defaultdict(lambda: [0, 0, 0])  # runs, balls, wkts
-            for inn in innings[:2]:
+            # Also summarize per-player batting/bowling contributions & phase/hand/pace-spin matchups
+            player_contrib_bat: Dict[str, List[int]] = {}
+            player_contrib_bowl: Dict[str, List[int]] = defaultdict(lambda: [0, 0, 0])  # runs, balls, wkts
+            match_mu: Dict[str, List[float]] = defaultdict(lambda: [0.0, 0.0, 0.0, 0.0, 0.0])  # runs, legal_balls, wkts, dots, bdries
+            inn_rpo_list: List[Tuple[int, int]] = []
+            for inn_idx, inn in enumerate(innings[:2]):
+                ir_t, ib_t = 0, 0
                 for ov in inn.get("overs", []):
+                    ov_num = int(ov.get("over", 0))
+                    if fmt_label == "T20I":
+                        ph = "pp" if ov_num < 6 else ("mid" if ov_num < 15 else "death")
+                    elif fmt_label == "ODI":
+                        ph = "pp" if ov_num < 10 else ("mid" if ov_num < 40 else "death")
+                    else:
+                        ph = "newball" if ov_num < 25 else ("mid" if ov_num < 75 else "oldball")
                     for dl in ov.get("deliveries", []):
                         bn = dl.get("batter")
                         bwn = dl.get("bowler")
                         et = dl.get("extras", {})
+                        r_tot = int(dl.get("runs", {}).get("total", 0))
+                        r_bat = int(dl.get("runs", {}).get("batter", 0))
+                        is_legal = ("wides" not in et and "noballs" not in et)
+                        ir_t += r_tot
+                        if is_legal:
+                            ib_t += 1
                         if bn:
                             pid_b = reg.get(bn, "")
                             if pid_b:
                                 cur = player_contrib_bat.get(pid_b, [0, 0, 0])
-                                cur[0] += dl.get("runs", {}).get("batter", 0)
+                                cur[0] += r_bat
                                 if "wides" not in et:
                                     cur[1] += 1
                                 player_contrib_bat[pid_b] = cur
@@ -266,17 +293,47 @@ def extract_clean_matches_from_zip(zip_path: Path, fmt_label: str, min_date: str
                             pid_bw = reg.get(bwn, "")
                             if pid_bw:
                                 cur_bw = player_contrib_bowl[pid_bw]
-                                cur_bw[0] += dl.get("runs", {}).get("total", 0)
-                                if "wides" not in et and "noballs" not in et:
+                                cur_bw[0] += r_tot
+                                if is_legal:
                                     cur_bw[1] += 1
+
+                        # Phase × Pace/Spin × Hand matchup stats (international only across ODI/T20I/TEST)
+                        bw_pid_m = reg.get(bwn or "", "")
+                        bat_pid_m = reg.get(bn or "", "")
+                        bw_st = str(players_cache.get(bw_pid_m, {}).get("bowling_style") or "").lower()
+                        bat_st = str(players_cache.get(bat_pid_m, {}).get("batting_style") or "").lower()
+                        bcat = "spin" if any(k in bw_st for k in ("spin", "offbreak", "legbreak", "orthodox", "chinaman", "wrist", "slow")) else "pace"
+                        bhand = "left" if "left" in bat_st else "right"
+                        wk_hit = 0
                         for w in dl.get("wickets", []):
                             po = w.get("player_out")
                             if po and reg.get(po):
                                 cur_o = player_contrib_bat.get(reg[po], [0, 0, 0])
                                 cur_o[2] += 1
                                 player_contrib_bat[reg[po]] = cur_o
-                            if bwn and reg.get(bwn) and w.get("kind") not in ("run out", "retired hurt", "retired out", "obstructing the field"):
+                            w_kind = w.get("kind")
+                            if bwn and reg.get(bwn) and w_kind not in ("run out", "retired hurt", "retired out", "obstructing the field"):
                                 player_contrib_bowl[reg[bwn]][2] += 1
+                                wk_hit += 1
+                        for mk in (f"{ph}_{bcat}_{bhand}", f"{ph}_{bcat}"):
+                            mv = match_mu[mk]
+                            mv[0] += r_tot
+                            if is_legal:
+                                mv[1] += 1.0
+                                if r_tot == 0:
+                                    mv[3] += 1.0
+                            mv[2] += float(wk_hit)
+                            if r_bat in (4, 6):
+                                mv[4] += 1.0
+                inn_rpo_list.append((ir_t, ib_t))
+
+            inn2_rpo_diff: Optional[float] = None
+            if fmt_label in ("T20I", "ODI") and len(inn_rpo_list) >= 2:
+                r1_t, b1_t = inn_rpo_list[0]
+                r2_t, b2_t = inn_rpo_list[1]
+                min_b2 = 42 if fmt_label == "T20I" else 108
+                if b1_t >= 30 and b2_t >= min_b2:
+                    inn2_rpo_diff = (r2_t / max(1.0, b2_t / 6.0)) - (r1_t / max(1.0, b1_t / 6.0))
 
             p_type = classify_match_pitch_telemetry(d, fmt_label, players_cache)
             win_raw = outcome.get("winner")
@@ -301,9 +358,11 @@ def extract_clean_matches_from_zip(zip_path: Path, fmt_label: str, min_date: str
                 "bowl_xi": _build_xi(bowl_team_name, bowl_code),
                 "actual_score": int(runs1),
                 "actual_wkts": int(wkts1),
+                "inn2_rpo_diff": inn2_rpo_diff,
                 "pitch_type": p_type,
                 "bat_contrib": player_contrib_bat,
                 "bowl_contrib": {k: list(v) for k, v in player_contrib_bowl.items()},
+                "matchup_contrib": {k: list(v) for k, v in match_mu.items()},
             })
 
     rows.sort(key=lambda r: r["date"])
@@ -461,9 +520,11 @@ def build_empirical_priors_from_train_rows(fmt: str, train_rows: List[Dict[str, 
         for m, prs in by_month.items()
     }
 
-    player_bat_adapt = {}
+    player_bat_adapt: Dict[str, Any] = {}
+    player_raw_bat: Dict[str, List[float]] = {}
     for pid, vals in p_bat_stats.items():
         if vals[1] >= 12.0:
+            player_raw_bat[pid] = [float(vals[0]), float(vals[1]), float(vals[2])]
             player_bat_adapt[pid] = {
                 "balls": round(vals[1], 1),
                 "avg": round(vals[0] / max(1.0, vals[2]), 2),
@@ -479,9 +540,11 @@ def build_empirical_priors_from_train_rows(fmt: str, train_rows: List[Dict[str, 
                 },
             }
 
-    player_bowl_adapt = {}
+    player_bowl_adapt: Dict[str, Any] = {}
+    player_raw_bowl: Dict[str, List[float]] = {}
     for pid, vals in p_bowl_stats.items():
         if vals[1] >= 18.0:
+            player_raw_bowl[pid] = [float(vals[0]), float(vals[1]), float(vals[2])]
             player_bowl_adapt[pid] = {
                 "balls": round(vals[1], 1),
                 "econ": round((vals[0] * 6.0) / max(1.0, vals[1]), 2),
@@ -494,6 +557,53 @@ def build_empirical_priors_from_train_rows(fmt: str, train_rows: List[Dict[str, 
                     for pt, pv in p_bowl_pitch[pid].items()
                     if pv[1] >= 12.0
                 },
+            }
+
+    # Venue × Innings Asymmetry (2nd vs 1st RPO diff) & Phase × Pace/Spin × Hand matchups
+    ven_inn2_pairs: Dict[str, List[Tuple[float, float]]] = defaultdict(list)
+    city_inn2_pairs: Dict[str, List[Tuple[float, float]]] = defaultdict(list)
+    all_inn2_pairs: List[Tuple[float, float]] = []
+    mu_accum: Dict[str, List[float]] = defaultdict(lambda: [0.0, 0.0, 0.0, 0.0, 0.0])
+    for r, wt in zip(train_rows, w_all):
+        i2d = r.get("inn2_rpo_diff")
+        if i2d is not None:
+            all_inn2_pairs.append((float(i2d), wt))
+            if r["venue_key"]:
+                ven_inn2_pairs[r["venue_key"]].append((float(i2d), wt))
+            if r["city_key"]:
+                city_inn2_pairs[r["city_key"]].append((float(i2d), wt))
+        for mk, mv in (r.get("matchup_contrib") or {}).items():
+            tgt = mu_accum[mk]
+            for j in range(5):
+                tgt[j] += mv[j] * wt
+
+    global_inn2_rpo_diff = _wmean(all_inn2_pairs, 0.0)
+    k_i2 = 10.0
+    venue_inn2_rpo_diff = {
+        vk: round(
+            (sum(w for _, w in prs) * _wmean(prs, global_inn2_rpo_diff) + k_i2 * global_inn2_rpo_diff)
+            / (sum(w for _, w in prs) + k_i2),
+            4,
+        )
+        for vk, prs in ven_inn2_pairs.items()
+    }
+    city_inn2_rpo_diff = {
+        ck: round(
+            (sum(w for _, w in prs) * _wmean(prs, global_inn2_rpo_diff) + k_i2 * global_inn2_rpo_diff)
+            / (sum(w for _, w in prs) + k_i2),
+            4,
+        )
+        for ck, prs in city_inn2_pairs.items()
+    }
+    pace_spin_hand_matchups: Dict[str, Dict[str, float]] = {}
+    for mk, mv in mu_accum.items():
+        if mv[1] >= 120.0:
+            pace_spin_hand_matchups[mk] = {
+                "rpo": round((mv[0] * 6.0) / max(1.0, mv[1]), 3),
+                "wkt_pct": round(mv[2] / max(1.0, mv[1]), 5),
+                "dot_pct": round(mv[3] / max(1.0, mv[1]), 4),
+                "bdry_pct": round(mv[4] / max(1.0, mv[1]), 4),
+                "balls_w": round(mv[1], 1),
             }
 
     # Chronological MOV-Elo, Form EMA, Venue Chase Bias & H2H strictly over `train_rows`
@@ -545,6 +655,7 @@ def build_empirical_priors_from_train_rows(fmt: str, train_rows: List[Dict[str, 
         "overall_mean": round(overall_mean, 2),
         "global_pitch_pars": global_pitch_pars,
         "global_pitch_probs": global_pitch_probs,
+        "global_inn2_rpo_diff": round(float(global_inn2_rpo_diff), 4),
         "venues": _pack_loc(by_venue, by_venue_pitch),
         "cities": _pack_loc(by_city, by_city_pitch),
         "host_means": host_means,
@@ -560,8 +671,229 @@ def build_empirical_priors_from_train_rows(fmt: str, train_rows: List[Dict[str, 
         "team_elo": team_elo,
         "team_form": team_form,
         "venue_bat1_win_pct": venue_bat1_win_pct,
+        "venue_inn2_rpo_diff": venue_inn2_rpo_diff,
+        "city_inn2_rpo_diff": city_inn2_rpo_diff,
+        "pace_spin_hand_matchups": pace_spin_hand_matchups,
         "h2h_win_pct": h2h_win_pct,
+        "_raw_bat": player_raw_bat,
+        "_raw_bowl": player_raw_bowl,
+        "_raw_mu": {k: list(v) for k, v in mu_accum.items()},
     }
+
+
+def merge_franchise_t20_priors(
+    t20_priors: Dict[str, Any],
+    split_date: str = "2025-01-01",
+    min_date: str = "2012-01-01",
+) -> Dict[str, Any]:
+    """
+    Ingests major franchise T20 leagues (IPL, BBL, PSL, CPL, Hundred, ILT20, LPL, MLC) strictly `< split_date`,
+    learns empirical paired-overlap league-to-T20I translation multipliers, merges translated player priors
+    via Empirical Bayes into `player_bat_adapt` / `player_bowl_adapt`, and enriches phase×pace/spin×hand matchups.
+    """
+    players_cache = _load_players_cache("T20")
+    intl_bat_raw: Dict[str, List[float]] = t20_priors.get("_raw_bat", {})
+    intl_bowl_raw: Dict[str, List[float]] = t20_priors.get("_raw_bowl", {})
+    tot_ib_r = sum(v[0] for v in intl_bat_raw.values())
+    tot_ib_b = sum(v[1] for v in intl_bat_raw.values())
+    tot_ib_o = sum(v[2] for v in intl_bat_raw.values())
+    tot_iw_r = sum(v[0] for v in intl_bowl_raw.values())
+    tot_iw_b = sum(v[1] for v in intl_bowl_raw.values())
+    tot_iw_w = sum(v[2] for v in intl_bowl_raw.values())
+    t20i_sr = (tot_ib_r * 100.0) / max(1.0, tot_ib_b)
+    t20i_avg = tot_ib_r / max(1.0, tot_ib_o)
+    t20i_econ = (tot_iw_r * 6.0) / max(1.0, tot_iw_b)
+    t20i_wkt = (tot_iw_w * 24.0) / max(1.0, tot_iw_b)
+
+    ref_date = min(split_date, "2024-12-31")
+    fr_bat: Dict[str, Dict[str, List[float]]] = defaultdict(lambda: defaultdict(lambda: [0.0, 0.0, 0.0]))
+    fr_bowl: Dict[str, Dict[str, List[float]]] = defaultdict(lambda: defaultdict(lambda: [0.0, 0.0, 0.0]))
+    mu_extra: Dict[str, List[float]] = defaultdict(lambda: [0.0, 0.0, 0.0, 0.0, 0.0])
+
+    for lg_code, zname in FRANCHISE_T20_ZIPS:
+        zpath = DEFAULT_CRICSHEET_ZIP_DIR / zname
+        if not zpath.exists():
+            continue
+        with zipfile.ZipFile(zpath, "r") as z:
+            for fn in z.namelist():
+                if not fn.endswith(".json"):
+                    continue
+                d = json.loads(z.read(fn))
+                info = d.get("info", {})
+                if info.get("gender") != "male":
+                    continue
+                dt = (info.get("dates") or [""])[0]
+                if not dt or dt < min_date or dt >= split_date:
+                    continue
+                if info.get("outcome", {}).get("result") in ("no result", "abandoned"):
+                    continue
+                wt = _recency_weight(dt, ref_date, half_life_days=450.0)
+                reg = info.get("registry", {}).get("people", {})
+                for inn in d.get("innings", [])[:2]:
+                    for ov in inn.get("overs", []):
+                        ov_num = int(ov.get("over", 0))
+                        ph = "pp" if ov_num < 6 else ("mid" if ov_num < 15 else "death")
+                        for dl in ov.get("deliveries", []):
+                            bn = dl.get("batter")
+                            bwn = dl.get("bowler")
+                            et = dl.get("extras", {})
+                            r_tot = int(dl.get("runs", {}).get("total", 0))
+                            r_bat = int(dl.get("runs", {}).get("batter", 0))
+                            is_legal = ("wides" not in et and "noballs" not in et)
+                            pid_b = reg.get(bn or "", "")
+                            pid_bw = reg.get(bwn or "", "")
+                            if pid_b:
+                                cb = fr_bat[lg_code][pid_b]
+                                cb[0] += r_bat * wt
+                                if "wides" not in et:
+                                    cb[1] += wt
+                            if pid_bw:
+                                cbw = fr_bowl[lg_code][pid_bw]
+                                cbw[0] += r_tot * wt
+                                if is_legal:
+                                    cbw[1] += wt
+                            wk_hit = 0
+                            for w in dl.get("wickets", []):
+                                po = w.get("player_out")
+                                if po and reg.get(po):
+                                    fr_bat[lg_code][reg[po]][2] += wt
+                                if pid_bw and w.get("kind") not in ("run out", "retired hurt", "retired out", "obstructing the field"):
+                                    fr_bowl[lg_code][pid_bw][2] += wt
+                                    wk_hit += 1
+                            bw_st = str(players_cache.get(pid_bw, {}).get("bowling_style") or "").lower()
+                            bat_st = str(players_cache.get(pid_b, {}).get("batting_style") or "").lower()
+                            bcat = "spin" if any(k in bw_st for k in ("spin", "offbreak", "legbreak", "orthodox", "chinaman", "wrist", "slow")) else "pace"
+                            bhand = "left" if "left" in bat_st else "right"
+                            for mk in (f"{ph}_{bcat}_{bhand}", f"{ph}_{bcat}"):
+                                mv = mu_extra[mk]
+                                mv[0] += r_tot * wt * 0.55
+                                if is_legal:
+                                    mv[1] += wt * 0.55
+                                    if r_tot == 0:
+                                        mv[3] += wt * 0.55
+                                mv[2] += wk_hit * wt * 0.55
+                                if r_bat in (4, 6):
+                                    mv[4] += wt * 0.55
+
+    league_translations: Dict[str, Dict[str, float]] = {}
+    merged_bat: Dict[str, List[float]] = {k: list(v) for k, v in intl_bat_raw.items()}
+    merged_bowl: Dict[str, List[float]] = {k: list(v) for k, v in intl_bowl_raw.items()}
+    intl_balls_bat: Dict[str, float] = {k: float(v[1]) for k, v in intl_bat_raw.items()}
+    intl_balls_bowl: Dict[str, float] = {k: float(v[1]) for k, v in intl_bowl_raw.items()}
+
+    for lg_code in fr_bat:
+        p_bat_map = fr_bat[lg_code]
+        p_bw_map = fr_bowl[lg_code]
+        lg_b_r = sum(v[0] for v in p_bat_map.values())
+        lg_b_b = sum(v[1] for v in p_bat_map.values())
+        lg_b_o = sum(v[2] for v in p_bat_map.values())
+        lg_w_r = sum(v[0] for v in p_bw_map.values())
+        lg_w_b = sum(v[1] for v in p_bw_map.values())
+        lg_w_w = sum(v[2] for v in p_bw_map.values())
+        if lg_b_b < 500.0:
+            continue
+        lg_sr = (lg_b_r * 100.0) / max(1.0, lg_b_b)
+        lg_avg = lg_b_r / max(1.0, lg_b_o)
+        lg_econ = (lg_w_r * 6.0) / max(1.0, lg_w_b)
+        lg_wkt = (lg_w_w * 24.0) / max(1.0, lg_w_b)
+
+        # Paired overlap ratio across players active in BOTH T20I and this franchise league
+        sr_pairs, avg_pairs, ec_pairs, wk_pairs = [], [], [], []
+        for pid, iv in intl_bat_raw.items():
+            fv = p_bat_map.get(pid)
+            if fv and iv[1] >= 80.0 and fv[1] >= 80.0 and iv[2] >= 3.0 and fv[2] >= 3.0:
+                sr_pairs.append(((iv[0] / iv[1]) / max(0.3, fv[0] / fv[1]), min(iv[1], fv[1])))
+                avg_pairs.append(((iv[0] / iv[2]) / max(8.0, fv[0] / fv[2]), min(iv[1], fv[1])))
+        for pid, iv in intl_bowl_raw.items():
+            fv = p_bw_map.get(pid)
+            if fv and iv[1] >= 80.0 and fv[1] >= 80.0:
+                ec_pairs.append((((iv[0] * 6.0) / iv[1]) / max(3.5, (fv[0] * 6.0) / fv[1]), min(iv[1], fv[1])))
+                if fv[2] >= 3.0 and iv[2] >= 3.0:
+                    wk_pairs.append((((iv[2] * 24.0) / iv[1]) / max(0.4, (fv[2] * 24.0) / fv[1]), min(iv[1], fv[1])))
+
+        def _pair_or_global(prs: List[Tuple[float, float]], g_ratio: float, lo: float, hi: float) -> float:
+            if not prs:
+                return float(max(lo, min(hi, g_ratio)))
+            ws = sum(w for _, w in prs)
+            p_rat = sum(v * w for v, w in prs) / max(1e-6, ws)
+            blended = 0.60 * p_rat + 0.40 * g_ratio
+            return float(max(lo, min(hi, blended)))
+
+        sr_mult = _pair_or_global(sr_pairs, t20i_sr / max(80.0, lg_sr), 0.86, 1.12)
+        avg_mult = _pair_or_global(avg_pairs, t20i_avg / max(12.0, lg_avg), 0.84, 1.14)
+        econ_mult = _pair_or_global(ec_pairs, t20i_econ / max(4.5, lg_econ), 0.88, 1.14)
+        wkt_mult = _pair_or_global(wk_pairs, t20i_wkt / max(0.4, lg_wkt), 0.85, 1.15)
+        league_translations[lg_code] = {
+            "bat_sr_mult": round(sr_mult, 4),
+            "bat_avg_mult": round(avg_mult, 4),
+            "bowl_econ_mult": round(econ_mult, 4),
+            "bowl_wkt_mult": round(wkt_mult, 4),
+            "bat_balls_w": round(lg_b_b, 0),
+        }
+
+        w_fr = 0.55
+        out_mult = sr_mult / max(0.5, avg_mult)  # runs*sr_mult / (outs*out_mult) == avg*avg_mult
+        for pid, fv in p_bat_map.items():
+            if fv[1] < 12.0:
+                continue
+            cur = merged_bat.setdefault(pid, [0.0, 0.0, 0.0])
+            cur[0] += fv[0] * sr_mult * w_fr
+            cur[1] += fv[1] * w_fr
+            cur[2] += fv[2] * out_mult * w_fr
+        for pid, fv in p_bw_map.items():
+            if fv[1] < 18.0:
+                continue
+            cur = merged_bowl.setdefault(pid, [0.0, 0.0, 0.0])
+            cur[0] += fv[0] * econ_mult * w_fr
+            cur[1] += fv[1] * w_fr
+            cur[2] += fv[2] * wkt_mult * w_fr
+
+    p_bat_out = dict(t20_priors.get("player_bat_adapt", {}))
+    for pid, vals in merged_bat.items():
+        if vals[1] >= 12.0:
+            prev_pitch = (p_bat_out.get(pid) or {}).get("by_pitch", {})
+            p_bat_out[pid] = {
+                "balls": round(vals[1], 1),
+                "intl_balls": round(intl_balls_bat.get(pid, 0.0), 1),
+                "avg": round(vals[0] / max(1.0, vals[2]), 2),
+                "sr": round((vals[0] * 100.0) / max(1.0, vals[1]), 2),
+                "by_pitch": prev_pitch,
+            }
+
+    p_bowl_out = dict(t20_priors.get("player_bowl_adapt", {}))
+    for pid, vals in merged_bowl.items():
+        if vals[1] >= 18.0:
+            prev_pitch = (p_bowl_out.get(pid) or {}).get("by_pitch", {})
+            p_bowl_out[pid] = {
+                "balls": round(vals[1], 1),
+                "intl_balls": round(intl_balls_bowl.get(pid, 0.0), 1),
+                "econ": round((vals[0] * 6.0) / max(1.0, vals[1]), 2),
+                "wkt_rate": round((vals[2] * 24.0) / max(1.0, vals[1]), 2),
+                "by_pitch": prev_pitch,
+            }
+
+    mu_comb = defaultdict(lambda: [0.0, 0.0, 0.0, 0.0, 0.0])
+    for mk, mv in (t20_priors.get("_raw_mu") or {}).items():
+        for j in range(5):
+            mu_comb[mk][j] += mv[j]
+    for mk, mv in mu_extra.items():
+        for j in range(5):
+            mu_comb[mk][j] += mv[j]
+    t20_priors["pace_spin_hand_matchups"] = {
+        mk: {
+            "rpo": round((mv[0] * 6.0) / max(1.0, mv[1]), 3),
+            "wkt_pct": round(mv[2] / max(1.0, mv[1]), 5),
+            "dot_pct": round(mv[3] / max(1.0, mv[1]), 4),
+            "bdry_pct": round(mv[4] / max(1.0, mv[1]), 4),
+            "balls_w": round(mv[1], 1),
+        }
+        for mk, mv in mu_comb.items()
+        if mv[1] >= 120.0
+    }
+    t20_priors["player_bat_adapt"] = p_bat_out
+    t20_priors["player_bowl_adapt"] = p_bowl_out
+    t20_priors["league_translations"] = league_translations
+    return t20_priors
 
 
 def _extract_feature_vector(feat: Dict[str, Any]) -> np.ndarray:
@@ -1115,6 +1447,10 @@ def run_calibration_and_evaluation(
         fmt_priors["score_model"] = score_model
         chron_win = _fit_stage3_full_chronological_win_priors(zpath, fmt, split_date=split_date, min_date=min_date)
         fmt_priors.update(chron_win)
+        if fmt == "T20I":
+            merge_franchise_t20_priors(fmt_priors, split_date=split_date, min_date=min_date)
+        for _tmp_k in ("_raw_bat", "_raw_bowl", "_raw_mu"):
+            fmt_priors.pop(_tmp_k, None)
         priors_all[fmt] = fmt_priors
 
         single_prior = {fmt: fmt_priors}

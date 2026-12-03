@@ -483,6 +483,17 @@ def resolve_stage3_pitch_distribution_and_pars(
     same_ground_pitch_par = sum(pitch_probs[p] * ground_pitch_eb_pars[p] for p in CANONICAL_PITCHES)
     global_pitch_par = sum(pitch_probs[p] * global_pitch_pars[p] for p in CANONICAL_PITCHES)
     me_venue_offset = float(fmt_priors.get("me_venue", {}).get(v_key, host_par - overall_fmt_mean))
+    def_b1 = 0.48 if fmt_key == "T20I" else (0.49 if fmt_key == "ODI" else 0.52)
+    venue_inn2_rpo_diff = float(
+        fmt_priors.get("venue_inn2_rpo_diff", {}).get(
+            v_key,
+            fmt_priors.get("city_inn2_rpo_diff", {}).get(
+                c_key,
+                fmt_priors.get("global_inn2_rpo_diff", 0.0),
+            ),
+        )
+    )
+    venue_bat1_win_pct = float(fmt_priors.get("venue_bat1_win_pct", {}).get(v_key, def_b1))
 
     return {
         "venue_key": v_key,
@@ -498,6 +509,8 @@ def resolve_stage3_pitch_distribution_and_pars(
         "global_pitch_pars": global_pitch_pars,
         "same_ground_pitch_weighted_par": round(same_ground_pitch_par, 2),
         "global_pitch_weighted_par": round(global_pitch_par, 2),
+        "venue_inn2_rpo_diff": round(venue_inn2_rpo_diff, 4),
+        "venue_bat1_win_pct": round(venue_bat1_win_pct, 4),
     }
 
 
@@ -575,23 +588,46 @@ def _build_render_backed_attrs(
     """Resolves 22 attributes & power vectors from aligned Render snapshots, falling back to Cricsheet EB stats or team priors."""
     rec = _resolve_render_player_record(player, fmt, players_cache)
     if rec:
-        acc = float(rec.get("accel_bat") or rec.get("acceleration_bat") or 55.0)
-        dep_b = float(rec.get("dependability_bat") or 55.0)
-        clu_b = float(rec.get("clutch_bat") or 55.0)
-        spear = float(rec.get("spearhead_bowl") or 55.0)
-        xw = float(rec.get("xw_bowl") or 55.0)
-        clu_bw = float(rec.get("clutch_death_bowl") or 55.0)
-        bat_sc = float(rec.get("bat_score") or 55.0)
+        role_raw = str(rec.get("player_role") or player.get("role") or "BATTER").upper()
+        exp_bf = float(rec.get("exp_balls_faced") or player.get("exp_balls_faced") or 0.0)
+        is_pure_bowl_role = ("BOWL" in role_raw) and ("ALL" not in role_raw) and ("BAT" not in role_raw) and ("KEEP" not in role_raw)
+        has_bat_sc = rec.get("bat_score") is not None
+        if has_bat_sc:
+            bat_sc = float(rec["bat_score"])
+            acc = float(rec.get("accel_bat") or rec.get("acceleration_bat") or bat_sc)
+            dep_b = float(rec.get("dependability_bat") or bat_sc)
+            clu_b = float(rec.get("clutch_bat") or bat_sc)
+            b_power = round(0.35 * acc + 0.35 * dep_b + 0.30 * clu_b, 2)
+        elif career_rec and float(career_rec.get("balls") or 0.0) >= 15.0 and career_rec.get("avg") is not None:
+            wb = float(career_rec["balls"]) / (float(career_rec["balls"]) + 80.0)
+            b_avg_prior = 14.0 if is_pure_bowl_role else bench_avg
+            b_sr_prior = (bench_sr * 0.85) if is_pure_bowl_role else bench_sr
+            p_av = wb * min(75.0, float(career_rec["avg"])) + (1.0 - wb) * b_avg_prior
+            p_sr = wb * float(career_rec.get("sr", b_sr_prior)) + (1.0 - wb) * b_sr_prior
+            bat_sc = round(max(20.0, min(92.0, 52.0 + (p_av - bench_avg) * 0.9 + (p_sr - bench_sr) * 0.35)), 2)
+            b_power = bat_sc
+        elif is_pure_bowl_role and exp_bf < 45.0:
+            bat_sc = 32.0
+            b_power = 32.0
+        elif is_pure_bowl_role:
+            bat_sc = 40.0
+            b_power = 40.0
+        else:
+            bat_sc = 54.0
+            b_power = 54.0
+        spear = float(rec.get("spearhead_bowl") or rec.get("bowl_score") or 55.0)
+        xw = float(rec.get("xw_bowl") or rec.get("bowl_score") or 55.0)
+        clu_bw = float(rec.get("clutch_death_bowl") or rec.get("bowl_score") or 55.0)
         bowl_sc = float(rec.get("bowl_score") or 55.0)
         return {
             "player_id": rec.get("id") or player.get("cricsheet_id") or player.get("id"),
             "name": rec.get("name") or player.get("name"),
             "bat_score": bat_sc,
             "bowl_score": bowl_sc,
-            "b_power": round(0.35 * acc + 0.35 * dep_b + 0.30 * clu_b, 2),
+            "b_power": b_power,
             "bw_power": round(0.35 * spear + 0.35 * xw + 0.30 * clu_bw, 2),
             "bowling_style": rec.get("bowling_style") or player.get("bowling_style") or "RF",
-            "batting_style": rec.get("batting_style") or player.get("batting_hand") or "right",
+            "batting_style": rec.get("batting_style") or player.get("batting_style") or player.get("batting_hand") or "right",
             "role": rec.get("player_role") or player.get("role") or "BATTER",
         }
 
@@ -745,6 +781,10 @@ def compute_stage3_xi_score_features(
 
     for idx, p in enumerate(bat_xi[:9]):
         pid_c = str(p.get("render_id") or p.get("cricsheet_id") or p.get("id") or "")
+        if pid_c not in train_bat_adapt and p.get("name"):
+            resolved_r = _resolve_render_player_record(p, render_fmt, players_cache)
+            if resolved_r and resolved_r.get("id"):
+                pid_c = str(resolved_r["id"])
         fb_bat = train_bat_adapt.get(pid_c)
         if fb_bat and fb_bat.get("balls"):
             wb = float(fb_bat["balls"]) / (float(fb_bat["balls"]) + 90.0)
