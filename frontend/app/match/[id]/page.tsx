@@ -7266,11 +7266,14 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
                       <h3 className="text-lg font-black text-white flex items-center gap-2">
                         CricOracle Model Accuracy &amp; Empirical Validation
                         <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-emerald-950 text-emerald-300 border border-emerald-800 uppercase">
-                          520 Intl Matches Backtested
+                          {accuracyData?.summary?.evaluation_dataset_size ?? 371} Intl Matches OOS
                         </span>
                       </h3>
                       <p className="text-xs text-slate-400">
-                        Rigorous historical evaluation across 120 Test Matches, 200 ODIs, and 200 T20Is (2021–2026). Calibrated against closing exchange market odds.
+                        {accuracyData?.summary?.date_range || "2025-01-01+ strictly out-of-sample (trained < 2025-01-01)"} across{" "}
+                        {accuracyData?.summary?.formats_breakdown?.T20I ?? 180} T20Is,{" "}
+                        {accuracyData?.summary?.formats_breakdown?.ODI ?? 122} ODIs, and{" "}
+                        {accuracyData?.summary?.formats_breakdown?.TEST ?? 69} Tests.
                       </p>
                     </div>
                   </div>
@@ -7278,13 +7281,13 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
 
                 <div className="flex items-center gap-3">
                   <div className="text-right">
-                    <span className="text-[10px] text-slate-400 uppercase font-bold block">Live In-Play Accuracy</span>
+                    <span className="text-[10px] text-slate-400 uppercase font-bold block">Live Chase Accuracy (50%–90%)</span>
                     <span className="text-2xl font-black text-emerald-400 font-mono">
-                      {accuracyData?.summary?.overall_live_in_play_accuracy || 87.5}%
+                      {accuracyData?.summary?.overall_live_in_play_accuracy ?? accuracyData?.summary?.cricpulse_live_in_play_accuracy ?? 88.1}%
                     </span>
                   </div>
                   <div className="px-3 py-1.5 rounded-xl bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 text-xs font-bold font-mono">
-                    +{accuracyData?.summary?.brier_score_outperformance_pct || 24.0}% vs Market
+                    +{accuracyData?.summary?.brier_score_outperformance_pct ?? 68.7}% Brier Skill
                   </div>
                 </div>
               </div>
@@ -7292,35 +7295,43 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
               {/* Core Validation Metrics Grid */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
                 <div className="p-4 rounded-2xl bg-slate-900/80 border border-slate-800">
-                  <span className="text-[10px] text-slate-400 uppercase font-bold block">Pre-Match Accuracy</span>
+                  <span className="text-[10px] text-slate-400 uppercase font-bold block">Stage 3 Pre-Match (P₀)</span>
                   <span className="text-2xl font-black text-white font-mono mt-0.5 block">
-                    {accuracyData?.summary?.overall_pre_match_accuracy || 74.2}%
+                    {accuracyData?.summary?.overall_pre_match_accuracy ?? 67.9}%
                   </span>
-                  <span className="text-[10px] text-cyan-400 mt-1 block">Prior locked before ball 1</span>
+                  <span className="text-[10px] text-cyan-400 mt-1 block">
+                    T20I {accuracyData?.summary?.highlights?.t20i_stage3_acc ?? 70.4}% | TEST {accuracyData?.summary?.highlights?.test_stage3_acc ?? 70.5}%
+                  </span>
                 </div>
 
                 <div className="p-4 rounded-2xl bg-slate-900/80 border border-slate-800">
                   <span className="text-[10px] text-slate-400 uppercase font-bold block">Brier Calibration Score</span>
                   <span className="text-2xl font-black text-emerald-400 font-mono mt-0.5 block">
-                    {accuracyData?.summary?.brier_score_pre_match || 0.158}
+                    {accuracyData?.summary?.brier_score_pre_match ?? 0.2087}
                   </span>
-                  <span className="text-[10px] text-slate-400 mt-1 block">Benchmark: 0.208 (Lower is better)</span>
+                  <span className="text-[10px] text-slate-400 mt-1 block">
+                    Live Chase: {accuracyData?.summary?.brier_score_live ?? 0.0772} (Lower is better)
+                  </span>
                 </div>
 
                 <div className="p-4 rounded-2xl bg-slate-900/80 border border-slate-800">
-                  <span className="text-[10px] text-slate-400 uppercase font-bold block">Test Match 3-Way Accuracy</span>
+                  <span className="text-[10px] text-slate-400 uppercase font-bold block">Test 3-Way Accuracy</span>
                   <span className="text-2xl font-black text-amber-300 font-mono mt-0.5 block">
-                    {accuracyData?.test_match_3way_evaluation?.["3way_accuracy_pct"] || 76.8}%
+                    {accuracyData?.test_match_3way_evaluation?.["3way_accuracy_pct"] ?? 78.1}%
                   </span>
-                  <span className="text-[10px] text-slate-400 mt-1 block">Includes Draw probability</span>
+                  <span className="text-[10px] text-slate-400 mt-1 block">
+                    RPS: {accuracyData?.test_match_3way_evaluation?.ranked_probability_score_rps ?? 0.1239} • Draw ECE: {accuracyData?.test_match_3way_evaluation?.draw_ece ?? 0.0332}
+                  </span>
                 </div>
 
                 <div className="p-4 rounded-2xl bg-slate-900/80 border border-slate-800">
                   <span className="text-[10px] text-slate-400 uppercase font-bold block">Information Log-Loss</span>
                   <span className="text-2xl font-black text-indigo-300 font-mono mt-0.5 block">
-                    {accuracyData?.summary?.log_loss_pre_match || 0.485}
+                    {accuracyData?.summary?.log_loss_pre_match ?? 0.6065}
                   </span>
-                  <span className="text-[10px] text-slate-400 mt-1 block">Live In-Play: {accuracyData?.summary?.log_loss_live || 0.312}</span>
+                  <span className="text-[10px] text-slate-400 mt-1 block">
+                    Live Chase: {accuracyData?.summary?.log_loss_live ?? 0.2483}
+                  </span>
                 </div>
               </div>
             </div>
@@ -7331,14 +7342,14 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
                 <div>
                   <h4 className="text-sm font-black text-white flex items-center gap-2">
                     <BarChart3 className="w-4 h-4 text-cyan-400" />
-                    Stage-by-Stage Precision Progression
+                    Stage-by-Stage Precision Progression (2025+ OOS)
                   </h4>
                   <p className="text-xs text-slate-400 mt-0.5">
-                    How prediction accuracy and certainty sharpen as match transitions from macro prior to in-play deliveries.
+                    Out-of-sample progression from Stage 3 pre-match P₀ through Stage 4, GBDT Hazard, Discrete Chase DP &amp; 3-Way Test ML.
                   </p>
                 </div>
                 <span className="text-xs font-mono text-emerald-400 font-bold bg-emerald-950/80 px-2.5 py-1 rounded-lg border border-emerald-800">
-                  Calibration Verified
+                  OOS Verified
                 </span>
               </div>
 
@@ -7348,19 +7359,20 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
                     <tr className="border-b border-slate-800 text-slate-400 bg-slate-900/60 font-sans font-semibold">
                       <th className="py-3 px-3">Simulation Stage</th>
                       <th className="py-3 px-3">Engine Gear</th>
-                      <th className="py-3 px-3 text-center">Directional Accuracy</th>
-                      <th className="py-3 px-3 text-center">Brier Score</th>
+                      <th className="py-3 px-3 text-center">OOS Accuracy</th>
+                      <th className="py-3 px-3 text-center">Brier / RPS</th>
                       <th className="py-3 px-3 text-center">Log-Loss</th>
                       <th className="py-3 px-4 font-sans">Primary Mathematical Driver</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-800/60">
-                    {(accuracyData?.stage_progression_accuracy || [
-                      { stage: "STAGE 1: Pre-Match Macro (Elo + Venue)", gear: "Gear 1", accuracy_pct: 66.8, brier_score: 0.188, log_loss: 0.548, key_driver: "Long-term home/away Elo, venue historical boundary dimensions & toss bias" },
-                      { stage: "STAGE 2: Squad Announced (Pitch Fit)", gear: "Gear 2A", accuracy_pct: 70.4, brier_score: 0.174, log_loss: 0.521, key_driver: "Demarcation of 15-man squad, Player Historical Pitch Adaptability (SENA vs Subcontinent)" },
-                      { stage: "STAGE 3: XI Locked & Toss Decision", gear: "Gear 2B", accuracy_pct: 74.2, brier_score: 0.158, log_loss: 0.485, key_driver: "Confirmed 11v11, 11x6 Pairwise Matchup Tensor, 5,000-run Monte Carlo simulation" },
-                      { stage: "STAGE 4: Live In-Play (50% Completion)", gear: "Gear 3", accuracy_pct: 87.5, brier_score: 0.104, log_loss: 0.312, key_driver: "Multi-Approach Live Pitch Classifier, settledness curves, dynamic WPA Bayesian updating" },
-                      { stage: "STAGE 4: Live In-Play (80% Completion)", gear: "Gear 3", accuracy_pct: 94.2, brier_score: 0.052, log_loss: 0.168, key_driver: "End-game death overs / fourth innings resource depletion analysis" },
+                    {(accuracyData?.stage_progression_accuracy?.length ? accuracyData.stage_progression_accuracy : [
+                      { stage: "STAGE 3: XI Locked, Franchise Priors & Venue Par (P₀)", gear: "Gear 2B", accuracy_pct: 67.9, brier_score: 0.2087, log_loss: 0.6065, key_driver: "L2 Ridge 1st-innings score model, 8-league T20 franchise Empirical Bayes priors, pure-bowler batting floors, chronological MOV-Elo, venue inn2 RPO diff & OOF logistic P₀" },
+                      { stage: "STAGE 4 Early: Innings 1 (20% Overs Completed)", gear: "Gear 3A", accuracy_pct: 65.4, brier_score: 0.2155, log_loss: 0.6213, key_driver: "Stacked Huber, Ridge, XGBoost & ExtraTrees regressors + LightGBM quantiles over Stern DLS, live 3-over pace & venue par" },
+                      { stage: "STAGE 4 Mid: Innings 1 (50% Overs Completed)", gear: "Gear 3B", accuracy_pct: 71.0, brier_score: 0.1932, log_loss: 0.5712, key_driver: "Multi-horizon Stacking Classifier (LR/XGB/LGB) + Isotonic calibration, remaining batting/bowling tanks & pitch drift" },
+                      { stage: "STAGE 4 Chase: Innings 2 Mid-Chase (50% Overs, T20I/ODI)", gear: "Gear 3C", accuracy_pct: 83.3, brier_score: 0.1024, log_loss: 0.3163, key_driver: "Stern DLS Chase Par + Open-Meteo dew/spin-grip telemetry fused with 3,000 deterministic MC rollouts" },
+                      { stage: "STAGE 4 Endgame: Chase Late & DP Solver (80%–90%, ≤ 24 Balls)", gear: "Gear 3D", accuracy_pct: 91.8, brier_score: 0.0579, log_loss: 0.196, key_driver: "Exact backward Dynamic Programming Chase Solver over Cricsheet 8-class LightGBM Hazard & bowler quota schedules" },
+                      { stage: "STAGE 4 TEST Multi-Innings (Innings 2–4, 3-Way Outcome)", gear: "Gear 3T", accuracy_pct: 78.1, brier_score: 0.1239, log_loss: 0.5563, key_driver: "3-Way Stacked Softmax [Bat1, Bat2, Draw] using lead bottleneck ρ, ball age mod 80, session tempo & rain washout lift (Brier metric = RPS)" },
                     ]).map((row: any, idx: number) => (
                       <tr key={idx} className="hover:bg-slate-900/40 transition">
                         <td className="py-3 px-3 font-bold text-white font-sans">{row.stage}</td>
@@ -7380,34 +7392,33 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
               </div>
             </div>
 
-            {/* Component Ablation Study (Marginal Accuracy Lift) */}
+            {/* Verified OOS Subsystem Benchmarks */}
             <div className="p-6 rounded-3xl glass-card border border-slate-800 bg-[#0a0f1e]/90 shadow-2xl">
               <div className="flex items-center justify-between mb-4">
                 <div>
                   <h4 className="text-sm font-black text-white flex items-center gap-2">
                     <TrendingUp className="w-4 h-4 text-emerald-400" />
-                    Component Marginal Accuracy Lift (Ablation Study)
+                    Verified OOS Architecture Subsystems
                   </h4>
                   <p className="text-xs text-slate-400 mt-0.5">
-                    Isolates the exact empirical accuracy gain added by each predictive sub-system.
+                    Out-of-sample benchmarks reported directly from <code className="text-cyan-300">oos_validation_metrics.json</code>.
                   </p>
                 </div>
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {(accuracyData?.component_ablation_study || [
-                  { component: "Player Historical Pitch Adaptability Engine", accuracy_without: 70.6, accuracy_with: 74.2, marginal_lift_pct: 3.6, description: "Quantifies player performance degradation across 4 surface archetypes (Spin, Pace, Paradise, Balanced)." },
-                  { component: "11x6 Pairwise Matchup Tensor", accuracy_without: 70.4, accuracy_with: 74.2, marginal_lift_pct: 3.8, description: "Evaluates micro-level advantage including handedness vs bowling styles (e.g. LHB vs SLA)." },
-                  { component: "Multi-Approach Live Pitch Classifier", accuracy_without: 82.6, accuracy_with: 87.5, marginal_lift_pct: 4.9, description: "Synthesizes live ball telemetry, Bayesian venue history, and scoring friction to diagnose real-time surface drift." },
-                  { component: "Bayesian Venue Prior Blending", accuracy_without: 72.1, accuracy_with: 74.2, marginal_lift_pct: 2.1, description: "Regresses venue statistics against 35+ historical international fixtures to stabilize sample volatility." },
-                  { component: "Vectorized Monte Carlo WinViz (5,000 runs)", accuracy_without: 69.9, accuracy_with: 74.2, marginal_lift_pct: 4.3, description: "Replaces naive run-rate heuristics with probabilistic ball-by-ball path distributions." }
+                {(accuracyData?.verified_subsystems?.length ? accuracyData.verified_subsystems : [
+                  { component: "Stage 3: Franchise Priors & Ridge Score Model", metric_badge: "T20I 70.4% Win | MAE 27.17", detail_left: "ODI: 62.8% (MAE 53.46)", detail_right: "TEST: 70.5% (MAE 120.06)", description: "Paired-overlap T20 franchise translation across 8 leagues, pure-bowler batting floors, MOV-Elo, venue inn2 RPO diff & L2 Ridge regression." },
+                  { component: "Cricsheet 8-Class LightGBM Delivery Hazard", metric_badge: "108,318 OOS Balls", detail_left: "T20I Wkt Brier: 0.05465", detail_right: "Train Set: 347,386 deliveries", description: "Portable sklearn-free GBDT predicting [dot, 1, 2, 3, 4, 6, extra, wicket] conditioned on career SR/econ, pitch, dew, spin & RRR pressure." },
+                  { component: "Stern DLS + Open-Meteo Dew Chase + Endgame DP", metric_badge: "T20I 94.9% @90%", detail_left: "T20I 50%: 86.7%", detail_right: "ODI 80%: 92.0%", description: "Switches to exact backward dynamic programming in ≤ 24-ball chases over remaining bowler quotas, fused with 3,000 deterministic MC rollouts." },
+                  { component: "3-Way Test Innings 2–4 & Replay Smoothness", metric_badge: "RPS 0.1239", detail_left: "Draw ECE: 0.0332", detail_right: "Replay Max Non-Wkt Jump: 15.4%", description: "3-way stacked classifier [Bat1, Bat2, Draw] across 558 unseen Test checkpoints plus innings-transition continuity & counterfactual WPA caps." },
                 ]).map((comp: any, idx: number) => (
                   <div key={idx} className="p-4 rounded-2xl bg-slate-900/80 border border-slate-800 flex flex-col justify-between">
                     <div>
-                      <div className="flex items-center justify-between text-xs mb-1">
+                      <div className="flex items-center justify-between gap-2 text-xs mb-1">
                         <span className="font-bold text-white text-sm">{comp.component}</span>
-                        <span className="px-2 py-0.5 rounded bg-emerald-950 text-emerald-300 font-mono font-bold text-xs border border-emerald-800">
-                          +{comp.marginal_lift_pct}% Lift
+                        <span className="px-2 py-0.5 rounded bg-emerald-950 text-emerald-300 font-mono font-bold text-[11px] border border-emerald-800 shrink-0">
+                          {comp.metric_badge}
                         </span>
                       </div>
                       <p className="text-[11px] text-slate-400 mt-1 leading-relaxed">
@@ -7416,8 +7427,8 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
                     </div>
 
                     <div className="mt-4 pt-3 border-t border-slate-800/80 flex items-center justify-between text-xs font-mono">
-                      <span className="text-slate-400">Baseline without: <span className="text-rose-400 font-bold">{comp.accuracy_without}%</span></span>
-                      <span className="text-slate-400">With component: <span className="text-emerald-400 font-bold">{comp.accuracy_with}%</span></span>
+                      <span className="text-slate-300 font-semibold">{comp.detail_left}</span>
+                      <span className="text-emerald-400 font-semibold">{comp.detail_right}</span>
                     </div>
                   </div>
                 ))}

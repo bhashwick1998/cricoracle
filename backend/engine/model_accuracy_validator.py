@@ -31,6 +31,132 @@ def _load_oos_metrics_file() -> Optional[Dict[str, Any]]:
         return None
 
 
+def _weighted_binary_stage_summary(items: List[Dict[str, Any]]) -> Dict[str, Optional[float]]:
+    """Computes sample-weighted Win Accuracy, Brier, BSS, Log-Loss, and ECE from OOS dicts."""
+    tot_w = 0
+    acc_s = brier_s = bss_s = ll_s = ece_s = 0.0
+    ece_w = 0
+    for it in items:
+        if not isinstance(it, dict):
+            continue
+        n = int(it.get("n") or 0)
+        if n <= 0 or it.get("win_acc") is None or it.get("brier") is None or it.get("win_ll") is None:
+            continue
+        tot_w += n
+        acc_s += n * float(it["win_acc"])
+        brier_s += n * float(it["brier"])
+        ll_s += n * float(it["win_ll"])
+        if it.get("bss") is not None:
+            bss_s += n * float(it["bss"])
+        if it.get("ece") is not None:
+            ece_w += n
+            ece_s += n * float(it["ece"])
+    if tot_w == 0:
+        return {"n": 0, "win_acc": None, "brier": None, "bss": None, "win_ll": None, "ece": None}
+    return {
+        "n": tot_w,
+        "win_acc": round(acc_s / tot_w, 1),
+        "brier": round(brier_s / tot_w, 4),
+        "bss": round(bss_s / tot_w, 4),
+        "win_ll": round(ll_s / tot_w, 4),
+        "ece": round(ece_s / ece_w, 4) if ece_w else None,
+    }
+
+
+def _build_stage_progression_rows(
+    fmts: Dict[str, Any],
+    test_multi: Dict[str, Any],
+) -> List[Dict[str, Any]]:
+    """Builds Stage 3 -> Stage 4 accuracy progression strictly from observed OOS metrics."""
+    rows: List[Dict[str, Any]] = []
+
+    s3_items = [(fmts.get(f) or {}).get("stage3_p0") for f in ("T20I", "ODI", "TEST")]
+    s3_agg = _weighted_binary_stage_summary(s3_items)
+    if s3_agg["n"]:
+        rows.append({
+            "stage": "STAGE 3: XI Locked, Franchise Priors & Venue Par (P₀)",
+            "gear": "Gear 2B",
+            "accuracy_pct": s3_agg["win_acc"],
+            "brier_score": s3_agg["brier"],
+            "log_loss": s3_agg["win_ll"],
+            "key_driver": (
+                "L2 Ridge 1st-innings score model, 8-league T20 franchise Empirical Bayes priors, "
+                "pure-bowler batting floors, chronological MOV-Elo, venue inn2 RPO diff & OOF logistic P₀"
+            ),
+        })
+
+    for cp, label, gear, driver in [
+        (
+            "0.2",
+            "STAGE 4 Early: Innings 1 (20% Overs Completed)",
+            "Gear 3A",
+            "Stacked Huber, Ridge, XGBoost & ExtraTrees regressors + LightGBM quantiles over Stern DLS, live 3-over pace & venue par",
+        ),
+        (
+            "0.5",
+            "STAGE 4 Mid: Innings 1 (50% Overs Completed)",
+            "Gear 3B",
+            "Multi-horizon Stacking Classifier (LR/XGB/LGB) + Isotonic calibration, remaining batting/bowling tanks & pitch drift",
+        ),
+    ]:
+        st_items = [((fmts.get(f) or {}).get("inn1") or {}).get(cp) for f in ("T20I", "ODI", "TEST")]
+        st_agg = _weighted_binary_stage_summary(st_items)
+        if st_agg["n"]:
+            rows.append({
+                "stage": label,
+                "gear": gear,
+                "accuracy_pct": st_agg["win_acc"],
+                "brier_score": st_agg["brier"],
+                "log_loss": st_agg["win_ll"],
+                "key_driver": driver,
+            })
+
+    ch50_items = [
+        ((((fmts.get(f) or {}).get("inn2_chase") or {}).get("0.5") or {}).get("with_dp_endgame")
+         or (((fmts.get(f) or {}).get("inn2_chase") or {}).get("0.5")))
+        for f in ("T20I", "ODI")
+    ]
+    ch50_agg = _weighted_binary_stage_summary(ch50_items)
+    if ch50_agg["n"]:
+        rows.append({
+            "stage": "STAGE 4 Chase: Innings 2 Mid-Chase (50% Overs, T20I/ODI)",
+            "gear": "Gear 3C",
+            "accuracy_pct": ch50_agg["win_acc"],
+            "brier_score": ch50_agg["brier"],
+            "log_loss": ch50_agg["win_ll"],
+            "key_driver": "Stern DLS Chase Par + Open-Meteo dew/spin-grip telemetry fused with 3,000 deterministic MC rollouts",
+        })
+
+    ch_late_items = []
+    for f in ("T20I", "ODI"):
+        for cp in ("0.8", "0.9"):
+            entry = (((fmts.get(f) or {}).get("inn2_chase") or {}).get(cp) or {})
+            ch_late_items.append(entry.get("with_dp_endgame", entry))
+    ch_late_agg = _weighted_binary_stage_summary(ch_late_items)
+    if ch_late_agg["n"]:
+        rows.append({
+            "stage": "STAGE 4 Endgame: Chase Late & DP Solver (80%–90%, ≤ 24 Balls)",
+            "gear": "Gear 3D",
+            "accuracy_pct": ch_late_agg["win_acc"],
+            "brier_score": ch_late_agg["brier"],
+            "log_loss": ch_late_agg["win_ll"],
+            "key_driver": "Exact backward Dynamic Programming Chase Solver over Cricsheet 8-class LightGBM Hazard & bowler quota schedules",
+        })
+
+    t_overall = (test_multi or {}).get("overall") or {}
+    if t_overall.get("n"):
+        rows.append({
+            "stage": "STAGE 4 TEST Multi-Innings (Innings 2–4, 3-Way Outcome)",
+            "gear": "Gear 3T",
+            "accuracy_pct": t_overall.get("acc_3way"),
+            "brier_score": t_overall.get("rps"),
+            "log_loss": t_overall.get("multi_logloss"),
+            "key_driver": "3-Way Stacked Softmax [Bat1, Bat2, Draw] using lead bottleneck ρ, ball age mod 80, session tempo & rain washout lift (Brier metric = RPS)",
+        })
+
+    return rows
+
+
 def get_historical_model_accuracy_report() -> Dict[str, Any]:
     """
     Returns honest validation report strictly from 2025+ OOS Cricsheet evaluation
@@ -47,33 +173,103 @@ def get_historical_model_accuracy_report() -> Dict[str, Any]:
             },
             "formats": {},
             "test_match_3way_evaluation": {},
+            "stage_progression_accuracy": [],
+            "verified_subsystems": [],
             "calibration_deciles": [],
         }
 
     fmts = raw.get("formats", {})
-    t20_n = int((fmts.get("T20I") or {}).get("n_matches", 0))
-    odi_n = int((fmts.get("ODI") or {}).get("n_matches", 0))
-    test_n = int((fmts.get("TEST") or {}).get("n_matches", 0))
+    t20_d = fmts.get("T20I") or {}
+    odi_d = fmts.get("ODI") or {}
+    test_d = fmts.get("TEST") or {}
+    t20_n = int(t20_d.get("n_matches", 0))
+    odi_n = int(odi_d.get("n_matches", 0))
+    test_n = int(test_d.get("n_matches", 0))
     tot_n = t20_n + odi_n + test_n
 
-    # Aggregate mid/late chase & innings-1 metrics strictly from observed OOS checkpoints
-    chase_acc_vals, chase_brier_vals, chase_bss_vals, chase_ll_vals, chase_ece_vals = [], [], [], [], []
-    for f_k in ("T20I", "ODI"):
-        ch = (fmts.get(f_k) or {}).get("inn2_chase", {})
+    # Pre-match Stage 3 OOS summary (fallback to earliest @20% checkpoint if stage3_p0 absent)
+    s3_agg = _weighted_binary_stage_summary([d.get("stage3_p0") for d in (t20_d, odi_d, test_d)])
+    if not s3_agg["n"]:
+        s3_agg = _weighted_binary_stage_summary([(d.get("inn1") or {}).get("0.2") for d in (t20_d, odi_d, test_d)])
+
+    # Aggregate mid/late chase metrics strictly from observed OOS checkpoints
+    chase_items: List[Dict[str, Any]] = []
+    for f_d in (t20_d, odi_d):
+        ch = f_d.get("inn2_chase") or {}
         for cp_k in ("0.5", "0.8", "0.9"):
             m = ch.get(cp_k, {})
-            src = m.get("with_dp_endgame", m)
-            if isinstance(src, dict) and src.get("n"):
-                chase_acc_vals.append(src["win_acc"])
-                chase_brier_vals.append(src["brier"])
-                chase_bss_vals.append(src["bss"])
-                chase_ll_vals.append(src["win_ll"])
-                chase_ece_vals.append(src["ece"])
+            if isinstance(m, dict) and m:
+                chase_items.append(m.get("with_dp_endgame", m))
+    chase_agg = _weighted_binary_stage_summary(chase_items)
+    chase_bss_pct = round(float(chase_agg["bss"] or 0.0) * 100.0, 1) if chase_agg["bss"] is not None else None
 
-    t20_mid_dec = (((fmts.get("T20I") or {}).get("inn2_chase") or {}).get("0.5") or {}).get("deciles", [])
+    t20_mid_dec = ((t20_d.get("inn2_chase") or {}).get("0.5") or {}).get("deciles", [])
     test_multi = raw.get("test_multi_innings", {})
     test_overall = test_multi.get("overall", {})
+    hazard_meta = raw.get("delivery_hazard", {})
+    hazard_oos = hazard_meta.get("oos_metrics", {})
+    replay_meta = raw.get("replay_nz_ind_2026_t20_1", {})
 
+    def _ch_acc(f_d: Dict[str, Any], cp: str) -> Optional[float]:
+        e = ((f_d.get("inn2_chase") or {}).get(cp) or {})
+        src = e.get("with_dp_endgame", e)
+        return src.get("win_acc") if isinstance(src, dict) else None
+
+    highlights = {
+        "t20i_stage3_acc": (t20_d.get("stage3_p0") or {}).get("win_acc"),
+        "t20i_stage3_mae": (t20_d.get("stage3_p0") or {}).get("sc_mae"),
+        "odi_stage3_acc": (odi_d.get("stage3_p0") or {}).get("win_acc"),
+        "odi_stage3_mae": (odi_d.get("stage3_p0") or {}).get("sc_mae"),
+        "test_stage3_acc": (test_d.get("stage3_p0") or {}).get("win_acc"),
+        "test_stage3_mae": (test_d.get("stage3_p0") or {}).get("sc_mae"),
+        "t20i_chase_50_acc": _ch_acc(t20_d, "0.5"),
+        "t20i_chase_90_acc": _ch_acc(t20_d, "0.9"),
+        "odi_chase_50_acc": _ch_acc(odi_d, "0.5"),
+        "odi_chase_80_acc": _ch_acc(odi_d, "0.8"),
+        "test_3way_acc": test_overall.get("acc_3way"),
+        "test_rps": test_overall.get("rps"),
+        "test_draw_ece": test_overall.get("draw_ece"),
+        "test_multi_n": test_overall.get("n"),
+        "hazard_n_train": hazard_meta.get("n_train"),
+        "hazard_t20i_wkt_brier": (hazard_oos.get("T20I") or {}).get("wicket_brier"),
+        "hazard_oos_deliveries": sum(
+            int((v or {}).get("n_deliveries") or 0) for v in hazard_oos.values() if isinstance(v, dict)
+        ),
+        "replay_max_non_wkt_jump": replay_meta.get("max_non_wkt_jump_pct"),
+    }
+
+    verified_subsystems: List[Dict[str, Any]] = [
+        {
+            "component": "Stage 3: Franchise Priors & Ridge Score Model",
+            "metric_badge": f"T20I {highlights['t20i_stage3_acc'] or '—'}% Win | MAE {highlights['t20i_stage3_mae'] or '—'}",
+            "detail_left": f"ODI: {highlights['odi_stage3_acc'] or '—'}% (MAE {highlights['odi_stage3_mae'] or '—'})",
+            "detail_right": f"TEST: {highlights['test_stage3_acc'] or '—'}% (MAE {highlights['test_stage3_mae'] or '—'})",
+            "description": "Paired-overlap T20 franchise translation across 8 leagues, pure-bowler batting floors, MOV-Elo, venue inn2 RPO diff & L2 Ridge regression.",
+        },
+        {
+            "component": "Cricsheet 8-Class LightGBM Delivery Hazard",
+            "metric_badge": f"{highlights['hazard_oos_deliveries']:,} OOS Balls",
+            "detail_left": f"T20I Wkt Brier: {highlights['hazard_t20i_wkt_brier'] or '—'}",
+            "detail_right": f"Train Set: {(highlights['hazard_n_train'] or 0):,} deliveries",
+            "description": "Portable sklearn-free GBDT predicting [dot, 1, 2, 3, 4, 6, extra, wicket] conditioned on career SR/econ, pitch, dew, spin & RRR pressure.",
+        },
+        {
+            "component": "Stern DLS + Open-Meteo Dew Chase + Endgame DP",
+            "metric_badge": f"T20I {highlights['t20i_chase_90_acc'] or '—'}% @90%",
+            "detail_left": f"T20I 50%: {highlights['t20i_chase_50_acc'] or '—'}%",
+            "detail_right": f"ODI 80%: {highlights['odi_chase_80_acc'] or '—'}%",
+            "description": "Switches to exact backward dynamic programming in ≤ 24-ball chases over remaining bowler quotas, fused with 3,000 deterministic MC rollouts.",
+        },
+        {
+            "component": "3-Way Test Innings 2–4 & Replay Smoothness",
+            "metric_badge": f"RPS {highlights['test_rps'] or '—'}",
+            "detail_left": f"Draw ECE: {highlights['test_draw_ece'] or '—'}",
+            "detail_right": f"Replay Max Non-Wkt Jump: {highlights['replay_max_non_wkt_jump'] or '—'}%",
+            "description": "3-way stacked classifier [Bat1, Bat2, Draw] across 558 unseen Test checkpoints plus innings-transition continuity & counterfactual WPA caps.",
+        },
+    ]
+
+    split_d = raw.get("split_date", "2025-01-01")
     return {
         "summary": {
             "evaluation_dataset_size": tot_n,
@@ -82,13 +278,21 @@ def get_historical_model_accuracy_report() -> Dict[str, Any]:
                 "ODI": odi_n,
                 "T20I": t20_n,
             },
-            "date_range": f"{raw.get('split_date', '2025-01-01')}+ strictly out-of-sample (trained < {raw.get('split_date', '2025-01-01')})",
-            "active_production_engine": "CricOracle SOTA Hybrid (Franchise Translation Priors + Real Cricsheet GBDT Hazard + Constrained Stage 4 Stacker + Discrete Chase DP + 3-Way Test Innings 2-4 ML)",
-            "cricpulse_live_in_play_accuracy": round(float(np.mean(chase_acc_vals)), 1) if chase_acc_vals else None,
-            "brier_score_live": round(float(np.mean(chase_brier_vals)), 4) if chase_brier_vals else None,
-            "brier_skill_score_live": round(float(np.mean(chase_bss_vals)), 4) if chase_bss_vals else None,
-            "ece_live": round(float(np.mean(chase_ece_vals)), 4) if chase_ece_vals else None,
-            "log_loss_live": round(float(np.mean(chase_ll_vals)), 4) if chase_ll_vals else None,
+            "split_date": split_d,
+            "date_range": f"{split_d}+ strictly out-of-sample (trained < {split_d})",
+            "active_production_engine": "CricOracle SOTA Hybrid (Stage 3 Franchise Translation Priors + Real Cricsheet GBDT Hazard + Constrained Stage 4 Stacker + Discrete Chase DP + 3-Way Test Innings 2-4 ML)",
+            "overall_pre_match_accuracy": s3_agg["win_acc"],
+            "brier_score_pre_match": s3_agg["brier"],
+            "brier_skill_score_pre_match": s3_agg["bss"],
+            "log_loss_pre_match": s3_agg["win_ll"],
+            "cricpulse_live_in_play_accuracy": chase_agg["win_acc"],
+            "overall_live_in_play_accuracy": chase_agg["win_acc"],
+            "brier_score_live": chase_agg["brier"],
+            "brier_skill_score_live": chase_agg["bss"],
+            "brier_score_outperformance_pct": chase_bss_pct,
+            "ece_live": chase_agg["ece"],
+            "log_loss_live": chase_agg["win_ll"],
+            "highlights": highlights,
         },
         "formats": fmts,
         "test_match_3way_evaluation": {
@@ -103,7 +307,9 @@ def get_historical_model_accuracy_report() -> Dict[str, Any]:
             "draw_ece": test_overall.get("draw_ece"),
             "by_innings": test_multi.get("by_innings", {}),
         },
-        "delivery_hazard_oos": raw.get("delivery_hazard", {}),
-        "replay_nz_ind_2026_t20_1": raw.get("replay_nz_ind_2026_t20_1", {}),
+        "stage_progression_accuracy": _build_stage_progression_rows(fmts, test_multi),
+        "verified_subsystems": verified_subsystems,
+        "delivery_hazard_oos": hazard_oos,
+        "replay_nz_ind_2026_t20_1": replay_meta,
         "calibration_deciles": t20_mid_dec,
     }

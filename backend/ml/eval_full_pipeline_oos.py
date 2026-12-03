@@ -294,6 +294,7 @@ def run_full_oos_evaluation(
             continue
         rfmt = "TEST" if fmt == "TEST" else ("ODI" if fmt == "ODI" else "T20")
         p_cache = _load_players_cache(rfmt)
+        s3_metrics: Dict[str, List[Any]] = {"y_w": [], "p_w": [], "y_s": [], "p_s": [], "lo": [], "hi": []}
         metrics1 = {cp: {"y_w": [], "p_w": [], "y_s": [], "p_s": [], "lo": [], "hi": []} for cp in cps1}
         metrics2 = {cp: {"y_w": [], "p_w": [], "p_dp": []} for cp in cps2}
         t_multi_y: List[int] = []
@@ -361,6 +362,15 @@ def run_full_oos_evaluation(
                 p0_a = float(dual.get("p0_team_a", 50.0))
                 p0_b = float(dual.get("p0_team_b", 50.0))
                 p0_dec = max(0.02, min(0.98, p0_a / max(1.0, p0_a + p0_b)))
+                s3_a = dual.get("if_team_a_bats_first") or {}
+                if s3_a.get("projected_score") is not None:
+                    s3_metrics["y_s"].append(float(tot1))
+                    s3_metrics["p_s"].append(float(s3_a["projected_score"]))
+                    s3_metrics["lo"].append(float(s3_a.get("min_score", s3_a["projected_score"])))
+                    s3_metrics["hi"].append(float(s3_a.get("max_score", s3_a["projected_score"])))
+                if bat1_won is not None:
+                    s3_metrics["y_w"].append(int(bat1_won))
+                    s3_metrics["p_w"].append(float(p0_dec))
                 v_ctx = resolve_venue_dossier_context(ven or vkey, fmt)
                 v_meta = priors.get(fmt, {}).get("venues", {}).get(vkey, {})
                 hist_par = float(v_meta.get("mean") or priors.get(fmt, {}).get("overall_mean") or dual["if_team_a_bats_first"]["projected_score"])
@@ -509,7 +519,15 @@ def run_full_oos_evaluation(
                                             t_multi_by_inn[t_i + 1][1].append(pv)
                             inn_done[t_i] = t_sc
 
-        fmt_out: Dict[str, Any] = {"n_matches": n_matches, "inn1": {}, "inn2_chase": {}}
+        s3_ys, s3_ps, s3_lo, s3_hi = np.array(s3_metrics["y_s"]), np.array(s3_metrics["p_s"]), np.array(s3_metrics["lo"]), np.array(s3_metrics["hi"])
+        s3_out = compute_binary_calibration_metrics(np.array(s3_metrics["y_w"]), np.array(s3_metrics["p_w"]))
+        s3_out.update({
+            "n_sc": int(len(s3_ys)),
+            "sc_mae": round(float(np.mean(np.abs(s3_ys - s3_ps))), 2) if len(s3_ys) else None,
+            "sc_mape_acc": round(max(0.0, (1.0 - float(np.mean(np.abs(s3_ys - s3_ps) / np.maximum(1.0, s3_ys)))) * 100.0), 1) if len(s3_ys) else None,
+            "ci_cov": round(float(np.mean((s3_ys >= s3_lo) & (s3_ys <= s3_hi)) * 100.0), 1) if len(s3_ys) else None,
+        })
+        fmt_out: Dict[str, Any] = {"n_matches": n_matches, "stage3_p0": s3_out, "inn1": {}, "inn2_chase": {}}
         for cp, m in metrics1.items():
             ys, ps, lo, hi = np.array(m["y_s"]), np.array(m["p_s"]), np.array(m["lo"]), np.array(m["hi"])
             wm = compute_binary_calibration_metrics(np.array(m["y_w"]), np.array(m["p_w"]))

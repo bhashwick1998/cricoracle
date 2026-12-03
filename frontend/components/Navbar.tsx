@@ -5,9 +5,7 @@ import Link from "next/link";
 import {
   Radio,
   RotateCcw,
-  Sparkles,
-  Layers,
-  CheckCircle2,
+  Cpu,
   Menu,
   X,
   Lock,
@@ -16,6 +14,7 @@ import {
   BarChart3
 } from "lucide-react";
 import { useAdminAuth } from "@/lib/adminAuth";
+import ModelMethodologyModal from "@/components/ModelMethodologyModal";
 
 interface NavbarProps {
   onSync?: () => Promise<void>;
@@ -38,6 +37,7 @@ export default function Navbar({
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const { isAdmin, loginAdmin, logoutAdmin } = useAdminAuth();
   const [showAdminModal, setShowAdminModal] = useState(false);
+  const [showMethodologyModal, setShowMethodologyModal] = useState(false);
   const [adminUser, setAdminUser] = useState("");
   const [adminPass, setAdminPass] = useState("");
   const [adminError, setAdminError] = useState<string | null>(null);
@@ -117,6 +117,14 @@ export default function Navbar({
               <BarChart3 className="w-3.5 h-3.5 text-cyan-400" />
               <span>Analytics</span>
             </a>
+            <button
+              onClick={() => setShowMethodologyModal(true)}
+              title="View Model Architecture & OOS Accuracy"
+              className="hidden sm:flex px-2.5 py-1.5 rounded-xl transition items-center gap-1.5 text-xs font-semibold border border-slate-700/70 bg-slate-900/70 hover:bg-slate-800 text-slate-300 hover:text-white shadow-sm shrink-0"
+            >
+              <Cpu className="w-3.5 h-3.5 text-cyan-400" />
+              <span>Models</span>
+            </button>
             {/* Live Telemetry Pulse */}
             <div
               className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-semibold border ${
@@ -215,6 +223,19 @@ export default function Navbar({
               </div>
               <span className="w-1.5 h-1.5 rounded-full bg-cyan-400" />
             </a>
+            <button
+              onClick={() => {
+                setShowMethodologyModal(true);
+                setMobileMenuOpen(false);
+              }}
+              className="w-full px-3 py-2.5 rounded-xl transition flex items-center justify-between text-xs font-semibold bg-slate-900/80 text-slate-200 border border-slate-700/70"
+            >
+              <div className="flex items-center gap-2">
+                <Cpu className="w-3.5 h-3.5 text-cyan-400" />
+                <span>Models &amp; Methodology</span>
+              </div>
+              <span className="w-1.5 h-1.5 rounded-full bg-slate-400" />
+            </button>
           </div>
         )}
       </header>
@@ -270,6 +291,11 @@ export default function Navbar({
           </div>
         </div>
       )}
+
+      <ModelMethodologyModal
+        isOpen={showMethodologyModal}
+        onClose={() => setShowMethodologyModal(false)}
+      />
     </>
   );
 }

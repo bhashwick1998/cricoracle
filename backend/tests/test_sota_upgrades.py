@@ -160,8 +160,13 @@ class TestSotaUpgrades(unittest.TestCase):
         self.assertIn("test_match_3way_evaluation", rep)
         if rep["summary"].get("evaluation_dataset_size", 0) > 0:
             self.assertIsNotNone(rep["summary"].get("brier_skill_score_live"))
+            self.assertIsNotNone(rep["summary"].get("brier_score_outperformance_pct"))
+            self.assertIsNotNone(rep["summary"].get("overall_pre_match_accuracy"))
             self.assertIsNotNone(rep["summary"].get("ece_live"))
             self.assertIsNotNone(rep["test_match_3way_evaluation"].get("ranked_probability_score_rps"))
+            self.assertGreaterEqual(len(rep.get("stage_progression_accuracy", [])), 5)
+            self.assertEqual(len(rep.get("verified_subsystems", [])), 4)
+            self.assertIn("stage3_p0", rep["formats"]["T20I"])
 
 
 if __name__ == "__main__":
