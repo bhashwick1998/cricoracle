@@ -7,6 +7,7 @@ API hit conservation: Automatically suspends live polling during recognised matc
 (Lunch, Tea, Drinks, Innings Break, Stumps) to save quota.
 """
 
+import asyncio
 import os
 import logging
 import re
@@ -973,7 +974,7 @@ class CricApiSquadProvider:
             "UAE": "UAE", "OMA": "OMA", "CAN": "CAN"
         }
 
-        live_scores = self.fetch_live_senior_scores()
+        live_scores = await asyncio.to_thread(self.fetch_live_senior_scores)
         updated_matches = []
 
         for m in live_scores:
@@ -998,7 +999,7 @@ class CricApiSquadProvider:
             # When cricScore omits matchType / venue / toss, consult cached /v1/match_info for real CricAPI fixtures
             match_info_meta: Dict[str, Any] = {}
             if is_real_uuid and (not mt_low or not any(k in ser_low for k in ("test", "t20", "odi", "one-day"))):
-                match_info_meta = self.fetch_match_toss_and_venue(raw_cid) or {}
+                match_info_meta = (await asyncio.to_thread(self.fetch_match_toss_and_venue, raw_cid)) or {}
             elif is_real_uuid:
                 cached_mi = getattr(self, "_cached_match_info", {}).get(raw_cid)
                 if cached_mi:
@@ -1583,7 +1584,7 @@ class CricApiSquadProvider:
 
                             # Live Weather + Dew Intelligence
                             is_dn_prov = bool(db_m.get("is_day_night")) if db_m.get("is_day_night") is not None else (match_format != "TEST")
-                            live_w_bundle = get_venue_live_weather_bundle(v_name_hint, match_format) or {}
+                            live_w_bundle = (await asyncio.to_thread(get_venue_live_weather_bundle, v_name_hint, match_format)) or {}
                             if isinstance(live_w_bundle, dict):
                                 if ctx.is_interrupted and not ctx.is_abandoned:
                                     live_w_bundle["is_live_interruption"] = True
@@ -1619,7 +1620,8 @@ class CricApiSquadProvider:
                             prev_inn_prov = int(db_m.get("current_innings") or 1)
                             first_live_hydration = newly_created or (prev_runs == 0 and float(prev_ovs or 0.0) == 0.0 and runs > 0)
                             step_prog = (score_changed or wicket_fell or innings_changed) and not is_stumps
-                            stage4_res = calculate_stage4_live(
+                            stage4_res = await asyncio.to_thread(
+                                calculate_stage4_live,
                                 innings=inn_val,
                                 score=runs,
                                 wickets=wkts,

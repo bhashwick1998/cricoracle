@@ -211,7 +211,7 @@ class IngestionManager:
         conn.row_factory = aiosqlite.Row
         updated_ids: List[str] = []
         try:
-            fixtures = cricapi_provider.sync_senior_international_fixtures(force=force)
+            fixtures = await asyncio.to_thread(cricapi_provider.sync_senior_international_fixtures, force=force)
             if cricapi_match_id:
                 fixtures = [
                     f for f in fixtures
@@ -226,9 +226,15 @@ class IngestionManager:
                 if any(k in st_fx for k in ("won by", "win by", "drawn", "tied", "abandoned", "no result", "concluded")):
                     continue
                 near_start = force or cricapi_provider.is_match_about_to_start(str(fx.get("scheduled_start") or ""), window_minutes=1440)
-                toss_info = cricapi_provider.fetch_match_toss_and_venue(cid, force=force) if near_start else {}
-                xi_res = cricapi_provider.fetch_playing_xi_for_match(
-                    cid, fx.get("scheduled_start"), force_call=force
+                toss_info = (
+                    await asyncio.to_thread(cricapi_provider.fetch_match_toss_and_venue, cid, force=force)
+                    if near_start else {}
+                )
+                xi_res = await asyncio.to_thread(
+                    cricapi_provider.fetch_playing_xi_for_match,
+                    cid,
+                    fx.get("scheduled_start"),
+                    force_call=force,
                 )
 
                 teams_raw = toss_info.get("teams") or [fx.get("team_a_name"), fx.get("team_b_name")]
@@ -359,7 +365,11 @@ class IngestionManager:
                     cricbuzz_id = self.active_cricbuzz_bindings.get(m["id"])
                     if cricbuzz_id:
                         logger.info(f"Checking toss & Playing XI for match {m['id']} (Cricbuzz ID: {cricbuzz_id})")
-                        res = cricapi_provider.fetch_playing_xi_for_match(cricbuzz_id, m.get("scheduled_start"))
+                        res = await asyncio.to_thread(
+                            cricapi_provider.fetch_playing_xi_for_match,
+                            cricbuzz_id,
+                            m.get("scheduled_start"),
+                        )
                         if res.get("status") == "success":
                             await self.apply_cricapi_playing_xi(m["id"], res)
             await self.sync_cricapi_schedule_xi_and_venue(force=False)
@@ -774,7 +784,12 @@ class IngestionManager:
                     last_try = getattr(self, try_key, 0.0)
                     if (time.time() - last_try) >= 300.0:
                         setattr(self, try_key, time.time())
-                        xi_res = cricapi_provider.fetch_playing_xi_for_match(raw_cid, cs.get("date_time_gmt"), force_call=True)
+                        xi_res = await asyncio.to_thread(
+                            cricapi_provider.fetch_playing_xi_for_match,
+                            raw_cid,
+                            cs.get("date_time_gmt"),
+                            force_call=True,
+                        )
                         if xi_res.get("status") == "success" and len(xi_res.get("teams") or []) >= 2:
                             await self.apply_cricapi_playing_xi(live_mid, xi_res)
                             if live_mid not in updated_match_ids:

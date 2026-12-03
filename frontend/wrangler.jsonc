@@ -1,6 +1,6 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "main": ".open-next/worker.js",
+  "main": "./worker.mjs",
   "name": "cricoracle",
   "compatibility_date": "2025-05-05",
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
@@ -14,6 +14,9 @@
       "service": "cricoracle"
     }
   ],
+  "triggers": {
+    "crons": ["*/5 * * * *"]
+  },
   "vars": {
     "NEXT_PUBLIC_API_URL": "https://cricoracle-backend-xzcw.onrender.com",
     "BACKEND_URL": "https://cricoracle-backend-xzcw.onrender.com",

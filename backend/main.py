@@ -281,9 +281,49 @@ async def ws_broadcast_adapter(match_id: str, payload: Dict[str, Any]):
     await ws_manager.broadcast(payload)
 
 ingestion_manager = IngestionManager(db_conn_factory=get_db, broadcast_func=ws_broadcast_adapter)
+_APP_BOOT_MONO = time.monotonic()
+_lifespan_active: bool = False
+_models_warmed: bool = False
+_models_warmup_error: Optional[str] = None
+
+
+def _prewarm_ml_runtime() -> bool:
+    """Hydrates Stage 3, Stage 4, GBDT Hazard, and PIML artifacts into RAM in a worker thread."""
+    global _models_warmed, _models_warmup_error
+    errors: List[str] = []
+    try:
+        from .engine.stage3_ground_pitch_model import load_stage3_calibrated_priors
+        load_stage3_calibrated_priors()
+    except Exception as exc:
+        errors.append(f"stage3:{exc}")
+    try:
+        from .engine.stage4_calibrator import load_stage4_calibrator
+        load_stage4_calibrator()
+    except Exception as exc:
+        errors.append(f"stage4:{exc}")
+    try:
+        from .ml.gbdt_delivery_hazard import get_gbdt_hazard_engine
+        get_gbdt_hazard_engine()
+    except Exception as exc:
+        errors.append(f"gbdt:{exc}")
+    try:
+        from .engine.piml_engine import piml_engine
+        piml_engine.train_or_load_models(force_retrain=False)
+    except Exception as exc:
+        errors.append(f"piml:{exc}")
+
+    _models_warmup_error = "; ".join(errors) if errors else None
+    _models_warmed = len(errors) == 0
+    if errors:
+        logger.warning(f"ML pre-warm completed with partial warnings: {_models_warmup_error}")
+    else:
+        logger.info("ML runtime pre-warmed cleanly (Stage 3, Stage 4, GBDT Hazard, PIML).")
+    return _models_warmed
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    global _lifespan_active
     # Startup
     await init_db()
     try:
@@ -337,10 +377,16 @@ async def lifespan(app: FastAPI):
         logger.error(f"Error during fast startup initialization: {prop_err}")
 
     await ingestion_manager.start()
+    _lifespan_active = True
 
-    # Run heavier player catalog sync, squad propagation, and initial live match discovery
-    # asynchronously after port bind so Render cold starts answer health checks immediately.
+    # Pre-warm local ML artifacts + run heavier player catalog sync, squad propagation, and initial
+    # live match discovery asynchronously after port bind so Render cold starts pass health checks fast.
     async def bg_initial_discovery():
+        try:
+            await asyncio.to_thread(_prewarm_ml_runtime)
+        except Exception as warm_err:
+            logger.warning(f"Background ML warmup warning: {warm_err}")
+
         try:
             from .engine.cricket_analytics_matcher import sync_cricket_analytics_players_to_db, ensure_full_playing_xi_for_match
             bg_conn = await get_db()
@@ -379,6 +425,7 @@ async def lifespan(app: FastAPI):
     asyncio.create_task(bg_initial_discovery())
     yield
     # Shutdown
+    _lifespan_active = False
     await stop_background_cache_scheduler()
     await ingestion_manager.stop()
 
@@ -562,9 +609,13 @@ async def _background_cricapi_refresh_if_stale(min_age_seconds: float = 60.0) ->
 @app.api_route("/health", methods=["GET", "HEAD", "POST", "OPTIONS"])
 @app.api_route("/api/health", methods=["GET", "HEAD", "POST", "OPTIONS"])
 async def health_check():
+    scheduler_ok = bool(getattr(ingestion_manager, "scheduler", None) and ingestion_manager.scheduler.running)
     try:
         from .scraper.providers.cricapi_provider import cricapi_provider
-        if getattr(ingestion_manager, "scheduler", None) and ingestion_manager.scheduler.running:
+        if _lifespan_active and getattr(ingestion_manager, "scheduler", None) and not scheduler_ok:
+            ingestion_manager.scheduler.start()
+            scheduler_ok = bool(ingestion_manager.scheduler.running)
+        if scheduler_ok:
             last_fetch_t = float(getattr(cricapi_provider, "_cached_live_scores_time", 0.0) or 0.0)
             if (time.time() - last_fetch_t) >= 75.0:
                 asyncio.create_task(_background_cricapi_refresh_if_stale(min_age_seconds=60.0))
@@ -574,6 +625,9 @@ async def health_check():
         "status": "online",
         "system": "CricOracle Telemetry Platform",
         "environment": "production",
+        "models_warmed": _models_warmed,
+        "scheduler_running": scheduler_ok,
+        "uptime_seconds": round(max(0.0, time.monotonic() - _APP_BOOT_MONO), 1),
         "timestamp": datetime.now(timezone.utc).isoformat(),
         "endpoints": {
             "health": "/health",
@@ -595,7 +649,7 @@ async def cron_sync_live_cricapi():
     from .scraper.providers.cricapi_provider import cricapi_provider
     last_fetch_t = float(getattr(cricapi_provider, "_cached_live_scores_time", 0.0) or 0.0)
     if (time.time() - last_fetch_t) >= 45.0:
-        cricapi_provider.fetch_live_senior_scores(force=True)
+        await asyncio.to_thread(cricapi_provider.fetch_live_senior_scores, force=True)
     updated = await ingestion_manager.auto_discover_and_sync_live_matches()
     if updated:
         invalidate_match_response_cache(None)
@@ -3814,7 +3868,7 @@ async def sync_cricapi_live_to_matches():
     Syncs live senior international matches from CricketData.org (paid key) into SQLite,
     inserting new live matches, updating scores/overs/wickets, and recalculating Stage 4 win probabilities.
     """
-    cricapi_provider.fetch_live_senior_scores(force=True)
+    await asyncio.to_thread(cricapi_provider.fetch_live_senior_scores, force=True)
     conn = await get_db()
     try:
         updated = await cricapi_provider.sync_live_senior_mens_matches(conn)

@@ -14,7 +14,7 @@ jobs:
       - name: Keep-Alive Ping & Background CricAPI Sync
         run: |
           echo "=========================================="
-          echo "Sending keep-alive + CricAPI sync pings..."
+          echo "Sending keep-alive + CricAPI sync pings (backup to Cloudflare 5-min Cron)..."
           echo "Time: $(date -u)"
           echo "=========================================="
 
@@ -26,10 +26,9 @@ jobs:
           SYNC_RES=$(curl -s --max-time 60 https://cricoracle-backend-xzcw.onrender.com/api/cron/sync-live || echo '{"status":"timeout"}')
           echo "   Cron Live Sync: $SYNC_RES"
 
-          echo "3. Pinging Upstream Cricket Analytics Engine..."
-          ANALYTICS_CODE=$(curl -s -o /dev/null -w "%{http_code}" --max-time 60 https://cricket-analytics-ghpv.onrender.com/ || echo "TIMEOUT")
-          echo "   Analytics Response Status: $ANALYTICS_CODE"
-
+          # Note: Do not keep-alive ping cricket-analytics-ghpv.onrender.com every 10m so the
+          # Render Free 750 hrs/month budget stays dedicated to cricoracle-backend (render_cache_updater
+          # pulls upstream snapshots every 12h with cold-start retries).
           echo "=========================================="
           echo "Keep-alive & background CricAPI sync completed!"
           echo "=========================================="
