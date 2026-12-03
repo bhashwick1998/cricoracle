@@ -101,7 +101,8 @@ def predict_next_ball_multinomial(
     spin_grip_penalty_pct: float = 0.0,
     outfield_friction_pct: float = 0.0,
     scheduled_overs: Optional[float] = None,
-    overs_lost: float = 0.0
+    overs_lost: float = 0.0,
+    live_nlp_fs_rate: Optional[float] = None,
 ) -> Dict[str, float]:
     """
     Predicts probabilities of {0, 1, 2, 3, 4, 6, Extra, Wicket} for the upcoming delivery.
@@ -446,6 +447,15 @@ def predict_next_ball_multinomial(
                     "extra": w_g * gbdt_d["extra"] + (1.0 - w_g) * (p_extra / tot_c),
                     "wicket": w_g * gbdt_d["wicket"] + (1.0 - w_g) * (p_wicket / tot_c),
                 }
+                if live_nlp_fs_rate is not None:
+                    from .live_nlp_calibrator import modulate_gear_3b_hazard
+                    vec8 = [
+                        probs_raw["dot"], probs_raw["one"], probs_raw["two"], probs_raw["three"],
+                        probs_raw["four"], probs_raw["six"], probs_raw["extra"], probs_raw["wicket"],
+                    ]
+                    mod8 = modulate_gear_3b_hazard(vec8, live_nlp_fs_rate, fmt)
+                    keys8 = ("dot", "one", "two", "three", "four", "six", "extra", "wicket")
+                    return {k: round(mod8[idx], 3) for idx, k in enumerate(keys8)}
                 s_p = sum(probs_raw.values()) or 1.0
                 return {k: round(v / s_p, 3) for k, v in probs_raw.items()}
     except Exception:
@@ -2263,6 +2273,12 @@ def calculate_stage4_live(
     )
 
     # 3. Micro Next-Ball Multinomial Predictor
+    from .feature_proxies import compute_cricsheet_control_proxies
+    from .live_nlp_calibrator import extract_nlp_false_shot_rate
+
+    control_proxies = compute_cricsheet_control_proxies(deliveries or [], match_format)
+    live_nlp_fs_rate = extract_nlp_false_shot_rate(deliveries or [], match_format)
+
     next_ball_dist = predict_next_ball_multinomial(
         innings=innings,
         overs=overs,
@@ -2283,7 +2299,8 @@ def calculate_stage4_live(
         overs_lost=overs_lost,
         pitch_sweat_index=pitch_sweat_index,
         spin_grip_penalty_pct=spin_grip_penalty_pct,
-        outfield_friction_pct=outfield_friction_pct
+        outfield_friction_pct=outfield_friction_pct,
+        live_nlp_fs_rate=live_nlp_fs_rate,
     )
 
     # 4. Macro 3,000 Vectorized Monte Carlo Rollout with Duel + Quality Tanks Integration
@@ -2440,7 +2457,7 @@ def calculate_stage4_live(
                     return t_res
 
             if innings == 1 and (not is_curtailed_match) and 1.0 <= st_ov_f < (std_ov_cal * 0.96):
-                return predict_innings1_calibrated(
+                res1 = predict_innings1_calibrated(
                     fmt=fmt,
                     score=float(st_sc),
                     wickets=int(st_wk),
@@ -2463,6 +2480,17 @@ def calculate_stage4_live(
                     deliveries=deliveries,
                     boundary_avg_m=b_avg_m_cal,
                 )
+                if res1 is not None:
+                    from .live_nlp_calibrator import anchor_gear_3a
+                    res1["p_bat_win_raw"] = float(res1["p_bat_win"])
+                    res1["p_bat_win"] = anchor_gear_3a(
+                        p0=p0_bat_dec_cal,
+                        p_raw_3a=float(res1["p_bat_win"]),
+                        balls_bowled=int(round(st_ov_f * 6.0)),
+                        fmt=fmt,
+                        live_nlp_fs_rate=live_nlp_fs_rate,
+                    )
+                return res1
             if innings == 2 and fmt in ("ODI", "T20", "T20I"):
                 eff_tgt_cal = float(target if target is not None else ((innings_1_score + 1) if innings_1_score is not None else 0))
                 if eff_tgt_cal <= 0 or st_sc >= eff_tgt_cal:
@@ -2568,6 +2596,24 @@ def calculate_stage4_live(
         comb_a_dec = comb_bat if team_a_batting else (1.0 - comb_bat)
         eff_pa = round(max(0.5 if fmt != "TEST" else 1.0, min(dec_pool - (0.5 if fmt != "TEST" else 1.0), dec_pool * comb_a_dec)), 1)
         eff_pb = round(max(0.0, dec_pool - eff_pa), 1)
+        if fmt == "TEST" and int(innings) == 1 and int(overs) < 45 and not is_rain_halt:
+            from .live_nlp_calibrator import anchor_gear_3t
+            p0_d_val = float(previous_p_draw if previous_p_draw is not None else raw_pd)
+            p0_dec_pool = max(5.0, 100.0 - p0_d_val)
+            p0_a_val = max(1.0, min(p0_dec_pool - 1.0, float(p0_pre_match)))
+            p0_b_val = max(1.0, p0_dec_pool - p0_a_val)
+            p0_vec = [p0_a_val / 100.0, p0_b_val / 100.0, p0_d_val / 100.0]
+            raw_vec = [eff_pa / 100.0, eff_pb / 100.0, float(raw_pd) / 100.0]
+            anc3 = anchor_gear_3t(
+                p0_vec, raw_vec,
+                balls_bowled=int(overs) * 6 + int(balls),
+                fmt="TEST",
+                live_nlp_fs_rate=live_nlp_fs_rate,
+            )
+            eff_pd = round(anc3[2] * 100.0, 1)
+            eff_pa = round(anc3[0] * 100.0, 1)
+            eff_pb = round(max(0.0, 100.0 - eff_pd - eff_pa), 1)
+            return eff_pa, eff_pb, eff_pd
         return eff_pa, eff_pb, raw_pd
 
     cal_live_res = _eval_cal_for_state(score, wickets, overs, balls)
@@ -2979,6 +3025,8 @@ def calculate_stage4_live(
         "outfield_friction_pct": round(outfield_friction_pct, 1),
         "powerplay_breakdown": pp_breakdown,
         "min_dls_overs": min_dls_overs,
+        "control_proxies": control_proxies,
+        "live_nlp_fs_rate": live_nlp_fs_rate,
         "details": {
             "score": f"{score}/{wickets}",
             "overs": f"{overs}.{balls}",

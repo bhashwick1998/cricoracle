@@ -336,7 +336,9 @@ async def _replay_loop(get_db_fn: Callable, invalidate_cache_fn: Callable, ws_ma
                     "is_wide": st["is_wide"],
                     "is_noball": st["is_noball"],
                     "is_wicket": st["is_wicket"],
+                    "wicket_kind": st.get("wicket_type"),
                     "bowling_style": bstyle,
+                    "commentary_text": st.get("commentary"),
                 })
 
                 res = calculate_stage4_live(

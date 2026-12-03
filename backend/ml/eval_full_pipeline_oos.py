@@ -411,13 +411,14 @@ def run_full_oos_evaluation(
                                 bwl = [p for p in xi_b if "bowl" in p["role"] or "all" in p["role"]][:5] or xi_b[6:]
                                 cal = predict_innings1_calibrated(fmt=fmt, score=sc, wickets=wk, overs_f=ovf, p0_bat_dec=p0_dec, bat_team=ca, bowl_team=cb, venue_name=ven, hist_venue_par=hist_par, live_pitch_type=lp, striker=next((p for p in xi_a if p["name"] == lst), {"name": lst}), non_striker=next((p for p in xi_a if p["name"] == lns), {"name": lns}), bowler=next((p for p in xi_b if p["name"] == lbw), {"name": lbw}), dugout_players=dug, bowlers_list=bwl, dew_factor=dew_b, is_day_night=is_dn, deliveries=dels)
                                 if cal:
+                                    from backend.engine.live_nlp_calibrator import anchor_gear_3a
                                     metrics1[cp]["y_s"].append(float(tot1))
                                     metrics1[cp]["p_s"].append(float(cal["proj_score"]))
                                     metrics1[cp]["lo"].append(float(cal["proj_low"]))
                                     metrics1[cp]["hi"].append(float(cal["proj_high"]))
                                     if bat1_won is not None:
                                         metrics1[cp]["y_w"].append(bat1_won)
-                                        metrics1[cp]["p_w"].append(float(cal["p_bat_win"]))
+                                        metrics1[cp]["p_w"].append(anchor_gear_3a(p0_dec, float(cal["p_bat_win"]), int(lb), fmt))
 
                 # Innings 2 Chases (ODI / T20I) + Endgame DP check at 0.90
                 if cps2 and len(innings) >= 2 and bat1_won is not None:

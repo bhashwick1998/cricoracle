@@ -90,13 +90,13 @@ def _build_stage_progression_rows(
             "0.2",
             "STAGE 4 Early: Innings 1 (20% Overs Completed)",
             "Gear 3A",
-            "Stacked Huber, Ridge, XGBoost & ExtraTrees regressors + LightGBM quantiles over Stern DLS, live 3-over pace & venue par",
+            "Log-odds Stage 3 P₀ prior shrinkage (exp(-k·f)) + Stacked Huber/Ridge/XGB/ExtraTrees + Cricsheet control proxies (pad-beat, archetype RPO residual, dot streak, boundary drought)",
         ),
         (
             "0.5",
             "STAGE 4 Mid: Innings 1 (50% Overs Completed)",
             "Gear 3B",
-            "Multi-horizon Stacking Classifier (LR/XGB/LGB) + Isotonic calibration, remaining batting/bowling tanks & pitch drift",
+            "Multi-horizon Stacking Classifier (LR/XGB/LGB) + Isotonic calibration, log-odds P₀ anchoring, post-hoc live commentary false-shot hazard modulation & pitch drift",
         ),
     ]:
         st_items = [((fmts.get(f) or {}).get("inn1") or {}).get(cp) for f in ("T20I", "ODI", "TEST")]
@@ -151,7 +151,7 @@ def _build_stage_progression_rows(
             "accuracy_pct": t_overall.get("acc_3way"),
             "brier_score": t_overall.get("rps"),
             "log_loss": t_overall.get("multi_logloss"),
-            "key_driver": "3-Way Stacked Softmax [Bat1, Bat2, Draw] using lead bottleneck ρ, ball age mod 80, session tempo & rain washout lift (Brier metric = RPS)",
+            "key_driver": "3-Way Stacked Softmax [Bat1, Bat2, Draw] + Innings 1 3-way log-ratio P₀ shrinkage, lead bottleneck ρ, ball age mod 80, session tempo & rain washout lift (Brier metric = RPS)",
         })
 
     return rows
