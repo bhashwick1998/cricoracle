@@ -151,18 +151,54 @@ function buildWormSeries(match: AdminMatchRecord, deliveries: AdminDelivery[]) {
   return pts;
 }
 
-function downloadSquarePng(filename: string, drawFn: (ctx: CanvasRenderingContext2D, w: number, h: number) => void) {
+function renderSquareCanvas(drawFn: (ctx: CanvasRenderingContext2D, w: number, h: number) => void): HTMLCanvasElement {
   const canvas = document.createElement("canvas");
   canvas.width = 1080;
   canvas.height = 1080;
   const ctx = canvas.getContext("2d");
-  if (!ctx) return;
-  drawFn(ctx, 1080, 1080);
+  if (ctx) {
+    drawFn(ctx, 1080, 1080);
+  }
+  return canvas;
+}
+
+function downloadSquarePng(filename: string, drawFn: (ctx: CanvasRenderingContext2D, w: number, h: number) => void) {
+  const canvas = renderSquareCanvas(drawFn);
   const url = canvas.toDataURL("image/png");
   const a = document.createElement("a");
   a.href = url;
   a.download = filename;
   a.click();
+}
+
+async function shareSquareCardToFacebook(
+  matchId: string,
+  filename: string,
+  caption: string,
+  drawFn: (ctx: CanvasRenderingContext2D, w: number, h: number) => void
+) {
+  const canvas = renderSquareCanvas(drawFn);
+  const shareUrl = `${window.location.origin}/match/${matchId}`;
+  try {
+    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
+    if (blob && typeof navigator !== "undefined" && "share" in navigator && "canShare" in navigator) {
+      const file = new File([blob], filename, { type: "image/png" });
+      if (navigator.canShare({ files: [file] })) {
+        await navigator.share({
+          title: "CricOracle Win Predictor",
+          text: caption,
+          url: shareUrl,
+          files: [file],
+        });
+        return;
+      }
+    }
+  } catch {
+    // Fallback to PNG download + Facebook Sharer dialog
+  }
+  downloadSquarePng(filename, drawFn);
+  const fbUrl = `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(shareUrl)}&quote=${encodeURIComponent(caption)}`;
+  window.open(fbUrl, "_blank", "noopener,noreferrer,width=640,height=640");
 }
 
 function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
@@ -244,12 +280,6 @@ export default function AdminFacebookStudioPage() {
     } else {
       setLoginError("Invalid admin credentials");
     }
-  };
-
-  const shareToFacebook = (matchId: string, caption: string) => {
-    const shareUrl = `${window.location.origin}/match/${matchId}`;
-    const fbUrl = `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(shareUrl)}&quote=${encodeURIComponent(caption)}`;
-    window.open(fbUrl, "_blank", "noopener,noreferrer,width=640,height=640");
   };
 
   const copyCaption = async (key: string, text: string) => {
@@ -402,8 +432,7 @@ export default function AdminFacebookStudioPage() {
             const liveCaption = `CricOracle Win Predictor | ${match.series_name} (${match.format})\nLive: ${metaA.name} ${match.p_team_a}% vs ${metaB.name} ${match.p_team_b}% | Stage 3 Prior P₀: ${metaA.short} ${p0A}% / ${metaB.short} ${p0B}%\nStage 3 Frozen: ${metaA.short} ~${s3A} | ${metaB.short} ~${s3B}`;
             const stage3Caption = `CricOracle Win Predictor | Stage 3 Pre-Play (${match.format})\n${metaA.name} (${p0A}%) vs ${metaB.name} (${p0B}%) • Pitch: ${pitchDesc}\n1st Innings Par: ~${histPar} runs | Country Adapt: ${metaA.short} ${adaptA}% vs ${metaB.short} ${adaptB}%`;
 
-            const exportLiveCardPng = () => {
-              downloadSquarePng(`cricoracle-live-${match.id}.png`, (ctx, w, h) => {
+            const drawLiveCard = (ctx: CanvasRenderingContext2D, w: number, h: number) => {
                 ctx.fillStyle = "#080e1d";
                 ctx.fillRect(0, 0, w, h);
                 ctx.strokeStyle = "#1e293b";
@@ -470,11 +499,10 @@ export default function AdminFacebookStudioPage() {
                 ctx.fillStyle = "#64748b";
                 ctx.font = "22px sans-serif";
                 ctx.fillText(`${dewBadge} (+${dewPct}%) • CricOracle Win Predictor`, 60, 1005);
-              });
             };
+            const exportLiveCardPng = () => downloadSquarePng(`cricoracle-live-${match.id}.png`, drawLiveCard);
 
-            const exportStage3CardPng = () => {
-              downloadSquarePng(`cricoracle-stage3-${match.id}.png`, (ctx, w, h) => {
+            const drawStage3Card = (ctx: CanvasRenderingContext2D, w: number, h: number) => {
                 ctx.fillStyle = "#080e1d";
                 ctx.fillRect(0, 0, w, h);
                 ctx.strokeStyle = "#065f46";
@@ -527,11 +555,10 @@ export default function AdminFacebookStudioPage() {
                 ctx.fillStyle = "#64748b";
                 ctx.font = "22px sans-serif";
                 ctx.fillText("CricOracle Win Predictor • Stage 3 Pre-Match Intelligence", 60, 1005);
-              });
             };
+            const exportStage3CardPng = () => downloadSquarePng(`cricoracle-stage3-${match.id}.png`, drawStage3Card);
 
-            const exportWormPng = () => {
-              downloadSquarePng(`cricoracle-worm-${match.id}.png`, (ctx, w, h) => {
+            const drawWormCard = (ctx: CanvasRenderingContext2D, w: number, h: number) => {
                 ctx.fillStyle = "#080e1d";
                 ctx.fillRect(0, 0, w, h);
                 ctx.strokeStyle = "#1e293b";
@@ -587,8 +614,8 @@ export default function AdminFacebookStudioPage() {
                 ctx.fillText(`● ${metaA.name}: ${match.p_team_a}%`, 90, 980);
                 ctx.fillStyle = "#facc15";
                 ctx.fillText(`● ${metaB.name}: ${match.p_team_b}%`, 560, 980);
-              });
             };
+            const exportWormPng = () => downloadSquarePng(`cricoracle-worm-${match.id}.png`, drawWormCard);
 
             return (
               <section key={match.id} className="space-y-4">
@@ -681,7 +708,7 @@ export default function AdminFacebookStudioPage() {
 
                     <div className="flex items-center gap-2">
                       <button
-                        onClick={() => shareToFacebook(match.id, liveCaption)}
+                        onClick={() => shareSquareCardToFacebook(match.id, `cricoracle-live-${match.id}.png`, liveCaption, drawLiveCard)}
                         className="flex-1 py-2 px-3 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold flex items-center justify-center gap-1.5 transition"
                       >
                         <Share2 className="w-3.5 h-3.5" />
@@ -768,7 +795,7 @@ export default function AdminFacebookStudioPage() {
 
                     <div className="flex items-center gap-2">
                       <button
-                        onClick={() => shareToFacebook(match.id, stage3Caption)}
+                        onClick={() => shareSquareCardToFacebook(match.id, `cricoracle-stage3-${match.id}.png`, stage3Caption, drawStage3Card)}
                         className="flex-1 py-2 px-3 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold flex items-center justify-center gap-1.5 transition"
                       >
                         <Share2 className="w-3.5 h-3.5" />
@@ -837,7 +864,7 @@ export default function AdminFacebookStudioPage() {
 
                     <div className="flex items-center gap-2">
                       <button
-                        onClick={() => shareToFacebook(match.id, liveCaption)}
+                        onClick={() => shareSquareCardToFacebook(match.id, `cricoracle-worm-${match.id}.png`, liveCaption, drawWormCard)}
                         className="flex-1 py-2 px-3 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold flex items-center justify-center gap-1.5 transition"
                       >
                         <Share2 className="w-3.5 h-3.5" />

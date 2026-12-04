@@ -3865,24 +3865,24 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
                     ? (score_projections?.four_stage_progression?.stage_4_live?.active_team_projected_final ?? match.par_score_projected ?? s3FirstBatPar)
                     : s3FirstBatPar;
                   return (
-                    <div className="mb-3 grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs font-mono-numbers">
-                      <div className="px-3 py-2 rounded-xl bg-slate-900/80 border border-slate-800 flex items-center justify-between">
-                        <span className="text-[10px] uppercase font-sans font-bold text-slate-400">Current Score</span>
-                        <span className="font-black text-white">
+                    <div className="mb-3 grid grid-cols-3 gap-1.5 sm:gap-2 text-[11px] sm:text-xs font-mono-numbers">
+                      <div className="px-2 py-1.5 sm:px-3 sm:py-2 rounded-xl bg-slate-900/80 border border-slate-800 flex flex-col sm:flex-row sm:items-center sm:justify-between min-w-0">
+                        <span className="text-[9px] sm:text-[10px] uppercase font-sans font-bold text-slate-400 truncate">Current Score</span>
+                        <span className="font-black text-white truncate">
                           {batShort} {match.current_score}/{match.current_wickets} ({match.current_overs}.{match.current_balls} ov)
                         </span>
                       </div>
-                      <div className="px-3 py-2 rounded-xl bg-slate-900/80 border border-slate-800 flex items-center justify-between">
-                        <span className="text-[10px] uppercase font-sans font-bold text-slate-400">{firstBatShort} 1st Bat Proj</span>
-                        <span className="font-black text-emerald-400">
+                      <div className="px-2 py-1.5 sm:px-3 sm:py-2 rounded-xl bg-slate-900/80 border border-slate-800 flex flex-col sm:flex-row sm:items-center sm:justify-between min-w-0">
+                        <span className="text-[9px] sm:text-[10px] uppercase font-sans font-bold text-slate-400 truncate">{firstBatShort} 1st Bat Proj</span>
+                        <span className="font-black text-emerald-400 truncate">
                           ~{liveFirstBatProj} runs
                         </span>
                       </div>
-                      <div className="px-3 py-2 rounded-xl bg-slate-900/80 border border-slate-800 flex items-center justify-between">
-                        <span className="text-[10px] uppercase font-sans font-bold text-slate-400">
+                      <div className="px-2 py-1.5 sm:px-3 sm:py-2 rounded-xl bg-slate-900/80 border border-slate-800 flex flex-col sm:flex-row sm:items-center sm:justify-between min-w-0">
+                        <span className="text-[9px] sm:text-[10px] uppercase font-sans font-bold text-slate-400 truncate">
                           {match.current_innings === 2 && match.target_runs ? "1st Inn / Target" : "Stage 3 Par"}
                         </span>
-                        <span className="font-bold text-cyan-300">
+                        <span className="font-bold text-cyan-300 truncate">
                           {match.current_innings === 2 && (match as any).innings_1_score != null
                             ? `${firstBatShort} ${(match as any).innings_1_score}/${(match as any).innings_1_wickets ?? 0} • Tgt ${match.target_runs || ((match as any).innings_1_score + 1)}`
                             : `${firstBatShort} ~${s3FirstBatPar}`}
@@ -3979,11 +3979,13 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
                   </ResponsiveContainer>
                 </div>
 
-                {/* Last Event Description */}
-                <div className="mt-3 p-3 rounded-xl bg-slate-900/60 border border-slate-800 text-xs text-slate-300 flex items-center justify-between gap-3 flex-wrap">
-                  <span className="font-semibold text-cyan-300 shrink-0">Last Delivery Event:</span>
-                  <span className="italic">{formatCommentaryLine(match.last_event_description || "Match initialized at pre-match state.")}</span>
-                </div>
+                {/* Last Event Description (Admin Only - works in background for public) */}
+                {isAdmin && (
+                  <div className="mt-3 p-3 rounded-xl bg-slate-900/60 border border-slate-800 text-xs text-slate-300 flex items-center justify-between gap-3 flex-wrap">
+                    <span className="font-semibold text-cyan-300 shrink-0">Last Delivery Event:</span>
+                    <span className="italic">{formatCommentaryLine(match.last_event_description || "Match initialized at pre-match state.")}</span>
+                  </div>
+                )}
               </div>
 
               {/* Micro Next-Ball Multinomial Predictor */}
