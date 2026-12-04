@@ -1452,10 +1452,11 @@ class IngestionManager:
                 weather_report=live_weather_ca,
             )
 
+            prev_pa_ca = float(match["p_team_a"]) if match.get("p_team_a") is not None else 50.0
             if not ca_progressed or bool(match.get("is_stumps")):
                 from ..engine.stage4_live import resolve_break_frozen_probs
                 p_a, p_b, p_draw = resolve_break_frozen_probs(match, res, m_fmt)
-                wpa = 0.0
+                wpa = 0.0 if bool(match.get("is_stumps")) else float(match.get("last_wpa_swing") or 0.0)
             else:
                 p_a = res["p_team_a"]
                 p_b = res["p_team_b"]
@@ -1481,6 +1482,8 @@ class IngestionManager:
                     p_a, p_b = 100.0, 0.0
                 elif completion["winning_team_id"] == match.get("team_b_id"):
                     p_a, p_b = 0.0, 100.0
+                if ca_progressed:
+                    wpa = round(p_a - prev_pa_ca, 1)
 
             if live_data.get("pitch_report"):
                 await conn.execute("UPDATE matches SET pitch_report = ? WHERE id = ?", (live_data["pitch_report"], match_id))
@@ -2492,11 +2495,14 @@ class IngestionManager:
                 weather_report=live_weather_cb,
             )
 
-            is_break_frozen = (not cb_progressed) or bool(is_stumps_val or (match_format == "TEST" and match.get("is_stumps")))
+            prev_pa_cb = float(match["p_team_a"]) if match.get("p_team_a") is not None else 50.0
+            is_stumps_cb = bool(is_stumps_val or (match_format == "TEST" and match.get("is_stumps")))
+            is_break_frozen = (not cb_progressed) or is_stumps_cb
             if is_break_frozen:
                 from ..engine.stage4_live import resolve_break_frozen_probs
                 p_a, p_b, p_draw = resolve_break_frozen_probs(match, res, match_format)
-                wpa = 0.0
+                # Zero WPA on stumps/breaks, preserve last active delivery WPA on idle polls
+                wpa = 0.0 if is_stumps_cb else float(match.get("last_wpa_swing") or 0.0)
             else:
                 p_a = res["p_team_a"]
                 p_b = res["p_team_b"]
@@ -2579,6 +2585,8 @@ class IngestionManager:
                     p_a, p_b, p_draw = 0.0, 100.0, 0.0
                 elif completion.get("is_draw"):
                     p_a, p_b, p_draw = 0.0, 0.0, 100.0
+                if cb_progressed:
+                    wpa = round(p_a - prev_pa_cb, 1)
                 try:
                     from ..engine.cricsheet_pitch_intelligence import record_completed_match_result_async
                     await record_completed_match_result_async(

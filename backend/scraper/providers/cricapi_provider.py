@@ -1712,12 +1712,18 @@ class CricApiSquadProvider:
                             if (is_stumps or not step_prog) and not first_live_hydration and not rain_draw_bump:
                                 from ...engine.stage4_live import resolve_break_frozen_probs
                                 new_p_a, new_p_b, new_p_draw = resolve_break_frozen_probs(db_m, stage4_res, match_format)
-                                new_wpa = 0.0
+                                # Zero WPA on stumps/breaks, but preserve the last active delivery's WPA across idle polls
+                                new_wpa = 0.0 if is_stumps else float(db_m.get("last_wpa_swing") or 0.0)
                             else:
                                 new_p_a = stage4_res.get("p_team_a", float(db_m["p_team_a"]) if db_m.get("p_team_a") is not None else 50.0)
                                 new_p_b = stage4_res.get("p_team_b", float(db_m["p_team_b"]) if db_m.get("p_team_b") is not None else 50.0)
                                 new_p_draw = stage4_res.get("p_draw", 0.0) if match_format == "TEST" else 0.0
-                                new_wpa = 0.0 if (is_stumps or not step_prog or (innings_changed and runs == 0 and wkts == 0)) else stage4_res.get("wpa", 0.0)
+                                if is_stumps or (innings_changed and runs == 0 and wkts == 0):
+                                    new_wpa = 0.0
+                                elif not step_prog:
+                                    new_wpa = float(db_m.get("last_wpa_swing") or 0.0)
+                                else:
+                                    new_wpa = stage4_res.get("wpa", 0.0)
                             new_par = stage4_res.get("par_score_projected", stage4_res.get("projected_score", float(db_m.get("par_score_projected") or 0)))
                             new_par_min = stage4_res.get("par_score_min", db_m.get("par_score_min"))
                             new_par_max = stage4_res.get("par_score_max", db_m.get("par_score_max"))

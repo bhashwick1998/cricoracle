@@ -2758,11 +2758,38 @@ def calculate_stage4_live(
         cal_before_res = _eval_cal_for_state(int(prev_score), int(prev_wickets), int(prev_overs), int(prev_balls))
         cf_before_a, _, _ = _blend_calibrated_probs(cf_before_mc_a, cf_before_mc_d, cal_before_res)
         raw_cf_wpa = round(cf_after_a - cf_before_a, 1)
-        if int(wickets) <= int(prev_wickets) and not (is_chasing and target is not None and int(score) >= int(target)):
-            max_non_wkt = 1.8 if fmt == "TEST" else (3.5 if fmt == "ODI" else 5.0)
-            wpa = round(max(-max_non_wkt, min(max_non_wkt, raw_cf_wpa)), 1)
+
+        balls_delta = max(1, (int(overs) * 6 + int(balls)) - (int(prev_overs) * 6 + int(prev_balls)))
+        runs_delta = max(0, int(score) - int(prev_score))
+        wkt_fell_cf = int(wickets) > int(prev_wickets)
+        is_match_winning = bool(is_chasing and target is not None and int(score) >= int(target))
+        eff_sched_ov_cf = float(resolved_sched_ov) if (resolved_sched_ov and float(resolved_sched_ov) > 0) else (50.0 if fmt == "ODI" else 20.0)
+        balls_left_cf = max(0, int(round(eff_sched_ov_cf * 6)) - (int(overs) * 6 + int(balls))) if fmt != "TEST" else 999
+        is_death_chase = bool(is_chasing and fmt != "TEST" and balls_left_cf <= (24 if fmt == "T20I" else 48))
+
+        if wkt_fell_cf or is_match_winning or is_death_chase:
+            wpa_cap = 45.0
         else:
-            wpa = raw_cf_wpa
+            base_non_wkt = 1.8 if fmt == "TEST" else (3.5 if fmt == "ODI" else 5.0)
+            if runs_delta >= 4:
+                base_non_wkt *= 2.5
+            wpa_cap = round(min(35.0, base_non_wkt * min(balls_delta, 4)), 1)
+
+        eff_wpa = raw_cf_wpa
+        if previous_p_team_a is not None:
+            prev_pa_f = float(previous_p_team_a)
+            actual_delta = round(p_team_a_live - prev_pa_f, 1)
+            # When previous_p_team_a genuinely tracks the prior ball (not a pitch flip or synthetic jump),
+            # keep WPA sign-consistent with displayed p_team_a movement and unclipped on high-leverage events.
+            if abs(cf_before_a - prev_pa_f) <= 10.0:
+                if raw_cf_wpa * actual_delta < 0 and abs(actual_delta) >= 0.1:
+                    eff_wpa = actual_delta
+                elif is_match_winning:
+                    eff_wpa = actual_delta
+                elif (is_death_chase or wkt_fell_cf) and raw_cf_wpa * actual_delta >= 0 and abs(actual_delta) > abs(raw_cf_wpa):
+                    eff_wpa = round(0.5 * raw_cf_wpa + 0.5 * actual_delta, 1)
+
+        wpa = round(max(-wpa_cap, min(wpa_cap, eff_wpa)), 1)
     else:
         wpa = round(p_team_a_live - previous_p_team_a, 1) if previous_p_team_a is not None else 0.0
     striker_settledness = round(compute_settledness_factor(striker.get("balls_faced", 10)), 2)

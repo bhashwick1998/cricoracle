@@ -4489,17 +4489,22 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
               </div>
             </div>
 
-            {/* Bottom Commentary & Delivery Log Feed (Admin Only) */}
-            {isAdmin && (
+            {/* Bottom Commentary & Delivery Log Feed (Live / Completed Matches) */}
+            {(match.state === "LIVE_BALL_BY_BALL" || match.state === "COMPLETED" || deliveries.length > 0) && (
             <div className="p-6 rounded-3xl glass-card border border-slate-800 bg-[#0a0f1e]/90">
-              <div className="flex items-center justify-between mb-4">
+              <div className="flex items-center justify-between mb-4 flex-wrap gap-2">
                 <h3 className="text-sm font-bold text-white flex items-center gap-2">
                   <Activity className="w-4 h-4 text-cyan-400" />
-                  Live Ball-by-Ball Feed & WPA Swings
+                  Live Ball-by-Ball Feed &amp; WPA Swings
                 </h3>
-                <span className="text-xs text-slate-400">
-                  {deliveries.length === 1 ? "1 Delivery Logged" : `${deliveries.length} Deliveries Logged`}
-                </span>
+                <div className="flex items-center gap-3 text-xs text-slate-400">
+                  <span className="hidden sm:inline text-[11px] text-slate-400">
+                    <span className="text-emerald-400 font-semibold">+WPA</span> favors {metaA.short} • <span className="text-rose-400 font-semibold">-WPA</span> favors {metaB.short}
+                  </span>
+                  <span>
+                    {deliveries.length === 1 ? "1 Delivery Logged" : `${deliveries.length} Deliveries Logged`}
+                  </span>
+                </div>
               </div>
 
               <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
@@ -4571,10 +4576,10 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
                         </div>
                         <div
                           className={`text-[11px] font-bold ${
-                            d.wpa > 0 ? "text-emerald-400" : d.wpa < 0 ? "text-rose-400" : "text-slate-400"
+                            Number(d.wpa || 0) > 0 ? "text-emerald-400" : Number(d.wpa || 0) < 0 ? "text-rose-400" : "text-slate-400"
                           }`}
                         >
-                          {d.wpa > 0 ? `+${d.wpa}%` : `${d.wpa}%`} WPA
+                          {Number(d.wpa || 0) > 0 ? `+${Number(d.wpa).toFixed(1)}%` : `${Number(d.wpa || 0).toFixed(1)}%`} WPA
                         </div>
                       </div>
                     </div>

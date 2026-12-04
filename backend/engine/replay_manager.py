@@ -372,6 +372,7 @@ async def _replay_loop(get_db_fn: Callable, invalidate_cache_fn: Callable, ws_ma
                     prev_innings=prev_i,
                     is_progress_step=True,
                 )
+                prev_pa_replay = float(p_a)
                 p_a = float(res["p_team_a"])
                 p_b = float(res["p_team_b"])
                 wpa = float(res["wpa"])
@@ -382,6 +383,7 @@ async def _replay_loop(get_db_fn: Callable, invalidate_cache_fn: Callable, ws_ma
 
                 if is_final_ball:
                     p_a, p_b = 0.0, 100.0
+                    wpa = round(p_a - prev_pa_replay, 1)
                     st_text = "India won by 4 wickets (with 2 balls remaining)"
                 elif inn_idx == 2 and st["target_runs"]:
                     need = max(0, st["target_runs"] - st["score_after"])
