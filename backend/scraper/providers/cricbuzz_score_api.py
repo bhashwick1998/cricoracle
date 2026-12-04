@@ -666,9 +666,13 @@ class CricbuzzScoreApi:
 
                 fmt = self.detect_match_format(title=title)
 
-                m_teams = re.search(r"([A-Za-z]+)\s+vs\s+([A-Za-z]+)", title, re.IGNORECASE)
-                team_a_code = m_teams.group(1).upper() if m_teams else "TEAM_A"
-                team_b_code = m_teams.group(2).upper() if m_teams else "TEAM_B"
+                m_teams = re.search(
+                    r"([A-Za-z][A-Za-z\s]{1,25}?)\s+vs\s+([A-Za-z][A-Za-z\s]{1,25}?)(?:,|\s*-|\s*\||\s+squad|\s+playing|$)",
+                    title,
+                    re.IGNORECASE,
+                )
+                team_a_code = m_teams.group(1).strip().upper() if m_teams else "TEAM_A"
+                team_b_code = m_teams.group(2).strip().upper() if m_teams else "TEAM_B"
 
                 sections = soup.find_all("div", class_="pb-5")
                 team_a_squad = []

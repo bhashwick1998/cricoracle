@@ -979,56 +979,77 @@ class FailoverScraper:
 
         failover_log = []
 
-        # 1. Primary: Cricbuzz (with dynamic match discovery by teams)
-        cb_res = await self._try_cricbuzz(match_id, query=cricbuzz_query, team_a=team_a, team_b=team_b)
+        # 1. Primary: Cricbuzz (with dynamic match discovery by teams, fast 6s timeout)
+        try:
+            cb_res = await asyncio.wait_for(
+                self._try_cricbuzz(match_id, query=cricbuzz_query, team_a=team_a, team_b=team_b),
+                timeout=6.0,
+            )
+        except asyncio.TimeoutError:
+            cb_res = None
         if cb_res:
             cb_res["failover_history"] = failover_log
             cb_res["restrictions"] = self.rain_detector.detect(
-                cb_res.get("match_status", ""),
-                cb_res.get("commentary", ""),
+                str(cb_res.get("match_status") or ""),
+                str(cb_res.get("commentary") or ""),
                 fmt
             )
             return cb_res
         failover_log.append("cricbuzz_failed_or_timeout")
 
-        # 2. Secondary: CREX
-        crex_res = await self._try_crex(match_id, team_a, team_b)
+        # 2. Secondary: CREX (fast 6s timeout, sanitize numeric match_status)
+        try:
+            crex_res = await asyncio.wait_for(self._try_crex(match_id, team_a, team_b), timeout=6.0)
+        except asyncio.TimeoutError:
+            crex_res = None
         if crex_res:
+            raw_crex_st = crex_res.get("match_status")
+            if raw_crex_st is None or isinstance(raw_crex_st, (int, float)) or str(raw_crex_st).strip().isdigit():
+                crex_res["match_status"] = ""
             crex_res["failover_history"] = failover_log
             crex_res["restrictions"] = self.rain_detector.detect(
-                crex_res.get("match_status", ""),
-                crex_res.get("commentary", ""),
+                str(crex_res.get("match_status") or ""),
+                str(crex_res.get("commentary") or ""),
                 fmt
             )
             return crex_res
         failover_log.append("crex_failed_or_no_match")
 
-        # 3. Tertiary: ESPNcricinfo
-        espn_res = await self._try_espn(match_id, team_a, team_b)
+        # 3. Tertiary: ESPNcricinfo (fast 4s timeout)
+        try:
+            espn_res = await asyncio.wait_for(self._try_espn(match_id, team_a, team_b), timeout=4.0)
+        except asyncio.TimeoutError:
+            espn_res = None
         if espn_res:
             espn_res["failover_history"] = failover_log
             espn_res["restrictions"] = self.rain_detector.detect(
-                espn_res.get("match_status", ""),
-                espn_res.get("commentary", ""),
+                str(espn_res.get("match_status") or ""),
+                str(espn_res.get("commentary") or ""),
                 fmt
             )
             return espn_res
         failover_log.append("espn_failed")
 
-        # 4. SofaScore Web Scraper
-        sofa_res = await self._try_sofascore(match_id, team_a, team_b)
+        # 4. SofaScore Web Scraper (fast 3s timeout)
+        try:
+            sofa_res = await asyncio.wait_for(self._try_sofascore(match_id, team_a, team_b), timeout=3.0)
+        except asyncio.TimeoutError:
+            sofa_res = None
         if sofa_res:
             sofa_res["failover_history"] = failover_log
             sofa_res["restrictions"] = self.rain_detector.detect(
-                sofa_res.get("match_status", ""),
-                sofa_res.get("commentary", ""),
+                str(sofa_res.get("match_status") or ""),
+                str(sofa_res.get("commentary") or ""),
                 fmt
             )
             return sofa_res
         failover_log.append("sofascore_failed")
 
-        # 5. Quaternary: ICC Official Live
-        icc_res = await self._try_icc_and_aux(match_id, team_a, team_b)
+        # 5. Quaternary: ICC Official Live (fast 3s timeout)
+        try:
+            icc_res = await asyncio.wait_for(self._try_icc_and_aux(match_id, team_a, team_b), timeout=3.0)
+        except asyncio.TimeoutError:
+            icc_res = None
         if icc_res:
             icc_res["failover_history"] = failover_log
             icc_res["restrictions"] = self.rain_detector.detect(

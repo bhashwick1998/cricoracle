@@ -692,9 +692,9 @@ class IngestionManager:
             async def sync_single_match(mid: str):
                 cb_id = self.active_cricbuzz_bindings.get(mid)
                 try:
-                    await asyncio.wait_for(self.scrape_and_apply_cricbuzz(mid, cb_id), timeout=10.0)
+                    await asyncio.wait_for(self.scrape_and_apply_cricbuzz(mid, cb_id), timeout=25.0)
                 except asyncio.TimeoutError:
-                    logger.debug(f"Live scrape cycle timed out after 10s for {mid}")
+                    logger.warning(f"Live scrape cycle timed out after 25s for {mid} (cb_id={cb_id})")
                 except Exception as m_err:
                     logger.warning(f"Error updating live match {mid} via Top Scraper: {m_err}")
 
@@ -1540,6 +1540,11 @@ class IngestionManager:
                 match_id
             ))
             await conn.commit()
+            try:
+                from ..main import invalidate_match_response_cache
+                invalidate_match_response_cache(match_id)
+            except Exception:
+                pass
 
             if new_state == "COMPLETED":
                 try:
@@ -1591,6 +1596,13 @@ class IngestionManager:
             if not scraped or scraped.get("status") == "failover_exhausted" or not scraped.get("score"):
                 logger.info(f"Top Scraper failover exhausted or no active score for {match_id}.")
                 return match
+
+            # Auto-bind discovered Cricbuzz match ID so subsequent 20s polls hit the match page directly
+            discovered_cb_id = scraped.get("cricbuzz_match_id")
+            if discovered_cb_id and not cricbuzz_query:
+                cricbuzz_query = str(discovered_cb_id)
+                self.active_cricbuzz_bindings[match_id] = cricbuzz_query
+                logger.info(f"Auto-bound Cricbuzz match ID {cricbuzz_query} for live match {match_id}")
 
             tree_text = self.cricbuzz_api.format_tree_view(scraped)
             parsed = self.cricbuzz_api.parse_score_components(scraped.get("score", ""))
@@ -1644,7 +1656,11 @@ class IngestionManager:
 
             # Multi-innings extraction and dynamic team alignment
             all_innings = scraped.get("all_innings", [])
-            st_text = str(scraped.get("match_status") or "")
+            raw_st_val = scraped.get("match_status")
+            if raw_st_val is None or isinstance(raw_st_val, (int, float)) or str(raw_st_val).strip().isdigit():
+                st_text = str(match.get("match_status_text") or "")
+            else:
+                st_text = str(raw_st_val).strip() or str(match.get("match_status_text") or "")
             st_low = st_text.lower()
 
             inn_1_team_id = match.get("innings_1_team_id")
@@ -1665,12 +1681,28 @@ class IngestionManager:
             def resolve_team_abbr(abbr: str) -> Optional[str]:
                 if not abbr:
                     return None
-                u = abbr.upper()
-                ta = (match["team_a_id"] or "").upper()
-                tb = (match["team_b_id"] or "").upper()
-                if u == ta or (u in ta and len(u) >= 2) or (u == "WI" and ta == "WI") or (u == "ZIM" and ta == "ZIM") or (u == "NZ" and ta == "NZ") or (u == "BAN" and ta == "BAN") or (u == "AFG" and ta == "AFG") or (u == "IND" and ta == "IND") or (u == "PAK" and ta == "PAK") or (u == "SL" and ta == "SL") or (u == "AUS" and ta == "AUS") or (u == "ENG" and ta == "ENG") or (u == "SA" and ta == "SA"):
+                u = str(abbr).strip().upper()
+                alias_map = {
+                    "RSA": "SA", "SAF": "SA", "SOUTH AFRICA": "SA",
+                    "BDESH": "BAN", "BGD": "BAN", "BANGLADESH": "BAN",
+                    "NZL": "NZ", "NEW ZEALAND": "NZ",
+                    "WIN": "WI", "WINDIES": "WI", "WEST INDIES": "WI",
+                    "SRI": "SL", "SRL": "SL", "SRI LANKA": "SL",
+                    "NET": "NED", "NLD": "NED", "NETHERLANDS": "NED",
+                    "IR": "IRE", "IRL": "IRE", "IRELAND": "IRE",
+                    "OMN": "OMA", "OMAN": "OMA",
+                    "ZWE": "ZIM", "ZIMBABWE": "ZIM",
+                    "INDIA": "IND", "AUSTRALIA": "AUS", "ENGLAND": "ENG",
+                    "PAKISTAN": "PAK", "AFGHANISTAN": "AFG", "SCOTLAND": "SCO",
+                    "NAMIBIA": "NAM", "NEPAL": "NEP", "CANADA": "CAN",
+                    "UNITED STATES": "USA", "UNITED ARAB EMIRATES": "UAE",
+                }
+                u = alias_map.get(u, u)
+                ta = alias_map.get((match["team_a_id"] or "").upper(), (match["team_a_id"] or "").upper())
+                tb = alias_map.get((match["team_b_id"] or "").upper(), (match["team_b_id"] or "").upper())
+                if u == ta or (ta and len(u) >= 2 and (u in ta or ta in u)):
                     return match["team_a_id"]
-                if u == tb or (u in tb and len(u) >= 2) or (u == "WI" and tb == "WI") or (u == "ZIM" and tb == "ZIM") or (u == "NZ" and tb == "NZ") or (u == "BAN" and tb == "BAN") or (u == "AFG" and tb == "AFG") or (u == "IND" and tb == "IND") or (u == "PAK" and tb == "PAK") or (u == "SL" and tb == "SL") or (u == "AUS" and tb == "AUS") or (u == "ENG" and tb == "ENG") or (u == "SA" and tb == "SA"):
+                if u == tb or (tb and len(u) >= 2 and (u in tb or tb in u)):
                     return match["team_b_id"]
                 return None
 
@@ -2107,14 +2139,21 @@ class IngestionManager:
                     existing_squad_count = int(squad_count_row[0] or 0) if squad_count_row else 0
                     existing_confirmed_xi_count = int(squad_count_row[1] or 0) if squad_count_row else 0
 
-                if existing_squad_count < 22 and existing_confirmed_xi_count < 22:
-                    squads_feed = await self.cricbuzz_api.get_match_squads(cricbuzz_query)
+                if cricbuzz_query and existing_squad_count < 22 and existing_confirmed_xi_count < 22:
+                    squads_feed = await asyncio.wait_for(self.cricbuzz_api.get_match_squads(cricbuzz_query), timeout=6.0)
                     team_a_sq = squads_feed.get("team_a_squad", [])
                     team_b_sq = squads_feed.get("team_b_squad", [])
+                    # Align Cricbuzz team_a/team_b ordering with canonical DB team_a_id/team_b_id so squads never swap
+                    sq_a_resolved = resolve_team_abbr(squads_feed.get("team_a") or "")
+                    sq_b_resolved = resolve_team_abbr(squads_feed.get("team_b") or "")
+                    if sq_a_resolved == match["team_b_id"] or sq_b_resolved == match["team_a_id"]:
+                        sq_pairs = [("team_a_squad", match["team_b_id"]), ("team_b_squad", match["team_a_id"])]
+                    else:
+                        sq_pairs = [("team_a_squad", match["team_a_id"]), ("team_b_squad", match["team_b_id"])]
                     if (team_a_sq or team_b_sq) and existing_confirmed_xi_count == 0:
                         # Reset Playing XI status only when no confirmed XI exists yet
                         await conn.execute("UPDATE match_squads SET is_confirmed_xi = 0 WHERE match_id = ?", (match_id,))
-                    for sq_key, tm_id in [("team_a_squad", match["team_a_id"]), ("team_b_squad", match["team_b_id"])]:
+                    for sq_key, tm_id in sq_pairs:
                         for p_entry in squads_feed.get(sq_key, []):
                             p_name = p_entry.get("name")
                             if not p_name:
@@ -2137,10 +2176,20 @@ class IngestionManager:
                                     sub_status = excluded.sub_status
                             """, (match_id, pid, tm_id, 1 if is_xi else 0, "CONFIRMED_XI" if is_xi else "BENCH_RESERVE"))
 
-                # 3. Synchronize live scorecard
-                scorecard = await self.cricbuzz_api.get_live_scorecard(cricbuzz_query)
-                scraped_batters = scorecard.get("batters", [])
-                scraped_bowlers = scorecard.get("bowlers", [])
+                # 3. Synchronize live scorecard (throttled to every 90s or on wicket/innings change to keep 20s ball polls fast)
+                scorecard: Dict[str, Any] = {}
+                sc_key = f"_last_cb_scorecard_{match_id}"
+                now_sc = time.time()
+                need_sc = bool(cricbuzz_query) and (
+                    (now_sc - getattr(self, sc_key, 0.0)) >= 90.0
+                    or int(wickets or 0) > int(match.get("current_wickets") or 0)
+                    or int(inn_val or 1) != int(match.get("current_innings") or 1)
+                )
+                if need_sc:
+                    setattr(self, sc_key, now_sc)
+                    scorecard = await asyncio.wait_for(self.cricbuzz_api.get_live_scorecard(cricbuzz_query), timeout=6.0)
+                    scraped_batters = scorecard.get("batters", [])
+                    scraped_bowlers = scorecard.get("bowlers", [])
 
                 team_bat_orders: Dict[str, int] = {}
                 bat_team_l = str(match.get("team_a_name") or batting_team_id).lower() if batting_team_id == match.get("team_a_id") else str(match.get("team_b_name") or batting_team_id).lower()
@@ -2394,10 +2443,10 @@ class IngestionManager:
             v_ctx_cb = resolve_venue_dossier_context(v_name_hint_cb, match_format)
             hist_venue_par_cb = v_ctx_cb.get("venue_par")
 
-            # 5. Full Stage 4 ML Inference with Duel Simulation & Quality Resource Tanks
+            # 5. Full Stage 4 ML Inference with Duel Simulation & Quality Resource Tanks (offloaded off event loop)
             from ..engine.live_dew_detector import LiveDewDetector
             from ..engine.live_weather_service import get_venue_live_weather_bundle
-            live_weather_cb = get_venue_live_weather_bundle(v_name_hint_cb, match_format)
+            live_weather_cb = (await asyncio.to_thread(get_venue_live_weather_bundle, v_name_hint_cb, match_format)) or {}
             dew_eval = LiveDewDetector.detect_live_dew(
                 venue_id=v_id,
                 is_day_night=bool(match.get("is_day_night", 0)),
@@ -2452,7 +2501,8 @@ class IngestionManager:
                 return False
             cb_progressed = (curr_tuple_cb != prev_tuple_cb)
             from ..engine.stage4_live import calculate_stage4_live
-            res = calculate_stage4_live(
+            res = await asyncio.to_thread(
+                calculate_stage4_live,
                 innings=inn_val,
                 score=runs,
                 wickets=wickets,
@@ -2712,6 +2762,11 @@ class IngestionManager:
                 match_id
             ))
             await conn.commit()
+            try:
+                from ..main import invalidate_match_response_cache
+                invalidate_match_response_cache(match_id)
+            except Exception:
+                pass
 
             if new_state == "COMPLETED":
                 try:
