@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import Link from "next/link";
 import "./globals.css";
 
 const siteUrl =
@@ -149,7 +150,20 @@ export default function RootLayout({
         />
       </head>
       <body className="min-h-screen bg-[#070b14] text-slate-100 flex flex-col font-sans selection:bg-cyan-500/30 selection:text-cyan-200">
-        {children}
+        <div className="flex-1">{children}</div>
+        <footer className="border-t border-slate-800/80 bg-[#050810] py-5 px-4 sm:px-6 lg:px-8 text-xs text-slate-400">
+          <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-3">
+            <span>© {new Date().getFullYear()} CricOracle Win Predictor • cricoracle.site</span>
+            <div className="flex items-center gap-5">
+              <Link href="/privacy" className="hover:text-cyan-300 transition">
+                Privacy Policy
+              </Link>
+              <Link href="/terms" className="hover:text-cyan-300 transition">
+                Terms of Service
+              </Link>
+            </div>
+          </div>
+        </footer>
       </body>
     </html>
   );
