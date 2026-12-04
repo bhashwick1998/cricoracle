@@ -218,7 +218,18 @@ def _extract_match_ctx(match: Dict[str, Any], venue: Optional[Dict[str, Any]]) -
 
     s3_a = int(round(float(s3.get("team_a_par") or match.get("par_score_projected") or 165)))
     s3_b = int(round(float(s3.get("team_b_par") or match.get("par_score_projected") or 170)))
-    inn1_is_b = (match.get("innings_1_team_id") or match.get("team_a_id")) == match.get("team_b_id")
+
+    team_a_id = str(match.get("team_a_id") or "")
+    team_b_id = str(match.get("team_b_id") or "")
+    inn1_team_id = match.get("innings_1_team_id")
+    if not inn1_team_id:
+        tw = match.get("toss_winner_id")
+        td = str(match.get("toss_decision") or "").lower()
+        if tw and td in ("bat", "field"):
+            inn1_team_id = (team_a_id if td == "bat" else team_b_id) if tw == team_a_id else (team_b_id if td == "bat" else team_a_id)
+        else:
+            inn1_team_id = team_a_id
+    inn1_is_b = str(inn1_team_id) == team_b_id
     first_bat_par = s3_b if inn1_is_b else s3_a
     inn1_short = team_b_short if inn1_is_b else team_a_short
     inn1_name = team_b_name if inn1_is_b else team_a_name
@@ -230,7 +241,11 @@ def _extract_match_ctx(match: Dict[str, Any], venue: Optional[Dict[str, Any]]) -
         else first_bat_par
     )
 
-    bat_is_b = match.get("batting_team_id") == match.get("team_b_id")
+    bat_team_id = match.get("batting_team_id")
+    if bat_team_id:
+        bat_is_b = str(bat_team_id) == team_b_id
+    else:
+        bat_is_b = (not inn1_is_b) if cur_inn == 2 else inn1_is_b
     bat_short = team_b_short if bat_is_b else team_a_short
     bat_name = team_b_name if bat_is_b else team_a_name
     bowl_name = team_a_name if bat_is_b else team_b_name
@@ -454,9 +469,9 @@ def render_live_card_png(match: Dict[str, Any], venue: Optional[Dict[str, Any]] 
     d.text((84, 536), _fit_text(d, status_line, f_md, w - 168), fill="#FDA4AF", font=f_md)
     d.text((84, 594), _fit_text(d, c["score_summary"], f_lg, w - 168), fill="#FFFFFF", font=f_lg)
 
-    mid_stat = f"Target: {c['target_runs']} • Need {c['need_runs']} off {c['balls_rem']} • CRR: {c['crr']}" if c["target_runs"] else f"CRR: {c['crr']}"
-    d.text((84, 654), _fit_text(d, f"{c['bowl_name']} Bowling", f_sm, 230), fill="#CBD5E1", font=f_sm)
-    d.text((w // 2, 664), _fit_text(d, mid_stat, f_sm, 420), fill="#CBD5E1", font=f_sm, anchor="mm")
+    mid_stat = f"Target: {c['target_runs']} • Need {c['need_runs']} ({c['balls_rem']}b) • CRR: {c['crr']}" if c["target_runs"] else f"CRR: {c['crr']}"
+    d.text((84, 654), _fit_text(d, f"{c['bowl_name']} Bowling", f_sm, 210), fill="#CBD5E1", font=f_sm)
+    d.text((w // 2, 664), _fit_text(d, mid_stat, f_sm, 500), fill="#CBD5E1", font=f_sm, anchor="mm")
     d.text((w - 84, 654), f"WPA: {c['last_wpa']:+.2f}", fill="#FCD34D", font=f_sm, anchor="ra")
 
     bar_x, bar_y, bar_w, bar_h = 84, 738, w - 168, 26
@@ -575,6 +590,19 @@ async def _record_log(
 
 
 async def _load_match_bundle_for_fb(conn: Any, match_id: str) -> Optional[Tuple[Dict[str, Any], Optional[Dict[str, Any]], List[Dict[str, Any]]]]:
+    try:
+        from ..main import get_match_detail
+        detail = await get_match_detail(match_id)
+        if isinstance(detail, dict) and detail.get("match"):
+            match_dict = dict(detail["match"])
+            if detail.get("score_projections"):
+                match_dict["scenario_score_projections"] = detail["score_projections"]
+            venue_dict = dict(detail["venue"]) if detail.get("venue") else None
+            deliveries = list(detail.get("deliveries") or [])
+            return match_dict, venue_dict, deliveries
+    except Exception as exc:
+        logger.debug(f"get_match_detail fallback to SQLite for {match_id}: {exc}")
+
     async with conn.execute("SELECT * FROM matches WHERE id = ?", (match_id,)) as cur:
         row = await cur.fetchone()
         if not row:
