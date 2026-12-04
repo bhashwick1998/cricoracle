@@ -580,10 +580,15 @@ async def _load_match_bundle_for_fb(conn: Any, match_id: str) -> Optional[Tuple[
                 venue_dict = dict(vrow)
 
     async with conn.execute(
-        "SELECT over_number, ball_number, p_team_a_after, p_team_b_after FROM deliveries WHERE match_id = ? ORDER BY id ASC",
+        "SELECT over AS over_number, ball AS ball_number, p_team_a_after FROM match_deliveries WHERE match_id = ? ORDER BY id ASC",
         (match_id,),
     ) as dcur:
-        deliveries = [dict(r) for r in await dcur.fetchall()]
+        deliveries = []
+        for r in await dcur.fetchall():
+            row_d = dict(r)
+            pa = float(row_d.get("p_team_a_after") or 50.0)
+            row_d["p_team_b_after"] = round(100.0 - pa, 2)
+            deliveries.append(row_d)
 
     return match_dict, venue_dict, deliveries
 
