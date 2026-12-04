@@ -1,0 +1,863 @@
+"use client";
+
+import React, { useState, useEffect } from "react";
+import Link from "next/link";
+import {
+  ShieldCheck,
+  ArrowLeft,
+  Share2,
+  Download,
+  Lock,
+  LogOut,
+  RefreshCw,
+  Copy,
+  Check,
+  Activity,
+} from "lucide-react";
+import {
+  ResponsiveContainer,
+  LineChart,
+  Line,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  ReferenceLine,
+  Tooltip,
+} from "recharts";
+import { apiUrl } from "@/lib/apiConfig";
+import { useAdminAuth } from "@/lib/adminAuth";
+import { getTeamMeta, formatDateTime } from "@/lib/teamUtils";
+import TeamFlag from "@/components/TeamFlag";
+
+interface AdminDelivery {
+  id?: number;
+  innings?: number;
+  over?: number;
+  ball?: number;
+  p_team_a_after?: number;
+  score_after?: number;
+  wickets_after?: number;
+  wpa?: number;
+}
+
+interface AdminMatchRecord {
+  id: string;
+  series_name?: string;
+  format?: string;
+  state?: string;
+  scheduled_start?: string;
+  team_a_id?: string;
+  team_b_id?: string;
+  team_a_name?: string;
+  team_b_name?: string;
+  team_a_short?: string;
+  team_b_short?: string;
+  venue_id?: string;
+  venue_name?: string;
+  venue_city?: string;
+  p_team_a: number;
+  p_team_b: number;
+  p_draw?: number;
+  p0_pre_match?: number;
+  par_score_projected?: number;
+  delta_toss_shift?: number;
+  last_wpa_swing?: number;
+  current_innings?: number;
+  current_score?: number;
+  current_wickets?: number;
+  current_overs?: number;
+  current_balls?: number;
+  innings_1_team_id?: string;
+  innings_1_score?: number;
+  innings_1_wickets?: number;
+  batting_team_id?: string;
+  target_runs?: number;
+  match_status_text?: string;
+  active_pitch_type?: string;
+  ground_pitch_archetype?: string;
+  pitch_type?: string;
+  pitch_display_name?: string;
+  dew_factor?: number;
+  dew_intelligence?: {
+    status_badge?: string;
+    chase_equity_boost_pct?: number;
+  };
+  team_a_country_pitch_adaptability?: number;
+  team_b_country_pitch_adaptability?: number;
+  scenario_score_projections?: AdminScoreProjections;
+}
+
+interface AdminVenueRecord {
+  spin_wicket_ratio?: number;
+  bat_first_win_pct?: number;
+  avg_first_innings_score_t20?: number;
+  avg_first_innings_score_odi?: number;
+}
+
+interface AdminScoreProjections {
+  four_stage_progression?: {
+    stage_3_xi_toss?: {
+      team_a_par?: number;
+      team_b_par?: number;
+    };
+  };
+  stage_3_dual_first_innings?: {
+    team_a_par?: number;
+    team_b_par?: number;
+  };
+}
+
+interface AdminMatchBundle {
+  match: AdminMatchRecord;
+  venue: AdminVenueRecord;
+  deliveries: AdminDelivery[];
+  score_projections: AdminScoreProjections;
+}
+
+function buildWormSeries(match: AdminMatchRecord, deliveries: AdminDelivery[]) {
+  const p0A = Number(match.p0_pre_match || match.p_team_a || 50);
+  const p0Draw = match.format === "TEST" ? Number(match.p_draw || 14) : 0;
+  const p0B = Math.max(0, Math.round((100 - p0Draw - p0A) * 10) / 10);
+  const pts = [
+    {
+      overBall: "0.0",
+      p_team_a: p0A,
+      p_team_b: p0B,
+      p_draw: p0Draw,
+      score: 0,
+      wickets: 0,
+      wpa: 0,
+    },
+  ];
+  const sorted = [...(deliveries || [])].sort((a, b) => {
+    const ka = Number(a?.innings || 1) * 10000 + Number(a?.over || 0) * 6 + Number(a?.ball || 0);
+    const kb = Number(b?.innings || 1) * 10000 + Number(b?.over || 0) * 6 + Number(b?.ball || 0);
+    return ka !== kb ? ka - kb : Number(a?.id || 0) - Number(b?.id || 0);
+  });
+  for (const d of sorted) {
+    const pA = Number(d.p_team_a_after ?? match.p_team_a ?? 50);
+    const pD = match.format === "TEST" ? Number(match.p_draw || 0) : 0;
+    const pB = Math.max(0, Math.round((100 - pD - pA) * 10) / 10);
+    pts.push({
+      overBall: `${Number(d.innings || 1) > 1 ? `I${d.innings} ` : ""}${d.over}.${d.ball}`,
+      p_team_a: Math.round(pA * 10) / 10,
+      p_team_b: pB,
+      p_draw: pD,
+      score: Number(d.score_after || 0),
+      wickets: Number(d.wickets_after || 0),
+      wpa: Number(d.wpa || 0),
+    });
+  }
+  return pts;
+}
+
+function downloadSquarePng(filename: string, drawFn: (ctx: CanvasRenderingContext2D, w: number, h: number) => void) {
+  const canvas = document.createElement("canvas");
+  canvas.width = 1080;
+  canvas.height = 1080;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+  drawFn(ctx, 1080, 1080);
+  const url = canvas.toDataURL("image/png");
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.click();
+}
+
+function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
+export default function AdminFacebookStudioPage() {
+  const { isAdmin, loginAdmin, logoutAdmin } = useAdminAuth();
+  const [adminUser, setAdminUser] = useState("");
+  const [adminPass, setAdminPass] = useState("");
+  const [loginError, setLoginError] = useState<string | null>(null);
+
+  const [bundles, setBundles] = useState<AdminMatchBundle[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [refreshTick, setRefreshTick] = useState(0);
+
+  useEffect(() => {
+    if (!isAdmin) return;
+    let active = true;
+    (async () => {
+      try {
+        const [rLive, rS3] = await Promise.all([
+          fetch(apiUrl("/api/matches"), { cache: "no-store" }),
+          fetch(apiUrl("/api/matches?state=XI_AND_TOSS_LOCKED"), { cache: "no-store" }).catch(() => null),
+        ]);
+        const liveArr = rLive.ok ? await rLive.json() : [];
+        const s3Arr = rS3 && rS3.ok ? await rS3.json() : [];
+        const allMap = new Map<string, AdminMatchRecord>();
+        for (const m of [...(Array.isArray(liveArr) ? liveArr : []), ...(Array.isArray(s3Arr) ? s3Arr : [])]) {
+          if (m?.id && !allMap.has(m.id)) allMap.set(m.id, m);
+        }
+        const detailed = await Promise.all(
+          Array.from(allMap.values()).map(async (m) => {
+            try {
+              const dr = await fetch(apiUrl(`/api/matches/${m.id}`), { cache: "no-store" });
+              if (dr.ok) {
+                const j = await dr.json();
+                return {
+                  match: { ...m, ...(j.match || {}) },
+                  venue: j.venue || {},
+                  deliveries: j.deliveries || [],
+                  score_projections: j.score_projections || m.scenario_score_projections || {},
+                };
+              }
+            } catch {
+              // fallback to list item
+            }
+            return {
+              match: m,
+              venue: {},
+              deliveries: [],
+              score_projections: m.scenario_score_projections || {},
+            };
+          })
+        );
+        if (active) setBundles(detailed);
+      } finally {
+        if (active) setLoading(false);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [isAdmin, refreshTick]);
+
+  const handleLogin = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (loginAdmin(adminUser, adminPass)) {
+      setLoginError(null);
+      setAdminUser("");
+      setAdminPass("");
+    } else {
+      setLoginError("Invalid admin credentials");
+    }
+  };
+
+  const shareToFacebook = (matchId: string, caption: string) => {
+    const shareUrl = `${window.location.origin}/match/${matchId}`;
+    const fbUrl = `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(shareUrl)}&quote=${encodeURIComponent(caption)}`;
+    window.open(fbUrl, "_blank", "noopener,noreferrer,width=640,height=640");
+  };
+
+  const copyCaption = async (key: string, text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedKey(key);
+      setTimeout(() => setCopiedKey(null), 2000);
+    } catch {
+      // ignore clipboard errors
+    }
+  };
+
+  if (!isAdmin) {
+    return (
+      <div className="min-h-screen bg-[#070b14] text-slate-100 flex items-center justify-center p-4">
+        <div className="w-full max-w-sm rounded-2xl bg-[#0d1322] border border-slate-800 p-6 shadow-2xl space-y-5">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <Lock className="w-4 h-4 text-amber-400" />
+              <h1 className="text-base font-black text-white">CricOracle Admin Login</h1>
+            </div>
+            <Link href="/" className="text-xs text-cyan-400 hover:text-cyan-300 font-semibold">
+              Back
+            </Link>
+          </div>
+          <form onSubmit={handleLogin} className="space-y-3">
+            <div>
+              <label className="text-[11px] font-semibold text-slate-400 block mb-1">Username</label>
+              <input
+                type="text"
+                value={adminUser}
+                onChange={(e) => setAdminUser(e.target.value)}
+                className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-white text-xs focus:outline-none focus:border-cyan-500"
+                autoFocus
+              />
+            </div>
+            <div>
+              <label className="text-[11px] font-semibold text-slate-400 block mb-1">Password</label>
+              <input
+                type="password"
+                value={adminPass}
+                onChange={(e) => setAdminPass(e.target.value)}
+                className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-white text-xs focus:outline-none focus:border-cyan-500"
+              />
+            </div>
+            {loginError && <p className="text-xs text-rose-400 font-semibold">{loginError}</p>}
+            <button
+              type="submit"
+              className="w-full py-2.5 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-bold transition"
+            >
+              Sign In
+            </button>
+          </form>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-[#070b14] text-slate-100">
+      <header className="sticky top-0 z-40 border-b border-slate-800/80 bg-[#090d16]/95 backdrop-blur-md">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <Link
+              href="/"
+              className="p-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 text-slate-300 hover:text-white transition"
+            >
+              <ArrowLeft className="w-4 h-4" />
+            </Link>
+            <div>
+              <div className="flex items-center gap-2">
+                <ShieldCheck className="w-4 h-4 text-amber-400" />
+                <h1 className="text-base sm:text-lg font-black text-white">
+                  Admin Facebook Studio • Square Match &amp; Worm Post Cards
+                </h1>
+              </div>
+              <p className="text-[11px] text-slate-400 hidden sm:block">
+                Branded CricOracle Win Predictor • 1:1 Square PNG Download &amp; Direct Facebook Share
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => setRefreshTick((t) => t + 1)}
+              className="px-3 py-1.5 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-bold flex items-center gap-1.5 transition"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              <span>Refresh</span>
+            </button>
+            <button
+              onClick={logoutAdmin}
+              className="px-2.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 text-slate-300 text-xs font-semibold flex items-center gap-1"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Logout</span>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-10">
+        {loading ? (
+          <div className="p-10 rounded-2xl bg-slate-900/60 border border-slate-800 text-center text-sm text-slate-400">
+            Loading matches &amp; building Facebook square cards...
+          </div>
+        ) : bundles.length === 0 ? (
+          <div className="p-10 rounded-2xl bg-slate-900/60 border border-slate-800 text-center text-sm text-slate-400">
+            No active or Stage-3 locked matches available right now.
+          </div>
+        ) : (
+          bundles.map(({ match, venue, deliveries, score_projections }) => {
+            const metaA = getTeamMeta(match.team_a_short || match.team_a_id, match.team_a_name);
+            const metaB = getTeamMeta(match.team_b_short || match.team_b_id, match.team_b_name);
+            const { dateStr } = formatDateTime(match.scheduled_start || "");
+            const pitchType = String(match.active_pitch_type || match.ground_pitch_archetype || match.pitch_type || "flat");
+            const pitchDesc = match.pitch_display_name || `${pitchType.charAt(0).toUpperCase() + pitchType.slice(1)} Deck (Batting Paradise)`;
+            const dewBadge = match.dew_intelligence?.status_badge || "DRY CONDITIONS";
+            const dewPct = Number(match.dew_intelligence?.chase_equity_boost_pct ?? (match.dew_factor || 0.35) * 8.5).toFixed(1);
+            const p0A = Number(match.p0_pre_match || match.p_team_a || 50);
+            const p0B = Math.round((100 - (match.format === "TEST" ? Number(match.p_draw || 0) : 0) - p0A) * 10) / 10;
+            const favMeta = match.p_team_a >= match.p_team_b ? metaA : metaB;
+            const favPct = Math.max(match.p_team_a, match.p_team_b);
+            const batShort = match.batting_team_id === match.team_b_id ? metaB.short : metaA.short;
+            const batName = match.batting_team_id === match.team_b_id ? metaB.name : metaA.name;
+            const bowlName = match.batting_team_id === match.team_b_id ? metaA.name : metaB.name;
+            const inn1IsB = (match.innings_1_team_id || match.team_a_id) === match.team_b_id;
+            const inn1Name = inn1IsB ? metaB.name : metaA.name;
+            const inn1Short = inn1IsB ? metaB.short : metaA.short;
+            const s3Dual = score_projections?.four_stage_progression?.stage_3_xi_toss || score_projections?.stage_3_dual_first_innings;
+            const s3A = s3Dual?.team_a_par ?? match.par_score_projected ?? 163;
+            const s3B = s3Dual?.team_b_par ?? match.par_score_projected ?? 172;
+            const firstBatPar = inn1IsB ? s3B : s3A;
+            const spinPct = Math.round(Number(venue?.spin_wicket_ratio ?? 0.45) * 100);
+            const pacePct = 100 - spinPct;
+            const maxBalls = match.format === "TEST" ? 540 : match.format === "ODI" ? 300 : 120;
+            const ballsUsed = Number(match.current_overs || 0) * 6 + Number(match.current_balls || 0);
+            const ballsRem = Math.max(0, maxBalls - ballsUsed);
+            const ovFloat = Number(match.current_overs || 0) + Number(match.current_balls || 0) / 6;
+            const crr = ovFloat > 0 ? (Number(match.current_score || 0) / ovFloat).toFixed(2) : "0.00";
+            const needRuns = match.target_runs ? Math.max(0, Number(match.target_runs) - Number(match.current_score || 0)) : null;
+            const wormSeries = buildWormSeries(match, deliveries);
+
+            const bat1Bias = Math.round(Number(venue?.bat_first_win_pct ?? 0.42) * 100);
+            const chaseBias = 100 - bat1Bias;
+            const histPar = Math.round(Number(venue?.avg_first_innings_score_t20 || venue?.avg_first_innings_score_odi || match.par_score_projected || 197));
+            const adaptA = Number(match.team_a_country_pitch_adaptability || 88.7);
+            const adaptB = Number(match.team_b_country_pitch_adaptability || 97.3);
+
+            const liveCaption = `CricOracle Win Predictor | ${match.series_name} (${match.format})\nLive: ${metaA.name} ${match.p_team_a}% vs ${metaB.name} ${match.p_team_b}% | Stage 3 Prior P₀: ${metaA.short} ${p0A}% / ${metaB.short} ${p0B}%\nStage 3 Frozen: ${metaA.short} ~${s3A} | ${metaB.short} ~${s3B}`;
+            const stage3Caption = `CricOracle Win Predictor | Stage 3 Pre-Play (${match.format})\n${metaA.name} (${p0A}%) vs ${metaB.name} (${p0B}%) • Pitch: ${pitchDesc}\n1st Innings Par: ~${histPar} runs | Country Adapt: ${metaA.short} ${adaptA}% vs ${metaB.short} ${adaptB}%`;
+
+            const exportLiveCardPng = () => {
+              downloadSquarePng(`cricoracle-live-${match.id}.png`, (ctx, w, h) => {
+                ctx.fillStyle = "#080e1d";
+                ctx.fillRect(0, 0, w, h);
+                ctx.strokeStyle = "#1e293b";
+                ctx.lineWidth = 4;
+                roundRect(ctx, 24, 24, w - 48, h - 48, 32);
+                ctx.stroke();
+
+                ctx.fillStyle = "#22d3ee";
+                ctx.font = "bold 24px sans-serif";
+                ctx.fillText("CRICORACLE WIN PREDICTOR", 60, 82);
+                ctx.fillStyle = "#fb7185";
+                ctx.font = "bold 22px sans-serif";
+                ctx.fillText(`🔴 LIVE IN-PLAY • ${match.format} • PITCH: ${pitchType.toUpperCase()} • ${match.venue_city || ""}`, 60, 124);
+
+                ctx.fillStyle = "#ffffff";
+                ctx.font = "bold 30px sans-serif";
+                ctx.fillText(`${match.series_name} (${dateStr})`, 60, 176);
+
+                // Win % Banner
+                ctx.fillStyle = "#0f172a";
+                roundRect(ctx, 60, 210, w - 120, 170, 24);
+                ctx.fill();
+                ctx.fillStyle = "#38bdf8";
+                ctx.font = "bold 44px sans-serif";
+                ctx.fillText(`${metaA.name}: ${match.p_team_a}%`, 90, 285);
+                ctx.fillStyle = "#fbbf24";
+                ctx.fillText(`${metaB.name}: ${match.p_team_b}%`, 90, 345);
+
+                // Stage 3 & Stage 4 Summary
+                ctx.fillStyle = "#94a3b8";
+                ctx.font = "bold 24px sans-serif";
+                ctx.fillText(`Stage 3 Prior P₀: ${metaA.short} ${p0A}% / ${metaB.short} ${p0B}% • Toss Shift: ${match.delta_toss_shift || 0}%`, 60, 440);
+                ctx.fillText(`Stage 4 Live: ${metaA.short} ${match.p_team_a}% / ${metaB.short} ${match.p_team_b}% • Status: In-Play Engine`, 60, 485);
+                ctx.fillStyle = "#e2e8f0";
+                ctx.fillText(`${metaA.short} Adapt: ${adaptA}%  |  Deck: ${pitchType} (65% 1-Yr)  |  ${metaB.short} Adapt: ${adaptB}%`, 60, 535);
+
+                // Scoreboard
+                ctx.fillStyle = "#0f172a";
+                roundRect(ctx, 60, 575, w - 120, 220, 24);
+                ctx.fill();
+                ctx.fillStyle = "#ffffff";
+                ctx.font = "bold 32px sans-serif";
+                if (match.current_innings === 2 && match.innings_1_score != null) {
+                  ctx.fillText(`${inn1Name}: ${match.innings_1_score}/${match.innings_1_wickets ?? 0} (20 ov)`, 90, 635);
+                }
+                ctx.fillStyle = "#34d399";
+                ctx.fillText(`${batName}: ${match.current_score}/${match.current_wickets} (${match.current_overs}.${match.current_balls} ov)`, 90, 695);
+                ctx.fillStyle = "#cbd5e1";
+                ctx.font = "24px sans-serif";
+                ctx.fillText(
+                  needRuns !== null
+                    ? `Target: ${match.target_runs} • Need ${needRuns} off ${ballsRem} balls • CRR: ${crr} • WPA: ${Number(match.last_wpa_swing || 0) >= 0 ? "+" : ""}${match.last_wpa_swing || 0}`
+                    : `CRR: ${crr} • WPA: ${Number(match.last_wpa_swing || 0) >= 0 ? "+" : ""}${match.last_wpa_swing || 0}`,
+                  90,
+                  755
+                );
+
+                // Stage 3 Frozen + Venue Pitch Split
+                ctx.fillStyle = "#34d399";
+                ctx.font = "bold 26px sans-serif";
+                ctx.fillText(`Stage 3 Frozen: ${metaA.short} ~${s3A} | ${metaB.short} ~${s3B}`, 60, 865);
+                ctx.fillStyle = "#22d3ee";
+                ctx.fillText(`Venue Pitch Split: ${pitchDesc} • ${spinPct}% Spin • ${pacePct}% Pace`, 60, 915);
+                ctx.fillStyle = "#64748b";
+                ctx.font = "22px sans-serif";
+                ctx.fillText(`${dewBadge} (+${dewPct}%) • CricOracle Win Predictor`, 60, 1005);
+              });
+            };
+
+            const exportStage3CardPng = () => {
+              downloadSquarePng(`cricoracle-stage3-${match.id}.png`, (ctx, w, h) => {
+                ctx.fillStyle = "#080e1d";
+                ctx.fillRect(0, 0, w, h);
+                ctx.strokeStyle = "#065f46";
+                ctx.lineWidth = 4;
+                roundRect(ctx, 24, 24, w - 48, h - 48, 32);
+                ctx.stroke();
+
+                ctx.fillStyle = "#22d3ee";
+                ctx.font = "bold 24px sans-serif";
+                ctx.fillText("CRICORACLE WIN PREDICTOR • STAGE 3 PRE-PLAY", 60, 82);
+                ctx.fillStyle = "#ffffff";
+                ctx.font = "bold 34px sans-serif";
+                ctx.fillText(`${metaA.name} vs ${metaB.name} (${match.format})`, 60, 136);
+
+                ctx.fillStyle = "#34d399";
+                ctx.font = "bold 28px sans-serif";
+                ctx.fillText(`Pitch Condition (${match.format}) • HISTORIC PROFILE`, 60, 210);
+                ctx.fillStyle = "#fbbf24";
+                ctx.fillText(`⚡ PITCH: ${pitchType.toUpperCase()} • ${pitchDesc}`, 60, 260);
+                ctx.fillStyle = "#ffffff";
+                ctx.font = "bold 40px sans-serif";
+                ctx.fillText(`1st Innings Par: ~${histPar} runs`, 60, 328);
+
+                ctx.fillStyle = "#0f172a";
+                roundRect(ctx, 60, 380, w - 120, 220, 24);
+                ctx.fill();
+                ctx.fillStyle = "#22d3ee";
+                ctx.font = "bold 26px sans-serif";
+                ctx.fillText("Country Adaptability (65% 1-Yr Weight)", 90, 435);
+                ctx.fillStyle = "#ffffff";
+                ctx.font = "bold 42px sans-serif";
+                ctx.fillText(`${metaA.short} ${adaptA}%   vs   ${metaB.short} ${adaptB}%`, 90, 505);
+                ctx.fillStyle = "#94a3b8";
+                ctx.font = "24px sans-serif";
+                ctx.fillText(`Rolling 12m (${Math.round(adaptA)}% vs ${Math.round(adaptB)}%) + Prior`, 90, 558);
+
+                ctx.fillStyle = "#0f172a";
+                roundRect(ctx, 60, 640, w - 120, 220, 24);
+                ctx.fill();
+                ctx.fillStyle = "#fbbf24";
+                ctx.font = "bold 26px sans-serif";
+                ctx.fillText("Cricsheet Historical Toss Bias", 90, 695);
+                ctx.fillStyle = "#ffffff";
+                ctx.font = "bold 36px sans-serif";
+                ctx.fillText(`Bat 1st: ${bat1Bias}%   •   Chase: ${chaseBias}%`, 90, 760);
+                ctx.fillStyle = "#38bdf8";
+                ctx.font = "28px sans-serif";
+                ctx.fillText(`Dew Multiplier: ${Number(match.dew_factor || 0.35).toFixed(2)}   •   P₀: ${metaA.short} ${p0A}% | ${metaB.short} ${p0B}%`, 90, 818);
+
+                ctx.fillStyle = "#64748b";
+                ctx.font = "22px sans-serif";
+                ctx.fillText("CricOracle Win Predictor • Stage 3 Pre-Match Intelligence", 60, 1005);
+              });
+            };
+
+            const exportWormPng = () => {
+              downloadSquarePng(`cricoracle-worm-${match.id}.png`, (ctx, w, h) => {
+                ctx.fillStyle = "#080e1d";
+                ctx.fillRect(0, 0, w, h);
+                ctx.strokeStyle = "#1e293b";
+                ctx.lineWidth = 4;
+                roundRect(ctx, 24, 24, w - 48, h - 48, 32);
+                ctx.stroke();
+
+                ctx.fillStyle = "#22d3ee";
+                ctx.font = "bold 24px sans-serif";
+                ctx.fillText("CRICORACLE WIN PREDICTOR • LIVE PROBABILITY WORM", 60, 80);
+                ctx.fillStyle = "#ffffff";
+                ctx.font = "bold 32px sans-serif";
+                ctx.fillText(`${metaA.short} ${match.p_team_a}% (RED) vs ${metaB.short} ${match.p_team_b}% (YELLOW)`, 60, 132);
+                ctx.fillStyle = "#34d399";
+                ctx.font = "bold 24px sans-serif";
+                ctx.fillText(
+                  `Current: ${batShort} ${match.current_score}/${match.current_wickets} (${match.current_overs}.${match.current_balls} ov)  •  ${inn1Short} 1st Bat Proj: ~${firstBatPar} runs`,
+                  60,
+                  180
+                );
+
+                const gx = 90, gy = 230, gw = w - 160, gh = 680;
+                ctx.strokeStyle = "#1e293b";
+                ctx.lineWidth = 2;
+                for (let pct = 0; pct <= 100; pct += 25) {
+                  const y = gy + gh - (pct / 100) * gh;
+                  ctx.beginPath();
+                  ctx.moveTo(gx, y);
+                  ctx.lineTo(gx + gw, y);
+                  ctx.stroke();
+                  ctx.fillStyle = "#64748b";
+                  ctx.font = "20px monospace";
+                  ctx.fillText(`${pct}%`, 36, y + 6);
+                }
+                const drawSeries = (key: "p_team_a" | "p_team_b", color: string) => {
+                  if (wormSeries.length === 0) return;
+                  ctx.strokeStyle = color;
+                  ctx.lineWidth = 6;
+                  ctx.beginPath();
+                  wormSeries.forEach((pt, idx) => {
+                    const x = gx + (idx / Math.max(1, wormSeries.length - 1)) * gw;
+                    const y = gy + gh - (Number(pt[key]) / 100) * gh;
+                    if (idx === 0) ctx.moveTo(x, y);
+                    else ctx.lineTo(x, y);
+                  });
+                  ctx.stroke();
+                };
+                drawSeries("p_team_a", "#ef4444");
+                drawSeries("p_team_b", "#facc15");
+
+                ctx.fillStyle = "#ef4444";
+                ctx.font = "bold 24px sans-serif";
+                ctx.fillText(`● ${metaA.name}: ${match.p_team_a}%`, 90, 980);
+                ctx.fillStyle = "#facc15";
+                ctx.fillText(`● ${metaB.name}: ${match.p_team_b}%`, 560, 980);
+              });
+            };
+
+            return (
+              <section key={match.id} className="space-y-4">
+                <div className="flex items-center justify-between flex-wrap gap-2">
+                  <h2 className="text-lg font-black text-white flex items-center gap-2">
+                    <TeamFlag code={metaA.short} size="sm" />
+                    <span>{metaA.name} vs {metaB.name}</span>
+                    <TeamFlag code={metaB.short} size="sm" />
+                    <span className="text-xs font-mono px-2 py-0.5 rounded bg-slate-800 text-cyan-300 border border-slate-700">
+                      {match.format}
+                    </span>
+                  </h2>
+                  <Link href={`/match/${match.id}`} className="text-xs font-bold text-cyan-400 hover:text-cyan-300">
+                    Open Match Page →
+                  </Link>
+                </div>
+
+                <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                  {/* CARD 1: SQUARE LIVE MATCH FB POST CARD */}
+                  <div className="flex flex-col gap-3">
+                    <div className="aspect-square rounded-3xl bg-[#090f1f] border border-slate-700/90 p-5 flex flex-col justify-between shadow-2xl overflow-hidden">
+                      <div className="space-y-2">
+                        <div className="flex items-center justify-between gap-2 text-[10px] font-black uppercase tracking-wider">
+                          <span className="text-cyan-400">CricOracle Win Predictor</span>
+                          <span className="text-slate-400">{match.venue_city || match.venue_name} • {dateStr}</span>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-mono font-bold">
+                          <span className="px-2 py-0.5 rounded-full bg-rose-950 text-rose-300 border border-rose-600/80">🔴 LIVE IN-PLAY</span>
+                          <span className="px-2 py-0.5 rounded bg-slate-800 text-white border border-slate-700">{match.format}</span>
+                          <span className="px-2 py-0.5 rounded bg-amber-950/80 text-amber-300 border border-amber-700/70">⚡ PITCH: {pitchType}</span>
+                          <span className="px-2 py-0.5 rounded bg-blue-950/80 text-blue-300 border border-blue-700/70">💧 {dewBadge} (+{dewPct}%)</span>
+                        </div>
+                        <div className="text-xs font-bold text-slate-200 truncate">{match.series_name}</div>
+                      </div>
+
+                      {/* Win Probabilities */}
+                      <div className="p-3 rounded-2xl bg-slate-900/90 border border-slate-800 space-y-2">
+                        <div className="flex items-center justify-between text-xs font-black">
+                          <span className="text-cyan-300">{metaA.name} <span className="text-base text-white font-mono-numbers">{match.p_team_a}%</span></span>
+                          <span className="px-2 py-0.5 rounded bg-emerald-950 text-emerald-300 border border-emerald-700/70 text-[10px]">
+                            {favMeta.short} Favored ({favPct}% {favMeta.short})
+                          </span>
+                          <span className="text-amber-300">{metaB.name} <span className="text-base text-white font-mono-numbers">{match.p_team_b}%</span></span>
+                        </div>
+                        <div className="grid grid-cols-2 gap-2 text-[10px] font-mono">
+                          <div className="p-2 rounded-xl bg-slate-950/80 border border-slate-800">
+                            <span className="text-emerald-400 font-bold block">Stage 3 • Prior P₀</span>
+                            <span className="text-white">{metaA.short} {p0A}% | {metaB.short} {p0B}% • Toss Shift {match.delta_toss_shift || 0}%</span>
+                          </div>
+                          <div className="p-2 rounded-xl bg-slate-950/80 border border-slate-800">
+                            <span className="text-rose-400 font-bold block">Stage 4 • Live (In-Play Engine)</span>
+                            <span className="text-white">{metaA.short} {match.p_team_a}% | {metaB.short} {match.p_team_b}%</span>
+                          </div>
+                        </div>
+                        <div className="flex items-center justify-between text-[10px] font-mono text-slate-300 pt-1">
+                          <span>{metaA.short} Adapt: {adaptA}%</span>
+                          <span>Deck: {pitchType} (65% 1-Yr)</span>
+                          <span>{metaB.short} Adapt: {adaptB}%</span>
+                        </div>
+                      </div>
+
+                      {/* Live Scores & Target */}
+                      <div className="p-3 rounded-2xl bg-slate-950/90 border border-slate-800 space-y-1.5 text-[11px] font-mono">
+                        <div className="text-rose-300 font-bold font-sans text-xs">
+                          {match.match_status_text || (needRuns !== null ? `${batName} need ${needRuns} runs in ${ballsRem} balls` : `${batName} batting`)}
+                        </div>
+                        <div className="flex items-center justify-between text-white font-bold">
+                          <span>
+                            {match.current_innings === 2 && match.innings_1_score != null
+                              ? `${inn1Name}: ${match.innings_1_score}/${match.innings_1_wickets ?? 0} (20 ov) vs `
+                              : ""}
+                            {batName}: {match.current_score}/{match.current_wickets} ({match.current_overs}.{match.current_balls} ov)
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between text-[10px] text-slate-400">
+                          <span>{bowlName} Bowling</span>
+                          <span>{match.target_runs ? `Target: ${match.target_runs} • Need ${needRuns} off ${ballsRem} balls • CRR: ${crr}` : `CRR: ${crr}`}</span>
+                          <span>WPA: {Number(match.last_wpa_swing || 0) >= 0 ? "+" : ""}{match.last_wpa_swing || 0}</span>
+                        </div>
+                        <div className="w-full h-2 rounded-full bg-slate-800 overflow-hidden flex">
+                          <div className="bg-red-500 h-full" style={{ width: `${match.p_team_a}%` }} />
+                          <div className="bg-yellow-400 h-full" style={{ width: `${match.p_team_b}%` }} />
+                        </div>
+                        <div className="flex items-center justify-between text-[10px] text-emerald-400 font-bold pt-0.5">
+                          <span>Stage 3 Frozen: {metaA.short} ~{s3A} | {metaB.short} ~{s3B}</span>
+                          <span className="text-cyan-300">{pitchDesc} • {spinPct}% Spin / {pacePct}% Pace</span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <button
+                        onClick={() => shareToFacebook(match.id, liveCaption)}
+                        className="flex-1 py-2 px-3 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold flex items-center justify-center gap-1.5 transition"
+                      >
+                        <Share2 className="w-3.5 h-3.5" />
+                        <span>Share to Facebook</span>
+                      </button>
+                      <button
+                        onClick={exportLiveCardPng}
+                        className="py-2 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold flex items-center gap-1.5 border border-slate-700 transition"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        <span>PNG</span>
+                      </button>
+                      <button
+                        onClick={() => copyCaption(`live-${match.id}`, liveCaption)}
+                        className="py-2 px-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-slate-300 text-xs border border-slate-800 transition"
+                        title="Copy Facebook Caption"
+                      >
+                        {copiedKey === `live-${match.id}` ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* CARD 2: SQUARE STAGE 3 PRE-PLAY PROBABILITIES FB POST CARD */}
+                  <div className="flex flex-col gap-3">
+                    <div className="aspect-square rounded-3xl bg-[#090f1f] border border-emerald-800/70 p-5 flex flex-col justify-between shadow-2xl overflow-hidden">
+                      <div className="space-y-2">
+                        <div className="flex items-center justify-between text-[10px] font-black uppercase tracking-wider">
+                          <span className="text-cyan-400">CricOracle Win Predictor</span>
+                          <span className="px-2 py-0.5 rounded bg-emerald-950 text-emerald-300 border border-emerald-700">HISTORIC PROFILE</span>
+                        </div>
+                        <div className="text-sm font-black text-white">
+                          Pitch Condition ({match.format})
+                        </div>
+                        <div className="flex items-center justify-between p-3 rounded-2xl bg-slate-900/90 border border-slate-800">
+                          <div>
+                            <span className="text-xs font-black text-amber-300 block">⚡ PITCH: {pitchType}</span>
+                            <span className="text-xs text-slate-300">{pitchDesc}</span>
+                          </div>
+                          <div className="text-right font-mono-numbers">
+                            <span className="text-[10px] text-slate-400 block">1st Innings Par</span>
+                            <span className="text-xl font-black text-emerald-400">~{histPar} runs</span>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="p-4 rounded-2xl bg-slate-900/90 border border-slate-800 space-y-2">
+                        <div className="flex items-center justify-between text-[11px] font-bold">
+                          <span className="text-cyan-400 uppercase">Country Adaptability</span>
+                          <span className="text-slate-400 font-mono">65% 1-Yr Weight</span>
+                        </div>
+                        <div className="flex items-center justify-between text-xl font-black font-mono-numbers text-white">
+                          <span className="text-cyan-300">{metaA.short} {adaptA}%</span>
+                          <span className="text-xs text-slate-500">vs</span>
+                          <span className="text-amber-300">{metaB.short} {adaptB}%</span>
+                        </div>
+                        <div className="text-[11px] text-slate-400 font-mono">
+                          Rolling 12m ({Math.round(adaptA)}% vs {Math.round(adaptB)}%) + Prior
+                        </div>
+                      </div>
+
+                      <div className="p-4 rounded-2xl bg-slate-950/90 border border-slate-800 space-y-2">
+                        <span className="text-[11px] font-bold uppercase text-amber-300 block">
+                          Cricsheet Historical Toss Bias
+                        </span>
+                        <div className="grid grid-cols-3 gap-2 font-mono-numbers text-center">
+                          <div className="p-2 rounded-xl bg-slate-900 border border-slate-800">
+                            <span className="text-[10px] text-slate-400 block">Bat 1st</span>
+                            <span className="text-base font-black text-white">{bat1Bias}%</span>
+                          </div>
+                          <div className="p-2 rounded-xl bg-slate-900 border border-slate-800">
+                            <span className="text-[10px] text-slate-400 block">Chase</span>
+                            <span className="text-base font-black text-emerald-400">{chaseBias}%</span>
+                          </div>
+                          <div className="p-2 rounded-xl bg-slate-900 border border-slate-800">
+                            <span className="text-[10px] text-slate-400 block">Dew Mult</span>
+                            <span className="text-base font-black text-cyan-300">{Number(match.dew_factor || 0.35).toFixed(2)}</span>
+                          </div>
+                        </div>
+                        <div className="text-[11px] font-mono text-emerald-400 font-bold text-center pt-1">
+                          Stage 3 Pre-Play P₀: {metaA.short} {p0A}% vs {metaB.short} {p0B}%
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <button
+                        onClick={() => shareToFacebook(match.id, stage3Caption)}
+                        className="flex-1 py-2 px-3 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold flex items-center justify-center gap-1.5 transition"
+                      >
+                        <Share2 className="w-3.5 h-3.5" />
+                        <span>Share Stage 3 to FB</span>
+                      </button>
+                      <button
+                        onClick={exportStage3CardPng}
+                        className="py-2 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold flex items-center gap-1.5 border border-slate-700 transition"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        <span>PNG</span>
+                      </button>
+                      <button
+                        onClick={() => copyCaption(`s3-${match.id}`, stage3Caption)}
+                        className="py-2 px-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-slate-300 text-xs border border-slate-800 transition"
+                        title="Copy Stage 3 Caption"
+                      >
+                        {copiedKey === `s3-${match.id}` ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* CARD 3: SQUARE LIVE PROBABILITY WORM GRAPH FB POST CARD */}
+                  <div className="flex flex-col gap-3">
+                    <div className="aspect-square rounded-3xl bg-[#090f1f] border border-slate-700/90 p-5 flex flex-col justify-between shadow-2xl overflow-hidden">
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between text-[10px] font-black uppercase tracking-wider">
+                          <span className="text-cyan-400 flex items-center gap-1">
+                            <Activity className="w-3 h-3" />
+                            CricOracle Win Predictor
+                          </span>
+                          <span className="text-slate-400">{match.format} • {match.venue_city || match.venue_name}</span>
+                        </div>
+                        <div className="flex items-center justify-between text-xs font-mono font-black">
+                          <span className="text-red-400">● {metaA.short} {match.p_team_a}%</span>
+                          <span className="text-white">{batShort} {match.current_score}/{match.current_wickets} ({match.current_overs}.{match.current_balls})</span>
+                          <span className="text-yellow-400">● {metaB.short} {match.p_team_b}%</span>
+                        </div>
+                        <div className="text-[10px] font-mono text-emerald-400 font-bold text-center">
+                          {inn1Short} 1st Bat Projected: ~{firstBatPar} runs
+                        </div>
+                      </div>
+
+                      <div className="flex-1 w-full min-h-0 my-2">
+                        <ResponsiveContainer width="100%" height="100%">
+                          <LineChart data={wormSeries} margin={{ top: 8, right: 12, left: -20, bottom: 4 }}>
+                            <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
+                            <XAxis dataKey="overBall" stroke="#64748b" tick={{ fontSize: 9 }} interval="preserveStartEnd" />
+                            <YAxis domain={[0, 100]} stroke="#64748b" tick={{ fontSize: 9 }} ticks={[0, 25, 50, 75, 100]} />
+                            <Tooltip
+                              contentStyle={{ backgroundColor: "#0b1329", borderColor: "#1e293b", borderRadius: "10px", fontSize: "11px" }}
+                            />
+                            <ReferenceLine y={50} stroke="#475569" strokeDasharray="4 4" />
+                            <Line type="monotone" dataKey="p_team_a" name={metaA.short} stroke="#ef4444" strokeWidth={2.5} dot={false} />
+                            <Line type="monotone" dataKey="p_team_b" name={metaB.short} stroke="#facc15" strokeWidth={2.5} dot={false} />
+                          </LineChart>
+                        </ResponsiveContainer>
+                      </div>
+
+                      <div className="text-[10px] font-mono text-slate-400 flex items-center justify-between border-t border-slate-800 pt-2">
+                        <span>Prior P₀: {metaA.short} {p0A}%</span>
+                        <span>{deliveries.length} Deliveries</span>
+                        <span>Pitch: {pitchType}</span>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <button
+                        onClick={() => shareToFacebook(match.id, liveCaption)}
+                        className="flex-1 py-2 px-3 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold flex items-center justify-center gap-1.5 transition"
+                      >
+                        <Share2 className="w-3.5 h-3.5" />
+                        <span>Share Worm to FB</span>
+                      </button>
+                      <button
+                        onClick={exportWormPng}
+                        className="py-2 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold flex items-center gap-1.5 border border-slate-700 transition"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        <span>PNG</span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </section>
+            );
+          })
+        )}
+      </main>
+    </div>
+  );
+}

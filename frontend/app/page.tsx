@@ -356,7 +356,7 @@ export default function HomePage() {
                 </span>
               </div>
               <p className="text-xs text-slate-400 mt-1">
-                Real-time CricAPI ball-by-ball telemetry, calibrated WinViz probability, DLS par targets &amp; dugout resource analysis.
+                Real-time ball-by-ball telemetry, calibrated win probability, DLS par targets &amp; dugout resource analysis.
               </p>
             </div>
 
@@ -504,7 +504,7 @@ export default function HomePage() {
               No live international matches match your filter right now
             </h3>
             <p className="text-xs text-slate-500 mt-1">
-              Monitoring CricAPI for live senior international matches (TEST, ODI, T20I).
+              Monitoring live international match feeds (TEST, ODI, T20I).
             </p>
           </div>
         ) : viewMode === "table" ? (
@@ -587,13 +587,13 @@ export default function HomePage() {
                 Stage 1: Dirichlet Bayesian Prior & 318 Venues
               </span>
               <p className="text-slate-300 text-[11px] mt-1.5 leading-relaxed">
-                Blends Cricsheet format profiles with Render.com 318 verified venues and calendar-month seasonal moisture matrices into 5 Dirichlet posterior probabilities.
+                Blends Cricsheet format profiles with 318 verified venues and calendar-month seasonal moisture matrices into 5 Dirichlet posterior probabilities.
               </p>
             </div>
 
             <div className="p-4 rounded-2xl bg-slate-900/90 border border-slate-800 hover:border-amber-500/40 transition">
               <span className="font-extrabold text-amber-400 block text-xs">
-                Stage 2: Render.com 22 Master Attributes
+                Stage 2: 22 Master Player Attributes
               </span>
               <p className="text-slate-300 text-[11px] mt-1.5 leading-relaxed">
                 Extracts player-level power ratings, clutch death bowling (clutch_death_bowl), and expected wicket values (xw_bowl) to parameterize phase transitions.

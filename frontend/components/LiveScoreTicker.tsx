@@ -24,7 +24,7 @@ export default function LiveScoreTicker({
       ? "WAKING CRICORACLE TELEMETRY SERVER • AUTO-RETRYING..."
       : loading
       ? "LIVE MATCH ODDS • CONNECTING TO CRICORACLE TELEMETRY STREAM..."
-      : "MONITORING CRICAPI • NO LIVE MATCHES IN PLAY";
+      : "MONITORING LIVE FEED • NO LIVE MATCHES IN PLAY";
 
     return (
       <div className="w-full bg-[#0a0f1d] border-b border-slate-800/80 py-2.5 px-6 text-xs text-slate-500 select-none">

@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import Link from "next/link";
 import TeamFlag from "./TeamFlag";
 import { getTeamMeta, formatKickoffCountdown, formatDateTime } from "@/lib/teamUtils";
+import { useAdminAuth } from "@/lib/adminAuth";
 import {
   Activity,
   ArrowRight,
@@ -124,6 +125,7 @@ interface MatchCardProps {
 }
 
 export default function MatchCard({ match, onStateChange, onStepDelivery, sandboxMode = false }: MatchCardProps) {
+  const { isAdmin } = useAdminAuth();
   const [activeCardTab, setActiveCardTab] = useState<"overview" | "toss" | "squad">("overview");
   const [teamASquad, setTeamASquad] = useState<any[]>([]);
   const [teamBSquad, setTeamBSquad] = useState<any[]>([]);
@@ -307,8 +309,108 @@ export default function MatchCard({ match, onStateChange, onStepDelivery, sandbo
 
   return (
     <div className="rounded-3xl glass-card overflow-hidden hover:border-cyan-500/40 transition-all duration-300 flex flex-col justify-between shadow-2xl relative group border border-slate-800 bg-[#0c1222]/90">
+      {/* Compact No-Scroll Mobile Phone View */}
+      <div className="sm:hidden p-3.5 space-y-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5">
+            <span
+              className={`w-3 h-3 rounded-full inline-block shrink-0 ${
+                match.state === "LIVE_BALL_BY_BALL"
+                  ? "bg-rose-500 shadow-[0_0_8px_rgba(244,63,94,0.8)] animate-pulse"
+                  : match.state === "XI_AND_TOSS_LOCKED"
+                  ? "bg-emerald-400"
+                  : "bg-cyan-400"
+              }`}
+              title={match.state}
+              aria-label="Match status indicator"
+            />
+            <span className="text-[10px] font-black uppercase tracking-wider text-cyan-300">
+              CricOracle Win Predictor
+            </span>
+          </div>
+          <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-slate-800 text-slate-200 border border-slate-700">
+            {match.format}
+          </span>
+        </div>
+
+        {/* Playing Countries + Win Probabilities */}
+        <div className="grid grid-cols-2 gap-2 p-2.5 rounded-xl bg-slate-900/90 border border-slate-800">
+          <div className="flex items-center justify-between gap-1.5 min-w-0">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <TeamFlag code={metaA.short} size="sm" />
+              <span className="text-xs font-black text-white truncate">{metaA.short}</span>
+            </div>
+            <span className="text-sm font-black text-cyan-300 font-mono-numbers shrink-0">{match.p_team_a}%</span>
+          </div>
+          <div className="flex items-center justify-between gap-1.5 min-w-0 border-l border-slate-800 pl-2">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <TeamFlag code={metaB.short} size="sm" />
+              <span className="text-xs font-black text-white truncate">{metaB.short}</span>
+            </div>
+            <span className="text-sm font-black text-amber-300 font-mono-numbers shrink-0">{match.p_team_b}%</span>
+          </div>
+        </div>
+
+        {/* Scores + 1st Batting Projected Score */}
+        {(() => {
+          const batShort = (match as any).batting_team_id === match.team_b_id ? metaB.short : metaA.short;
+          const inn1Id = (match as any).innings_1_team_id || match.team_a_id;
+          const inn1IsB = inn1Id === match.team_b_id;
+          const firstBatShort = inn1IsB ? metaB.short : metaA.short;
+          const s3Dual = (match as any).scenario_score_projections?.stage_3_dual_first_innings;
+          const firstBatProj =
+            (inn1IsB ? s3Dual?.team_b_par : s3Dual?.team_a_par) ??
+            match.par_score_projected ??
+            170;
+          const hasScore = match.state === "LIVE_BALL_BY_BALL" || match.state === "COMPLETED";
+          return (
+            <div className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl bg-slate-950/70 border border-slate-800/90 text-[11px] font-mono-numbers">
+              <span className="text-white font-bold truncate">
+                {hasScore
+                  ? (match.current_innings === 2 && (match as any).innings_1_score != null
+                      ? `${firstBatShort} ${(match as any).innings_1_score}/${(match as any).innings_1_wickets ?? 0} • ${batShort} ${match.current_score}/${match.current_wickets} (${match.current_overs}.${match.current_balls})`
+                      : `${batShort} ${match.current_score}/${match.current_wickets} (${match.current_overs}.${match.current_balls})`)
+                  : "Pre-Match XI Locked"}
+              </span>
+              <span className="text-emerald-400 font-black shrink-0">
+                {firstBatShort} 1st: ~{firstBatProj}
+              </span>
+            </div>
+          );
+        })()}
+
+        {/* Venue & Pitch */}
+        <div className="flex items-center justify-between text-[11px] text-slate-300 px-1">
+          <span className="truncate flex items-center gap-1">
+            <MapPin className="w-3 h-3 text-cyan-400 shrink-0" />
+            {match.venue_city || match.venue_name}
+          </span>
+          <span className="font-mono font-bold text-amber-300 uppercase shrink-0">
+            Pitch: {match.active_pitch_type || match.ground_pitch_archetype || match.pitch_type || "balanced"}
+          </span>
+        </div>
+
+        {/* Center Action Button */}
+        <div className="flex justify-center pt-0.5">
+          <Link
+            href={`/match/${match.id}`}
+            className="w-full py-2 px-4 rounded-xl bg-cyan-600/25 hover:bg-cyan-600 text-cyan-300 hover:text-white font-bold text-xs border border-cyan-500/40 transition flex items-center justify-center gap-1.5"
+          >
+            <span>Open Win Predictor</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </Link>
+        </div>
+      </div>
+
+      {/* Desktop / Tablet Full View */}
+      <div className="hidden sm:flex sm:flex-col sm:justify-between sm:flex-1">
       {/* Top Banner: State Badge & Scheduled Time */}
       <div className="p-4 sm:p-5 pb-3">
+        <div className="flex items-center justify-between gap-2 mb-2">
+          <span className="text-[10px] font-black uppercase tracking-widest text-cyan-400">
+            CricOracle Win Predictor
+          </span>
+        </div>
         <div className="flex items-center justify-between gap-2 mb-3 flex-wrap">
           <div className="flex items-center gap-1.5 flex-wrap">
             <span
@@ -320,7 +422,7 @@ export default function MatchCard({ match, onStateChange, onStepDelivery, sandbo
             <span className="text-[11px] font-mono font-bold px-2 py-0.5 rounded-md bg-slate-800 text-slate-300 border border-slate-700/70">
               {match.format}
             </span>
-            {((match as any).is_cricdata_sourced || (match as any).data_source === "CricketData.org" || (match as any).cricapi_id) && (
+            {isAdmin && ((match as any).is_cricdata_sourced || (match as any).data_source === "CricketData.org" || (match as any).cricapi_id) && (
               <span
                 className="text-[9px] font-mono font-bold px-2 py-0.5 rounded-md uppercase flex items-center gap-1 bg-emerald-950/80 text-emerald-300 border border-emerald-600/70 shadow-sm"
                 title="Official fixture and playing XI sourced from CricketData.org API"
@@ -543,7 +645,7 @@ export default function MatchCard({ match, onStateChange, onStepDelivery, sandbo
               Deck: <span className={`${(match as any).is_pitch_override ? "text-emerald-300 font-black" : "text-amber-300 font-bold"}`}>{match.ground_pitch_archetype || "Flat"}</span>
               {(match as any).is_pitch_override ? (
                 <span className="text-[8px] px-1.5 py-0.5 rounded bg-emerald-950 text-emerald-300 border border-emerald-700/80 font-mono font-bold whitespace-nowrap" title={(match as any).pitch_override_reason}>
-                  NLP Pitch
+                  {isAdmin ? "NLP Pitch" : "Live Pitch"}
                 </span>
               ) : (
                 <span className="text-[8px] px-1.5 py-0.5 rounded bg-slate-800 text-cyan-300 font-mono whitespace-nowrap">65% 1-Yr</span>
@@ -1524,6 +1626,7 @@ export default function MatchCard({ match, onStateChange, onStepDelivery, sandbo
             )}
           </div>
         )}
+      </div>
       </div>
     </div>
   );

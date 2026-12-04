@@ -986,7 +986,7 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
                 <span className="px-1.5 sm:px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-cyan-950 text-cyan-400 border border-cyan-800">
                   {match.format}
                 </span>
-                {((match as any).is_cricdata_sourced || (match as any).data_source === "CricketData.org" || (match as any).cricapi_id) && (
+                {isAdmin && ((match as any).is_cricdata_sourced || (match as any).data_source === "CricketData.org" || (match as any).cricapi_id) && (
                   <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-950/80 text-emerald-300 border border-emerald-600/70 shadow-sm hidden md:inline-flex items-center gap-1">
                     <span className="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
                     CricketData.org Sourced
@@ -1512,7 +1512,7 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
                     Stage 3 • Confirmed 11 &amp; Toss Locked
                   </span>
                   <span className="text-[10px] px-2 py-0.5 rounded bg-emerald-950 text-emerald-300 border border-emerald-800 font-mono">
-                    CricketData.org API
+                    {isAdmin ? "CricketData.org API" : "Official Match Feed"}
                   </span>
                 </div>
                 <div className="text-2xl font-black text-white font-mono-numbers">
@@ -2114,8 +2114,8 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
                       badge: (match.state === "LIVE_BALL_BY_BALL" || match.state === "COMPLETED")
                         ? "Frozen Pre-Match • 6-Signal Calibrated"
                         : score_projections.four_stage_progression.stage_3_xi_toss?.toss_confirmed === false
-                        ? "Pre-Toss Dual XI Scenarios • CricketData.org"
-                        : "6-Signal Calibrated • CricketData.org XI",
+                        ? (isAdmin ? "Pre-Toss Dual XI Scenarios • CricketData.org" : "Pre-Toss Dual XI Scenarios")
+                        : (isAdmin ? "6-Signal Calibrated • CricketData.org XI" : "6-Signal Calibrated • Confirmed XI"),
                       data: score_projections.four_stage_progression.stage_3_xi_toss,
                     },
                     {
@@ -3778,37 +3778,41 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
             <span>Venue Dossier</span>
           </button>
 
-          <button
-            onClick={() => {
-              setActiveTab("cricbuzz");
-              if (!cricbuzzData) handleFetchCricbuzz("173060");
-            }}
-            className={`px-3.5 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5 whitespace-nowrap ${
-              activeTab === "cricbuzz"
-                ? "bg-rose-600 text-white shadow-lg shadow-rose-600/30"
-                : "bg-slate-900 text-rose-400 hover:text-white hover:bg-slate-800 border border-rose-900/50"
-            }`}
-          >
-            <Radio className="w-3.5 h-3.5 animate-pulse" />
-            <span>Cricbuzz Live Feed</span>
-          </button>
+          {isAdmin && (
+            <>
+              <button
+                onClick={() => {
+                  setActiveTab("cricbuzz");
+                  if (!cricbuzzData) handleFetchCricbuzz("173060");
+                }}
+                className={`px-3.5 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5 whitespace-nowrap ${
+                  activeTab === "cricbuzz"
+                    ? "bg-rose-600 text-white shadow-lg shadow-rose-600/30"
+                    : "bg-slate-900 text-rose-400 hover:text-white hover:bg-slate-800 border border-rose-900/50"
+                }`}
+              >
+                <Radio className="w-3.5 h-3.5 animate-pulse" />
+                <span>Cricbuzz Live Feed</span>
+              </button>
 
-          <button
-            onClick={() => {
-              setActiveTab("nlp");
-              if (!nlpResult) {
-                handleRunNlpParse();
-              }
-            }}
-            className={`px-3.5 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5 whitespace-nowrap ${
-              activeTab === "nlp"
-                ? "bg-violet-600 text-white shadow-lg shadow-violet-600/30"
-                : "bg-slate-900 text-violet-400 hover:text-white hover:bg-slate-800 border border-violet-900/50"
-            }`}
-          >
-            <Brain className="w-3.5 h-3.5 text-violet-400" />
-            <span>NLP Engine</span>
-          </button>
+              <button
+                onClick={() => {
+                  setActiveTab("nlp");
+                  if (!nlpResult) {
+                    handleRunNlpParse();
+                  }
+                }}
+                className={`px-3.5 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5 whitespace-nowrap ${
+                  activeTab === "nlp"
+                    ? "bg-violet-600 text-white shadow-lg shadow-violet-600/30"
+                    : "bg-slate-900 text-violet-400 hover:text-white hover:bg-slate-800 border border-violet-900/50"
+                }`}
+              >
+                <Brain className="w-3.5 h-3.5 text-violet-400" />
+                <span>NLP Engine</span>
+              </button>
+            </>
+          )}
         </div>
 
         {/* TAB 1: LIVE TELEMETRY & WORM */}
@@ -3828,13 +3832,13 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
                     </p>
                   </div>
                   <div className="flex items-center gap-2.5 text-xs font-mono-numbers">
-                    <span className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-cyan-950/80 border border-cyan-800 text-cyan-300 font-black shadow-sm">
-                      <span className="w-2 h-2 rounded-full bg-cyan-400 animate-pulse"></span>
+                    <span className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-red-950/80 border border-red-700 text-red-300 font-black shadow-sm">
+                      <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse"></span>
                       {metaA.short} {match.p_team_a}%
                     </span>
                     <span className="text-slate-500 font-bold text-[11px]">vs</span>
-                    <span className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-950/80 border border-emerald-800 text-emerald-300 font-black shadow-sm">
-                      <span className="w-2 h-2 rounded-full bg-emerald-400"></span>
+                    <span className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-yellow-950/80 border border-yellow-600/80 text-yellow-300 font-black shadow-sm">
+                      <span className="w-2 h-2 rounded-full bg-yellow-400"></span>
                       {metaB.short} {match.p_team_b}%
                     </span>
                     {match.format === "TEST" && Number(match.p_draw) > 0 && (
@@ -3847,6 +3851,46 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
                     )}
                   </div>
                 </div>
+
+                {/* Organized Current Scores & 1st-Batting Projected Score Strip */}
+                {(() => {
+                  const batShort = (match as any).batting_team_id === match.team_b_id ? metaB.short : metaA.short;
+                  const inn1Id = (match as any).innings_1_team_id || match.team_a_id;
+                  const inn1IsB = inn1Id === match.team_b_id;
+                  const firstBatShort = inn1IsB ? metaB.short : metaA.short;
+                  const s3FirstBatPar = inn1IsB
+                    ? (score_projections?.four_stage_progression?.stage_3_xi_toss?.team_b_par ?? match.par_score_projected)
+                    : (score_projections?.four_stage_progression?.stage_3_xi_toss?.team_a_par ?? match.par_score_projected);
+                  const liveFirstBatProj = match.current_innings === 1
+                    ? (score_projections?.four_stage_progression?.stage_4_live?.active_team_projected_final ?? match.par_score_projected ?? s3FirstBatPar)
+                    : s3FirstBatPar;
+                  return (
+                    <div className="mb-3 grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs font-mono-numbers">
+                      <div className="px-3 py-2 rounded-xl bg-slate-900/80 border border-slate-800 flex items-center justify-between">
+                        <span className="text-[10px] uppercase font-sans font-bold text-slate-400">Current Score</span>
+                        <span className="font-black text-white">
+                          {batShort} {match.current_score}/{match.current_wickets} ({match.current_overs}.{match.current_balls} ov)
+                        </span>
+                      </div>
+                      <div className="px-3 py-2 rounded-xl bg-slate-900/80 border border-slate-800 flex items-center justify-between">
+                        <span className="text-[10px] uppercase font-sans font-bold text-slate-400">{firstBatShort} 1st Bat Proj</span>
+                        <span className="font-black text-emerald-400">
+                          ~{liveFirstBatProj} runs
+                        </span>
+                      </div>
+                      <div className="px-3 py-2 rounded-xl bg-slate-900/80 border border-slate-800 flex items-center justify-between">
+                        <span className="text-[10px] uppercase font-sans font-bold text-slate-400">
+                          {match.current_innings === 2 && match.target_runs ? "1st Inn / Target" : "Stage 3 Par"}
+                        </span>
+                        <span className="font-bold text-cyan-300">
+                          {match.current_innings === 2 && (match as any).innings_1_score != null
+                            ? `${firstBatShort} ${(match as any).innings_1_score}/${(match as any).innings_1_wickets ?? 0} • Tgt ${match.target_runs || ((match as any).innings_1_score + 1)}`
+                            : `${firstBatShort} ~${s3FirstBatPar}`}
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })()}
 
                 <div className="h-72 w-full">
                   <ResponsiveContainer width="100%" height="100%">
@@ -3905,19 +3949,19 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
                         type="monotone"
                         dataKey="p_team_a"
                         name={metaA.short}
-                        stroke={getReadableSeriesColor(metaA.primaryColor, "#38bdf8")}
+                        stroke="#ef4444"
                         strokeWidth={2.5}
                         dot={false}
-                        activeDot={{ r: 5, fill: getReadableSeriesColor(metaA.primaryColor, "#38bdf8") }}
+                        activeDot={{ r: 5, fill: "#ef4444" }}
                       />
                       <Line
                         type="monotone"
                         dataKey="p_team_b"
                         name={metaB.short}
-                        stroke={getReadableSeriesColor(metaB.primaryColor, "#10b981")}
+                        stroke="#facc15"
                         strokeWidth={2.5}
                         dot={false}
-                        activeDot={{ r: 5, fill: getReadableSeriesColor(metaB.primaryColor, "#10b981") }}
+                        activeDot={{ r: 5, fill: "#facc15" }}
                       />
                       {match.format === "TEST" && (
                         <Line
@@ -4441,7 +4485,8 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
               </div>
             </div>
 
-            {/* Bottom Commentary & Delivery Log Feed */}
+            {/* Bottom Commentary & Delivery Log Feed (Admin Only) */}
+            {isAdmin && (
             <div className="p-6 rounded-3xl glass-card border border-slate-800 bg-[#0a0f1e]/90">
               <div className="flex items-center justify-between mb-4">
                 <h3 className="text-sm font-bold text-white flex items-center gap-2">
@@ -4533,6 +4578,7 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
                 )}
               </div>
             </div>
+            )}
           </div>
         )}
 
@@ -4976,7 +5022,7 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
                       Real Pitch Override Active: {live_pitch_evaluation.classified_pitch_type?.toUpperCase()}
                     </span>
                     <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-900/80 text-emerald-200 border border-emerald-700">
-                      NLP PITCH DETECTION
+                      {isAdmin ? "NLP PITCH DETECTION" : "LIVE PITCH DETECTION"}
                     </span>
                   </div>
                   <p className="text-xs text-slate-300 leading-relaxed">
@@ -6156,7 +6202,7 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
                         Surface: {match.active_pitch_type?.toUpperCase() || "BALANCED"}
                       </span>
                       <span className="text-[10px] text-slate-400">
-                        {match.is_pitch_override ? "NLP Pitch Override Active" : "Historical Consensus"}
+                        {match.is_pitch_override ? (isAdmin ? "NLP Pitch Override Active" : "Live Pitch Override Active") : "Historical Consensus"}
                       </span>
                     </div>
                   </div>
