@@ -216,8 +216,19 @@ def _extract_match_ctx(match: Dict[str, Any], venue: Optional[Dict[str, Any]]) -
     s3 = fsp.get("stage_3_xi_toss") or ssp.get("stage_3_dual_first_innings") or {}
     s4 = fsp.get("stage_4_live") or {}
 
-    s3_a = int(round(float(s3.get("team_a_par") or match.get("par_score_projected") or 165)))
-    s3_b = int(round(float(s3.get("team_b_par") or match.get("par_score_projected") or 170)))
+    frozen_raw = match.get("stage3_frozen_json")
+    if isinstance(frozen_raw, str):
+        try:
+            frozen_obj = json.loads(frozen_raw)
+        except Exception:
+            frozen_obj = {}
+    else:
+        frozen_obj = frozen_raw if isinstance(frozen_raw, dict) else {}
+
+    raw_s3_a = s3.get("team_a_par") if s3.get("team_a_par") is not None else frozen_obj.get("team_a_par")
+    raw_s3_b = s3.get("team_b_par") if s3.get("team_b_par") is not None else frozen_obj.get("team_b_par")
+    s3_a = int(round(float(raw_s3_a if raw_s3_a is not None else (match.get("par_score_projected") or 165))))
+    s3_b = int(round(float(raw_s3_b if raw_s3_b is not None else (match.get("par_score_projected") or 170))))
 
     team_a_id = str(match.get("team_a_id") or "")
     team_b_id = str(match.get("team_b_id") or "")
@@ -261,15 +272,45 @@ def _extract_match_ctx(match: Dict[str, Any], venue: Optional[Dict[str, Any]]) -
     target_runs = match.get("target_runs")
     need_runs = max(0, int(target_runs) - cur_score) if target_runs else None
 
-    pitch_type = str(match.get("active_pitch_type") or match.get("ground_pitch_archetype") or match.get("pitch_type") or "flat")
+    v_hist = venue if isinstance(venue, dict) and venue else (match.get("venue_historical_profile") or {})
+    raw_pitch = match.get("active_pitch_type") or match.get("ground_pitch_archetype") or match.get("pitch_type")
+    pitch_type = str(raw_pitch or "flat")
     pitch_desc = str(match.get("pitch_display_name") or f"{pitch_type.title()} Deck")
-    spin_pct = int(round(float((venue or {}).get("spin_wicket_ratio") or 0.45) * 100))
+
+    pqi = match.get("pitch_quality_index") if isinstance(match.get("pitch_quality_index"), dict) else {}
+    raw_spin_ratio = v_hist.get("spin_wicket_ratio")
+    if raw_spin_ratio is None:
+        raw_spin_ratio = match.get("spin_wicket_ratio")
+    if raw_spin_ratio is None and pqi.get("spin_wicket_share_pct") is not None:
+        raw_spin_ratio = float(pqi["spin_wicket_share_pct"]) / 100.0
+    spin_pct = int(round(float(raw_spin_ratio if raw_spin_ratio is not None else 0.45) * 100))
     pace_pct = 100 - spin_pct
-    bat1_bias = int(round(float((venue or {}).get("bat_first_win_pct") or 0.42) * 100))
+
+    toss_factors = match.get("cricsheet_toss_factors") if isinstance(match.get("cricsheet_toss_factors"), dict) else {}
+    raw_bat1 = toss_factors.get("bat_first_win_pct")
+    if raw_bat1 is None:
+        raw_bat1 = v_hist.get("bat_first_win_pct")
+    if raw_bat1 is None:
+        raw_chase = v_hist.get("chase_win_pct") if v_hist.get("chase_win_pct") is not None else match.get("chase_win_pct")
+        if raw_chase is not None:
+            raw_bat1 = 1.0 - float(raw_chase)
+    bat1_bias = int(round(float(raw_bat1 if raw_bat1 is not None else 0.42) * 100))
     chase_bias = 100 - bat1_bias
+
     adapt_a = float(match.get("team_a_country_pitch_adaptability") or 88.7)
     adapt_b = float(match.get("team_b_country_pitch_adaptability") or 97.3)
-    dew_mult = float(match.get("dew_factor") or 0.35)
+    adapt_a_det = match.get("team_a_country_pitch_adaptability_details") if isinstance(match.get("team_a_country_pitch_adaptability_details"), dict) else {}
+    adapt_b_det = match.get("team_b_country_pitch_adaptability_details") if isinstance(match.get("team_b_country_pitch_adaptability_details"), dict) else {}
+    adapt_a_12m = int(round(float(adapt_a_det.get("recent_1yr_score") or adapt_a)))
+    adapt_b_12m = int(round(float(adapt_b_det.get("recent_1yr_score") or adapt_b)))
+
+    dew_intel = match.get("dew_intelligence") if isinstance(match.get("dew_intelligence"), dict) else {}
+    raw_dew = dew_intel.get("dew_factor_calibrated")
+    if raw_dew is None:
+        raw_dew = match.get("dew_factor")
+    if raw_dew is None:
+        raw_dew = v_hist.get("dew_factor")
+    dew_mult = float(raw_dew if raw_dew is not None else 0.35)
 
     inn1_score = match.get("innings_1_score")
     inn1_wkts = match.get("innings_1_wickets") or 0
@@ -285,13 +326,16 @@ def _extract_match_ctx(match: Dict[str, Any], venue: Optional[Dict[str, Any]]) -
         "team_b_name": team_b_name,
         "fmt": fmt,
         "series_name": str(match.get("series_name") or "International Series"),
-        "venue_city": str(match.get("venue_city") or match.get("venue_name") or ""),
+        "venue_city": str(match.get("venue_city") or v_hist.get("city") or match.get("venue_name") or v_hist.get("name") or ""),
         "p_a": p_a,
         "p_b": p_b,
         "p0_a": p0_a,
         "p0_b": p0_b,
         "s3_a": s3_a,
         "s3_b": s3_b,
+        "has_stage3_dual_pars": bool(raw_s3_a is not None and raw_s3_b is not None),
+        "has_p0_determined": bool(match.get("p0_pre_match") is not None),
+        "has_pitch_determined": bool(raw_pitch),
         "inn1_short": inn1_short,
         "inn1_name": inn1_name,
         "live_first_bat_proj": live_first_bat_proj,
@@ -318,6 +362,8 @@ def _extract_match_ctx(match: Dict[str, Any], venue: Optional[Dict[str, Any]]) -
         "chase_bias": chase_bias,
         "adapt_a": adapt_a,
         "adapt_b": adapt_b,
+        "adapt_a_12m": adapt_a_12m,
+        "adapt_b_12m": adapt_b_12m,
         "dew_mult": dew_mult,
         "last_wpa": float(match.get("last_wpa_swing") or 0.0),
         "toss_shift": float(match.get("delta_toss_shift") or 0.0),
@@ -326,7 +372,8 @@ def _extract_match_ctx(match: Dict[str, Any], venue: Optional[Dict[str, Any]]) -
 
 def build_captions(c: Dict[str, Any], delivery_count: int = 0) -> Dict[str, str]:
     need_str = f" • Need {c['need_runs']} off {c['balls_rem']} balls (CRR {c['crr']})" if c["need_runs"] is not None else f" • CRR {c['crr']}"
-    live_proj_str = f" • 🔮 {c['inn1_short']} 1st Bat Live Proj: ~{c['live_first_bat_proj']} runs" if c["cur_inn"] != 2 else ""
+    live_proj_str = f" • 🔮 {c['inn1_short']} 1st Bat Live Proj: ~{c['live_first_bat_proj']} runs" if c["cur_inn"] == 1 else ""
+    worm_proj_str = f" • {c['inn1_short']} 1st Bat Live Proj: ~{c['live_first_bat_proj']} runs" if c["cur_inn"] == 1 else ""
     loc_line = f"📍 {c['venue_city']} • " if c["venue_city"] else ""
     s3_loc_line = f" • 📍 {c['venue_city']}" if c["venue_city"] else ""
 
@@ -352,7 +399,7 @@ def build_captions(c: Dict[str, Any], delivery_count: int = 0) -> Dict[str, str]
     worm = (
         f"📈 CricOracle Live Probability Worm | {c['team_a_short']} vs {c['team_b_short']} ({c['fmt']})\n"
         f"🔴 {c['team_a_name']}: {c['p_a']}%  |  🟡 {c['team_b_name']}: {c['p_b']}%\n"
-        f"🏏 {c['score_summary']} • {c['inn1_short']} 1st Bat Live Proj: ~{c['live_first_bat_proj']} runs\n"
+        f"🏏 {c['score_summary']}{worm_proj_str}\n"
         f"⚡ Pitch: {c['pitch_type'].upper()} • Tracked across {delivery_count} deliveries (Prior P₀: {c['team_a_short']} {c['p0_a']}%)\n"
         f"🌐 https://cricoracle.site\n"
         f"#WinProbability #{c['team_a_short']}vs{c['team_b_short']} #CricOracle"
@@ -399,7 +446,7 @@ def render_stage3_card_png(match: Dict[str, Any], venue: Optional[Dict[str, Any]
     b_adapt = _fit_text(d, f"{c['team_b_short']} {c['adapt_b']}%", f_xl, 340)
     d.text((w - 84, 498), b_adapt, fill="#FCD34D", font=f_xl, anchor="ra")
     _draw_flag(d, c["team_b_short"], max(w // 2 + 30, w - 84 - int(d.textlength(b_adapt, font=f_xl)) - 60), 504, 48, 32)
-    d.text((84, 588), _fit_text(d, f"Rolling 12m ({round(c['adapt_a'])}% vs {round(c['adapt_b'])}%) + Prior", f_sm, w - 168), fill="#CBD5E1", font=f_sm)
+    d.text((84, 588), _fit_text(d, f"Rolling 12m ({c['adapt_a_12m']}% vs {c['adapt_b_12m']}%) + Prior", f_sm, w - 168), fill="#CBD5E1", font=f_sm)
 
     d.rounded_rectangle([56, 676, w - 56, 936], radius=24, fill="#020617", outline="#F59E0B", width=2)
     d.text((84, 704), "CRICSHEET HISTORICAL TOSS BIAS", fill="#FCD34D", font=f_md)
@@ -464,7 +511,12 @@ def render_live_card_png(match: Dict[str, Any], venue: Optional[Dict[str, Any]] 
 
     d.rounded_rectangle([56, 506, w - 56, 996], radius=24, fill="#020617", outline="#06B6D4", width=2)
     raw_status = str(match.get("match_status_text") or "").strip()
-    if not raw_status or raw_status.lower() == c["score_summary"].strip().lower():
+    dup_score = (
+        not raw_status
+        or raw_status.lower() == c["score_summary"].strip().lower()
+        or (c["need_runs"] is None and f"{c['cur_score']}/{c['cur_wkts']}" in raw_status)
+    )
+    if dup_score:
         status_line = f"{c['bat_name']} need {c['need_runs']} runs in {c['balls_rem']} balls" if c["need_runs"] is not None else f"{c['bat_name']} Batting • Innings {c['cur_inn']}"
     else:
         status_line = raw_status
@@ -504,7 +556,8 @@ def render_worm_card_png(match: Dict[str, Any], deliveries: List[Dict[str, Any]]
     f_md = _load_font(24, bold=True)
 
     d.text((56, 58), "CRICORACLE WIN PREDICTOR", fill="#67E8F9", font=f_md)
-    d.text((w - 56, 60), _fit_text(d, f"{c['fmt']} • {c['venue_city']}", f_sm, 440), fill="#CBD5E1", font=f_sm, anchor="ra")
+    worm_top_right = " • ".join(p for p in (c["fmt"], c["venue_city"]) if p)
+    d.text((w - 56, 60), _fit_text(d, worm_top_right, f_sm, 440), fill="#CBD5E1", font=f_sm, anchor="ra")
 
     d.rounded_rectangle([56, 106, 326, 154], radius=12, fill="#450A0A", outline="#F87171", width=2)
     _draw_flag(d, c["team_a_short"], 72, 118, 36, 24)
@@ -516,33 +569,43 @@ def render_worm_card_png(match: Dict[str, Any], deliveries: List[Dict[str, Any]]
     _draw_flag(d, c["team_b_short"], w - 310, 118, 36, 24)
     d.text((w - 72, 118), _fit_text(d, f"{c['team_b_short']} {c['p_b']}%", f_md, 192), fill="#FDE047", font=f_md, anchor="ra")
 
-    d.text((w // 2, 186), _fit_text(d, f"{c['inn1_short']} 1st Bat Live Proj: ~{c['live_first_bat_proj']} runs", f_md, w - 112), fill="#6EE7B7", font=f_md, anchor="mm")
+    if c["cur_inn"] == 1:
+        d.text((w // 2, 186), _fit_text(d, f"{c['inn1_short']} 1st Bat Live Proj: ~{c['live_first_bat_proj']} runs", f_md, w - 112), fill="#6EE7B7", font=f_md, anchor="mm")
+    elif c["need_runs"] is not None:
+        d.text((w // 2, 186), _fit_text(d, f"Target: {c['target_runs']} • Need {c['need_runs']} off {c['balls_rem']} balls • CRR: {c['crr']}", f_md, w - 112), fill="#67E8F9", font=f_md, anchor="mm")
 
-    gx, gy, gw, gh = 96, 230, w - 160, 660
+    gx, gy, gw, gh = 96, 230, w - 160, 650
     for pct in (0, 25, 50, 75, 100):
         yy = gy + gh - int((pct / 100.0) * gh)
         d.line([(gx, yy), (gx + gw, yy)], fill="#475569" if pct == 50 else "#1E293B", width=2)
         d.text((36, yy - 10), f"{pct}%", fill="#94A3B8", font=f_sm)
 
-    series: List[Tuple[float, float]] = [(c["p0_a"], c["p0_b"])]
+    series: List[Tuple[float, float, str]] = [(c["p0_a"], c["p0_b"], "0.0")]
     for dlv in deliveries:
         pa = dlv.get("p_team_a_after")
-        pb = dlv.get("p_team_b_after")
-        if pa is not None and pb is not None:
-            series.append((float(pa), float(pb)))
+        if pa is not None:
+            pa_f = float(pa)
+            pb_f = float(dlv["p_team_b_after"]) if dlv.get("p_team_b_after") is not None else round(100.0 - pa_f, 2)
+            ov_v = dlv.get("over_number") if dlv.get("over_number") is not None else dlv.get("over", 0)
+            bl_v = dlv.get("ball_number") if dlv.get("ball_number") is not None else dlv.get("ball", 0)
+            series.append((pa_f, pb_f, f"{ov_v}.{bl_v}"))
     if len(series) == 1:
-        series.append((c["p_a"], c["p_b"]))
+        series.append((c["p_a"], c["p_b"], f"{c['cur_ov']}.{c['cur_balls']}"))
 
     pts_a = []
     pts_b = []
     n = max(1, len(series) - 1)
-    for idx, (pa, pb) in enumerate(series):
+    for idx, (pa, pb, _lbl) in enumerate(series):
         px = gx + int((idx / n) * gw)
         pts_a.append((px, gy + gh - int((max(0.0, min(100.0, pa)) / 100.0) * gh)))
         pts_b.append((px, gy + gh - int((max(0.0, min(100.0, pb)) / 100.0) * gh)))
     if len(pts_a) >= 2:
         d.line(pts_a, fill="#EF4444", width=6)
         d.line(pts_b, fill="#FACC15", width=6)
+
+    for tick_i, anchor in ((0, "la"), (len(series) // 2, "ma"), (len(series) - 1, "ra")):
+        tx = gx + int((tick_i / n) * gw)
+        d.text((tx, gy + gh + 16), series[tick_i][2], fill="#94A3B8", font=f_sm, anchor=anchor)
 
     d.line([(56, 956), (w - 56, 956)], fill="#1E293B", width=2)
     d.text((56, 980), _fit_text(d, f"Prior P0: {c['team_a_short']} {c['p0_a']}%", f_sm, 250), fill="#94A3B8", font=f_sm)
@@ -596,7 +659,8 @@ async def _load_match_bundle_for_fb(conn: Any, match_id: str) -> Optional[Tuple[
             match_dict = dict(detail["match"])
             if detail.get("score_projections"):
                 match_dict["scenario_score_projections"] = detail["score_projections"]
-            venue_dict = dict(detail["venue"]) if detail.get("venue") else None
+            raw_venue = detail.get("venue_historical_profile") or detail.get("venue") or match_dict.get("venue_historical_profile")
+            venue_dict = dict(raw_venue) if isinstance(raw_venue, dict) else None
             deliveries = list(detail.get("deliveries") or [])
             return match_dict, venue_dict, deliveries
     except Exception as exc:
@@ -646,7 +710,18 @@ async def check_and_auto_publish_match(conn: Any, match_id: str) -> List[Dict[st
 
     events_to_publish: List[Tuple[str, str, Callable[[], bytes], str]] = []
 
-    if state in ("XI_AND_TOSS_LOCKED", "LIVE_BALL_BY_BALL"):
+    stage3_unlocked = (
+        state in ("XI_AND_TOSS_LOCKED", "LIVE_BALL_BY_BALL")
+        or bool(match.get("stage3_ready"))
+        or bool(match.get("stage3_frozen_json"))
+    )
+    stage3_fully_determined = (
+        stage3_unlocked
+        and c["has_p0_determined"]
+        and c["has_stage3_dual_pars"]
+        and c["has_pitch_determined"]
+    )
+    if stage3_fully_determined and state != "COMPLETED":
         events_to_publish.append((
             "stage3_locked",
             "stage3",
@@ -659,21 +734,21 @@ async def check_and_auto_publish_match(conn: Any, match_id: str) -> List[Dict[st
         inn = c["cur_inn"]
         ov = c["cur_ov"]
         if fmt in ("T20", "T20I"):
-            if ov >= 6:
+            if 6 <= ov <= 7:
                 events_to_publish.append((f"inn{inn}_pp_end", "live", lambda: render_live_card_png(match, venue), captions["live"]))
-            if ov >= 10:
+            if 10 <= ov <= 11:
                 events_to_publish.append((f"inn{inn}_ov10", "worm", lambda: render_worm_card_png(match, deliveries, venue), captions["worm"]))
-            if ov >= 15:
+            if 15 <= ov <= 16:
                 events_to_publish.append((f"inn{inn}_ov15", "live", lambda: render_live_card_png(match, venue), captions["live"]))
         elif fmt == "ODI":
-            if ov >= 10:
+            if 10 <= ov <= 11:
                 events_to_publish.append((f"inn{inn}_pp_end", "live", lambda: render_live_card_png(match, venue), captions["live"]))
-            if ov >= 25:
+            if 25 <= ov <= 26:
                 events_to_publish.append((f"inn{inn}_ov25", "worm", lambda: render_worm_card_png(match, deliveries, venue), captions["worm"]))
-            if ov >= 40:
+            if 40 <= ov <= 41:
                 events_to_publish.append((f"inn{inn}_ov40", "live", lambda: render_live_card_png(match, venue), captions["live"]))
 
-        if inn == 2 and c["inn1_score"] is not None:
+        if inn == 2 and c["inn1_score"] is not None and ov <= 2:
             events_to_publish.append(("innings_break_live", "live", lambda: render_live_card_png(match, venue), captions["live"]))
             events_to_publish.append(("innings_break_worm", "worm", lambda: render_worm_card_png(match, deliveries, venue), captions["worm"]))
 
@@ -718,7 +793,8 @@ async def _fb_auto_publish_loop(get_db_fn: Callable[[], Any]) -> None:
                     try:
                         await ensure_facebook_log_table(conn)
                         async with conn.execute(
-                            "SELECT id FROM matches WHERE state IN ('XI_AND_TOSS_LOCKED', 'LIVE_BALL_BY_BALL', 'COMPLETED')"
+                            "SELECT id FROM matches WHERE state IN ('XI_AND_TOSS_LOCKED', 'LIVE_BALL_BY_BALL', 'COMPLETED') "
+                            "OR (state = 'SQUAD_ANNOUNCED' AND stage3_frozen_json IS NOT NULL)"
                         ) as cur:
                             rows = await cur.fetchall()
                         for r in rows:

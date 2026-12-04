@@ -599,6 +599,11 @@ class IngestionManager:
                         (frozen_json_val, match_id),
                     )
                 await conn.commit()
+                try:
+                    from ..engine.facebook_publisher import check_and_auto_publish_match
+                    await check_and_auto_publish_match(conn, match_id)
+                except Exception as fb_err:
+                    logger.warning(f"Immediate Stage 3 FB auto-publish check skipped for {match_id}: {fb_err}")
 
             logger.info(f"Applied CricAPI Playing XI, venue ({resolved_venue}), toss ({toss_win_id}:{toss_dec}) & Stage 3 projections for {match_id}")
         except Exception as e:
