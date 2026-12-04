@@ -561,27 +561,27 @@ export default function AdminFacebookStudioPage() {
                 // Header
                 ctx.fillStyle = "#22d3ee";
                 ctx.font = "bold 24px sans-serif";
-                ctx.fillText("CRICORACLE WIN PREDICTOR", 56, 82);
+                ctx.fillText("CRICORACLE WIN PREDICTOR", 56, 82, 420);
                 ctx.fillStyle = "#cbd5e1";
-                ctx.font = "bold 22px sans-serif";
+                ctx.font = "bold 20px sans-serif";
                 const locText = `${match.venue_city || match.venue_name} • ${dateStr}`;
                 ctx.textAlign = "right";
-                ctx.fillText(locText, w - 56, 82);
+                ctx.fillText(locText, w - 56, 82, 480);
                 ctx.textAlign = "left";
 
                 // Pill badges row
                 const drawPill = (x: number, y: number, text: string, bgHex: string, borderHex: string, textHex: string) => {
-                  ctx.font = "bold 20px monospace";
-                  const tw = ctx.measureText(text).width + 28;
+                  ctx.font = "bold 18px monospace";
+                  const tw = Math.min(ctx.measureText(text).width + 24, w - 112);
                   ctx.fillStyle = bgHex;
-                  roundRect(ctx, x, y, tw, 38, 12);
+                  roundRect(ctx, x, y, tw, 36, 12);
                   ctx.fill();
                   ctx.strokeStyle = borderHex;
                   ctx.lineWidth = 1.5;
                   ctx.stroke();
                   ctx.fillStyle = textHex;
-                  ctx.fillText(text, x + 14, y + 26);
-                  return x + tw + 12;
+                  ctx.fillText(text, x + 12, y + 24, tw - 24);
+                  return x + tw + 10;
                 };
                 let px = 56;
                 px = drawPill(px, 104, "🔴 LIVE IN-PLAY", "rgba(225,29,72,0.28)", "#fb7185", "#fecdd3");
@@ -591,8 +591,8 @@ export default function AdminFacebookStudioPage() {
 
                 // Series Name
                 ctx.fillStyle = "#ffffff";
-                ctx.font = "bold 28px sans-serif";
-                ctx.fillText(String(match.series_name || ""), 56, 182);
+                ctx.font = "bold 26px sans-serif";
+                ctx.fillText(String(match.series_name || ""), 56, 182, w - 112);
 
                 // Win Probabilities Card
                 const winBg = ctx.createLinearGradient(56, 206, w - 56, 510);
@@ -606,22 +606,23 @@ export default function AdminFacebookStudioPage() {
                 ctx.lineWidth = 2;
                 ctx.stroke();
 
+                const teamMaxW = w / 2 - 175;
                 drawFlagBadge(ctx, metaA.short, 84, 232, 42, 28);
                 ctx.fillStyle = "#67e8f9";
-                ctx.font = "bold 34px sans-serif";
-                ctx.fillText(`${metaA.name}  ${match.p_team_a}%`, 136, 258);
+                ctx.font = "bold 32px sans-serif";
+                ctx.fillText(`${metaA.name}  ${match.p_team_a}%`, 136, 258, teamMaxW);
                 ctx.fillStyle = "#94a3b8";
                 ctx.font = "bold 20px monospace";
                 ctx.textAlign = "center";
                 ctx.fillText("VS", w / 2, 256);
                 ctx.textAlign = "right";
                 ctx.fillStyle = "#fcd34d";
-                ctx.font = "bold 34px sans-serif";
+                ctx.font = "bold 32px sans-serif";
                 const teamBLabel = `${metaB.name}  ${match.p_team_b}%`;
-                ctx.fillText(teamBLabel, w - 84, 258);
-                const teamBW = ctx.measureText(teamBLabel).width;
+                ctx.fillText(teamBLabel, w - 84, 258, teamMaxW);
+                const teamBW = Math.min(ctx.measureText(teamBLabel).width, teamMaxW);
                 ctx.textAlign = "left";
-                drawFlagBadge(ctx, metaB.short, Math.max(w / 2 + 30, w - 84 - teamBW - 52), 232, 42, 28);
+                drawFlagBadge(ctx, metaB.short, Math.max(w / 2 + 34, w - 84 - teamBW - 52), 232, 42, 28);
 
                 // Stage 3 & Stage 4 side-by-side boxes
                 const halfW = (w - 112 - 56 - 20) / 2;
@@ -632,13 +633,13 @@ export default function AdminFacebookStudioPage() {
                 ctx.stroke();
                 ctx.fillStyle = "#6ee7b7";
                 ctx.font = "bold 22px monospace";
-                ctx.fillText("Stage 3 • Prior P₀", 104, 334);
+                ctx.fillText("Stage 3 • Prior P₀", 104, 334, halfW - 40);
                 ctx.fillStyle = "#ffffff";
                 ctx.font = "bold 22px monospace";
-                ctx.fillText(`${metaA.short} ${p0A}% | ${metaB.short} ${p0B}%`, 104, 374);
+                ctx.fillText(`${metaA.short} ${p0A}% | ${metaB.short} ${p0B}%`, 104, 374, halfW - 40);
                 ctx.fillStyle = "#cbd5e1";
                 ctx.font = "20px monospace";
-                ctx.fillText(`Toss Shift: ${match.delta_toss_shift || 0}%`, 104, 406);
+                ctx.fillText(`Toss Shift: ${match.delta_toss_shift || 0}%`, 104, 406, halfW - 40);
 
                 const rx = 84 + halfW + 20;
                 ctx.fillStyle = "rgba(136,19,55,0.45)";
@@ -648,21 +649,21 @@ export default function AdminFacebookStudioPage() {
                 ctx.stroke();
                 ctx.fillStyle = "#fda4af";
                 ctx.font = "bold 22px monospace";
-                ctx.fillText("Stage 4 • Live (In-Play)", rx + 20, 334);
+                ctx.fillText("Stage 4 • Live (In-Play)", rx + 20, 334, halfW - 40);
                 ctx.fillStyle = "#ffffff";
                 ctx.font = "bold 26px monospace";
-                ctx.fillText(`${metaA.short} ${match.p_team_a}% | ${metaB.short} ${match.p_team_b}%`, rx + 20, 384);
+                ctx.fillText(`${metaA.short} ${match.p_team_a}% | ${metaB.short} ${match.p_team_b}%`, rx + 20, 384, halfW - 40);
 
                 // Adaptability row
                 ctx.fillStyle = "#cffafe";
                 ctx.font = "bold 22px monospace";
-                ctx.fillText(`${metaA.short} Adapt: ${adaptA}%`, 84, 476);
+                ctx.fillText(`${metaA.short} Adapt: ${adaptA}%`, 84, 476, 260);
                 ctx.textAlign = "center";
                 ctx.fillStyle = "#fcd34d";
-                ctx.fillText(`Deck: ${pitchType} (65% 1-Yr)`, w / 2, 476);
+                ctx.fillText(`Deck: ${pitchType} (65% 1-Yr)`, w / 2, 476, 330);
                 ctx.textAlign = "right";
                 ctx.fillStyle = "#cffafe";
-                ctx.fillText(`${metaB.short} Adapt: ${adaptB}%`, w - 84, 476);
+                ctx.fillText(`${metaB.short} Adapt: ${adaptB}%`, w - 84, 476, 260);
                 ctx.textAlign = "left";
 
                 // Scoreboard Card
@@ -674,24 +675,24 @@ export default function AdminFacebookStudioPage() {
 
                 const statusLine = match.match_status_text || (needRuns !== null ? `${batName} need ${needRuns} runs in ${ballsRem} balls` : `${batName} batting`);
                 ctx.fillStyle = "#fda4af";
-                ctx.font = "bold 26px sans-serif";
-                ctx.fillText(statusLine, 84, 588);
+                ctx.font = "bold 25px sans-serif";
+                ctx.fillText(statusLine, 84, 588, w - 168);
 
                 ctx.fillStyle = "#ffffff";
-                ctx.font = "bold 32px monospace";
+                ctx.font = "bold 30px monospace";
                 const scoreText = match.current_innings === 2 && match.innings_1_score != null
                   ? `${inn1Name}: ${match.innings_1_score}/${match.innings_1_wickets ?? 0} (20 ov) vs ${batName}: ${match.current_score}/${match.current_wickets} (${match.current_overs}.${match.current_balls} ov)`
                   : `${batName}: ${match.current_score}/${match.current_wickets} (${match.current_overs}.${match.current_balls} ov)`;
                 ctx.fillText(scoreText, 84, 650, w - 168);
 
                 ctx.fillStyle = "#cbd5e1";
-                ctx.font = "22px monospace";
-                ctx.fillText(`${bowlName} Bowling`, 84, 712);
+                ctx.font = "21px monospace";
+                ctx.fillText(`${bowlName} Bowling`, 84, 712, 230);
                 ctx.textAlign = "center";
-                ctx.fillText(match.target_runs ? `Target: ${match.target_runs} • Need ${needRuns} off ${ballsRem} balls • CRR: ${crr}` : `CRR: ${crr}`, w / 2, 712);
+                ctx.fillText(match.target_runs ? `Target: ${match.target_runs} • Need ${needRuns} off ${ballsRem} • CRR: ${crr}` : `CRR: ${crr}`, w / 2, 712, 430);
                 ctx.textAlign = "right";
                 ctx.fillStyle = "#fcd34d";
-                ctx.fillText(`WPA: ${Number(match.last_wpa_swing || 0) >= 0 ? "+" : ""}${match.last_wpa_swing || 0}`, w - 84, 712);
+                ctx.fillText(`WPA: ${Number(match.last_wpa_swing || 0) >= 0 ? "+" : ""}${match.last_wpa_swing || 0}`, w - 84, 712, 190);
                 ctx.textAlign = "left";
 
                 // Red/Yellow Win Prob Bar
@@ -712,17 +713,17 @@ export default function AdminFacebookStudioPage() {
                 // Stage 3 Frozen + 1st Bat Live Proj + Venue Pitch Split
                 if (match.current_innings !== 2) {
                   ctx.fillStyle = "#fde047";
-                  ctx.font = "bold 24px monospace";
-                  ctx.fillText(`${inn1Short} 1st Bat Live Proj: ~${liveFirstBatProj} runs`, 84, 830);
+                  ctx.font = "bold 23px monospace";
+                  ctx.fillText(`${inn1Short} 1st Bat Live Proj: ~${liveFirstBatProj} runs`, 84, 830, w - 168);
                 }
                 ctx.fillStyle = "#6ee7b7";
-                ctx.font = "bold 24px monospace";
-                ctx.fillText(`Stage 3 Frozen: ${metaA.short} ~${s3A} | ${metaB.short} ~${s3B}`, 84, 876);
+                ctx.font = "bold 23px monospace";
+                ctx.fillText(`Stage 3 Frozen: ${metaA.short} ~${s3A} | ${metaB.short} ~${s3B}`, 84, 876, w - 168);
                 ctx.fillStyle = "#67e8f9";
-                ctx.fillText(`Venue Pitch Split: ${pitchDesc} • ${spinPct}% Spin / ${pacePct}% Pace`, 84, 924);
+                ctx.fillText(`Venue Pitch Split: ${pitchDesc} • ${spinPct}% Spin / ${pacePct}% Pace`, 84, 924, w - 168);
                 ctx.fillStyle = "#94a3b8";
                 ctx.font = "bold 20px sans-serif";
-                ctx.fillText("CricOracle Win Predictor • cricoracle.site", 84, 976);
+                ctx.fillText("CricOracle Win Predictor • cricoracle.site", 84, 976, w - 168);
             };
             const exportLiveCardPng = () => downloadSquarePng(`cricoracle-live-${match.id}.png`, drawLiveCard);
 
@@ -765,7 +766,7 @@ export default function AdminFacebookStudioPage() {
 
                 ctx.fillStyle = "#ffffff";
                 ctx.font = "bold 32px sans-serif";
-                ctx.fillText(`Pre Match Win Probability (${match.format})`, 56, 138);
+                ctx.fillText(`Pre Match Win Probability (${match.format})`, 56, 138, w - 112);
 
                 // Stage 3 Pre-Play P0 Banner
                 const p0Bg = ctx.createLinearGradient(56, 166, w - 56, 232);
@@ -780,7 +781,7 @@ export default function AdminFacebookStudioPage() {
                 ctx.fillStyle = "#a7f3d0";
                 ctx.font = "bold 28px monospace";
                 ctx.textAlign = "center";
-                ctx.fillText(`Stage 3 Pre-Play P₀: ${metaA.short} ${p0A}% vs ${metaB.short} ${p0B}%`, w / 2, 210);
+                ctx.fillText(`Stage 3 Pre-Play P₀: ${metaA.short} ${p0A}% vs ${metaB.short} ${p0B}%`, w / 2, 210, w - 148);
                 ctx.textAlign = "left";
 
                 // Pitch & Stage 3 1st Inn Par Card
@@ -791,17 +792,17 @@ export default function AdminFacebookStudioPage() {
                 ctx.stroke();
                 ctx.fillStyle = "#fcd34d";
                 ctx.font = "bold 24px sans-serif";
-                ctx.fillText(`⚡ PITCH: ${pitchType.toUpperCase()}`, 84, 304);
+                ctx.fillText(`⚡ PITCH: ${pitchType.toUpperCase()}`, 84, 304, 440);
                 ctx.fillStyle = "#e2e8f0";
-                ctx.font = "24px sans-serif";
-                ctx.fillText(pitchDesc, 84, 348);
+                ctx.font = "22px sans-serif";
+                ctx.fillText(pitchDesc, 84, 348, 460);
                 ctx.textAlign = "right";
                 ctx.fillStyle = "#67e8f9";
                 ctx.font = "bold 20px monospace";
-                ctx.fillText("Stage 3 1st Inn Par", w - 84, 302);
+                ctx.fillText("Stage 3 1st Inn Par", w - 84, 302, 380);
                 ctx.fillStyle = "#6ee7b7";
-                ctx.font = "bold 30px monospace";
-                ctx.fillText(`${metaA.short} ~${s3A} • ${metaB.short} ~${s3B}`, w - 84, 348);
+                ctx.font = "bold 28px monospace";
+                ctx.fillText(`${metaA.short} ~${s3A} • ${metaB.short} ~${s3B}`, w - 84, 348, 400);
                 ctx.textAlign = "left";
 
                 // Country Adaptability to Pitch Type Card
@@ -814,34 +815,35 @@ export default function AdminFacebookStudioPage() {
                 ctx.strokeStyle = "rgba(34,211,238,0.35)";
                 ctx.stroke();
                 ctx.fillStyle = "#67e8f9";
-                ctx.font = "bold 24px sans-serif";
-                ctx.fillText("COUNTRY ADAPTABILITY TO PITCH TYPE", 84, 462);
+                ctx.font = "bold 23px sans-serif";
+                ctx.fillText("COUNTRY ADAPTABILITY TO PITCH TYPE", 84, 462, 620);
                 ctx.textAlign = "right";
                 ctx.fillStyle = "#cbd5e1";
                 ctx.font = "22px monospace";
-                ctx.fillText("65% 1-Yr Weight", w - 84, 462);
+                ctx.fillText("65% 1-Yr Weight", w - 84, 462, 240);
                 ctx.textAlign = "left";
 
+                const adaptMaxW = w / 2 - 190;
                 drawFlagBadge(ctx, metaA.short, 84, 504, 48, 32);
                 ctx.fillStyle = "#67e8f9";
-                ctx.font = "bold 44px monospace";
-                ctx.fillText(`${metaA.short} ${adaptA}%`, 144, 536);
+                ctx.font = "bold 42px monospace";
+                ctx.fillText(`${metaA.short} ${adaptA}%`, 144, 536, adaptMaxW);
                 ctx.textAlign = "center";
                 ctx.fillStyle = "#94a3b8";
                 ctx.font = "bold 26px sans-serif";
                 ctx.fillText("vs", w / 2, 534);
                 ctx.textAlign = "right";
                 ctx.fillStyle = "#fcd34d";
-                ctx.font = "bold 44px monospace";
+                ctx.font = "bold 42px monospace";
                 const adaptBLabel = `${metaB.short} ${adaptB}%`;
-                ctx.fillText(adaptBLabel, w - 84, 536);
-                const adaptBW = ctx.measureText(adaptBLabel).width;
+                ctx.fillText(adaptBLabel, w - 84, 536, adaptMaxW);
+                const adaptBW = Math.min(ctx.measureText(adaptBLabel).width, adaptMaxW);
                 ctx.textAlign = "left";
                 drawFlagBadge(ctx, metaB.short, Math.max(w / 2 + 30, w - 84 - adaptBW - 60), 504, 48, 32);
 
                 ctx.fillStyle = "#cbd5e1";
                 ctx.font = "24px monospace";
-                ctx.fillText(`Rolling 12m (${Math.round(adaptA)}% vs ${Math.round(adaptB)}%) + Prior`, 84, 608);
+                ctx.fillText(`Rolling 12m (${Math.round(adaptA)}% vs ${Math.round(adaptB)}%) + Prior`, 84, 608, w - 168);
 
                 // Cricsheet Historical Toss Bias Card (3 colored tiles)
                 ctx.fillStyle = "rgba(2,6,23,0.88)";
@@ -902,11 +904,11 @@ export default function AdminFacebookStudioPage() {
 
                 ctx.fillStyle = "#67e8f9";
                 ctx.font = "bold 24px sans-serif";
-                ctx.fillText("CRICORACLE WIN PREDICTOR", 56, 82);
+                ctx.fillText("CRICORACLE WIN PREDICTOR", 56, 82, 420);
                 ctx.textAlign = "right";
                 ctx.fillStyle = "#cbd5e1";
-                ctx.font = "bold 22px sans-serif";
-                ctx.fillText(`${match.format} • ${match.venue_city || match.venue_name}`, w - 56, 82);
+                ctx.font = "bold 20px sans-serif";
+                ctx.fillText(`${match.format} • ${match.venue_city || match.venue_name}`, w - 56, 82, 460);
                 ctx.textAlign = "left";
 
                 // Team A pill, score, Team B pill
@@ -918,13 +920,13 @@ export default function AdminFacebookStudioPage() {
                 ctx.stroke();
                 drawFlagBadge(ctx, metaA.short, 72, 118, 36, 24);
                 ctx.fillStyle = "#fca5a5";
-                ctx.font = "bold 24px monospace";
-                ctx.fillText(`${metaA.short} ${match.p_team_a}%`, 118, 138);
+                ctx.font = "bold 23px monospace";
+                ctx.fillText(`${metaA.short} ${match.p_team_a}%`, 118, 138, 192);
 
                 ctx.textAlign = "center";
                 ctx.fillStyle = "#ffffff";
-                ctx.font = "bold 26px monospace";
-                ctx.fillText(`${batShort} ${match.current_score}/${match.current_wickets} (${match.current_overs}.${match.current_balls})`, w / 2, 138);
+                ctx.font = "bold 25px monospace";
+                ctx.fillText(`${batShort} ${match.current_score}/${match.current_wickets} (${match.current_overs}.${match.current_balls})`, w / 2, 138, 380);
 
                 ctx.fillStyle = "rgba(234,179,8,0.22)";
                 roundRect(ctx, w - 326, 106, 270, 48, 12);
@@ -933,14 +935,14 @@ export default function AdminFacebookStudioPage() {
                 ctx.stroke();
                 drawFlagBadge(ctx, metaB.short, w - 310, 118, 36, 24);
                 ctx.fillStyle = "#fde047";
-                ctx.font = "bold 24px monospace";
+                ctx.font = "bold 23px monospace";
                 ctx.textAlign = "right";
-                ctx.fillText(`${metaB.short} ${match.p_team_b}%`, w - 72, 138);
+                ctx.fillText(`${metaB.short} ${match.p_team_b}%`, w - 72, 138, 192);
 
                 ctx.textAlign = "center";
                 ctx.fillStyle = "#6ee7b7";
                 ctx.font = "bold 24px monospace";
-                ctx.fillText(`${inn1Short} 1st Bat Live Proj: ~${liveFirstBatProj} runs`, w / 2, 192);
+                ctx.fillText(`${inn1Short} 1st Bat Live Proj: ~${liveFirstBatProj} runs`, w / 2, 192, w - 112);
                 ctx.textAlign = "left";
 
                 const gx = 96, gy = 230, gw = w - 160, gh = 660;
@@ -1001,12 +1003,12 @@ export default function AdminFacebookStudioPage() {
                 ctx.stroke();
 
                 ctx.fillStyle = "#94a3b8";
-                ctx.font = "bold 22px monospace";
-                ctx.fillText(`Prior P₀: ${metaA.short} ${p0A}%`, 56, 1000);
+                ctx.font = "bold 21px monospace";
+                ctx.fillText(`Prior P₀: ${metaA.short} ${p0A}%`, 56, 1000, 250);
                 ctx.textAlign = "center";
-                ctx.fillText(`${deliveries.length} Deliveries • cricoracle.site`, w / 2, 1000);
+                ctx.fillText(`${deliveries.length} Deliveries • cricoracle.site`, w / 2, 1000, 420);
                 ctx.textAlign = "right";
-                ctx.fillText(`Pitch: ${pitchType}`, w - 56, 1000);
+                ctx.fillText(`Pitch: ${pitchType}`, w - 56, 1000, 230);
                 ctx.textAlign = "left";
             };
             const exportWormPng = () => downloadSquarePng(`cricoracle-worm-${match.id}.png`, drawWormCard);
