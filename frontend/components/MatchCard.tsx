@@ -351,18 +351,16 @@ export default function MatchCard({ match, onStateChange, onStepDelivery, sandbo
           </div>
         </div>
 
-        {/* Scores + 1st Batting Projected Score */}
+        {/* Scores + 1st Batting Live Projected Score */}
         {(() => {
           const batShort = (match as any).batting_team_id === match.team_b_id ? metaB.short : metaA.short;
           const inn1Id = (match as any).innings_1_team_id || match.team_a_id;
           const inn1IsB = inn1Id === match.team_b_id;
           const firstBatShort = inn1IsB ? metaB.short : metaA.short;
-          const s3Dual = (match as any).scenario_score_projections?.stage_3_dual_first_innings;
-          const firstBatProj =
-            (inn1IsB ? s3Dual?.team_b_par : s3Dual?.team_a_par) ??
-            match.par_score_projected ??
-            170;
           const hasScore = match.state === "LIVE_BALL_BY_BALL" || match.state === "COMPLETED";
+          const liveFirstBatProj =
+            (match as any).scenario_score_projections?.four_stage_progression?.stage_4_live?.active_team_projected_final ??
+            match.par_score_projected;
           return (
             <div className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl bg-slate-950/70 border border-slate-800/90 text-[11px] font-mono-numbers">
               <span className="text-white font-bold truncate">
@@ -372,9 +370,9 @@ export default function MatchCard({ match, onStateChange, onStepDelivery, sandbo
                       : `${batShort} ${match.current_score}/${match.current_wickets} (${match.current_overs}.${match.current_balls})`)
                   : "Pre-Match XI Locked"}
               </span>
-              {match.current_innings !== 2 && (
+              {match.current_innings === 1 && hasScore && liveFirstBatProj != null && (
                 <span className="text-emerald-400 font-black shrink-0">
-                  {firstBatShort} 1st: ~{firstBatProj}
+                  {firstBatShort} 1st Live: ~{Math.round(Number(liveFirstBatProj))}
                 </span>
               )}
             </div>

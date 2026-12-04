@@ -165,13 +165,109 @@ function renderSquareCanvas(drawFn: (ctx: CanvasRenderingContext2D, w: number, h
   return canvas;
 }
 
-function downloadSquarePng(filename: string, drawFn: (ctx: CanvasRenderingContext2D, w: number, h: number) => void) {
+async function downloadSquarePng(
+  filename: string,
+  drawFn: (ctx: CanvasRenderingContext2D, w: number, h: number) => void
+) {
   const canvas = renderSquareCanvas(drawFn);
-  const url = canvas.toDataURL("image/png");
+  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
+  if (!blob) return;
+
+  const isIOS =
+    typeof navigator !== "undefined" &&
+    (/iPad|iPhone|iPod/.test(navigator.userAgent) ||
+      (navigator.maxTouchPoints > 1 && /Mac/.test(navigator.userAgent)));
+
+  if (isIOS && typeof navigator !== "undefined" && "share" in navigator && "canShare" in navigator) {
+    try {
+      const file = new File([blob], filename, { type: "image/png" });
+      if (navigator.canShare({ files: [file] })) {
+        await navigator.share({
+          title: "CricOracle Win Predictor",
+          files: [file],
+        });
+        return;
+      }
+    } catch {
+      // User cancelled or share unavailable; fall through to blob download/open
+    }
+  }
+
+  const blobUrl = URL.createObjectURL(blob);
   const a = document.createElement("a");
-  a.href = url;
+  a.href = blobUrl;
   a.download = filename;
+  document.body.appendChild(a);
   a.click();
+  document.body.removeChild(a);
+  if (isIOS) {
+    window.open(blobUrl, "_blank", "noopener,noreferrer");
+  }
+  setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
+}
+
+function drawFlagBadge(ctx: CanvasRenderingContext2D, code: string, x: number, y: number, w: number, h: number) {
+  const c = (code || "").toUpperCase().trim();
+  ctx.save();
+  roundRect(ctx, x, y, w, h, 4);
+  ctx.clip();
+
+  if (c === "IND") {
+    ctx.fillStyle = "#FF9933"; ctx.fillRect(x, y, w, h / 3);
+    ctx.fillStyle = "#FFFFFF"; ctx.fillRect(x, y + h / 3, w, h / 3);
+    ctx.fillStyle = "#138808"; ctx.fillRect(x, y + (2 * h) / 3, w, h / 3);
+    ctx.strokeStyle = "#000080"; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.arc(x + w / 2, y + h / 2, h * 0.13, 0, Math.PI * 2); ctx.stroke();
+  } else if (c === "NZ" || c === "AUS") {
+    ctx.fillStyle = "#012169"; ctx.fillRect(x, y, w, h);
+    ctx.fillStyle = "#FFFFFF"; ctx.fillRect(x, y + h * 0.19, w * 0.44, h * 0.12);
+    ctx.fillRect(x + w * 0.18, y, w * 0.08, h * 0.5);
+    ctx.fillStyle = "#C8102E"; ctx.fillRect(x, y + h * 0.22, w * 0.44, h * 0.06);
+    ctx.fillRect(x + w * 0.2, y, w * 0.04, h * 0.5);
+    ctx.fillStyle = c === "NZ" ? "#C8102E" : "#FFFFFF";
+    [[0.75, 0.28], [0.86, 0.48], [0.64, 0.5], [0.75, 0.75]].forEach(([rx, ry]) => {
+      ctx.beginPath(); ctx.arc(x + w * rx, y + h * ry, h * 0.07, 0, Math.PI * 2); ctx.fill();
+    });
+  } else if (c === "ENG") {
+    ctx.fillStyle = "#FFFFFF"; ctx.fillRect(x, y, w, h);
+    ctx.fillStyle = "#CE1124";
+    ctx.fillRect(x + w * 0.42, y, w * 0.16, h);
+    ctx.fillRect(x, y + h * 0.38, w, h * 0.24);
+  } else if (c === "PAK") {
+    ctx.fillStyle = "#FFFFFF"; ctx.fillRect(x, y, w * 0.26, h);
+    ctx.fillStyle = "#01411C"; ctx.fillRect(x + w * 0.26, y, w * 0.74, h);
+    ctx.fillStyle = "#FFFFFF"; ctx.beginPath(); ctx.arc(x + w * 0.62, y + h * 0.5, h * 0.22, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = "#01411C"; ctx.beginPath(); ctx.arc(x + w * 0.67, y + h * 0.46, h * 0.19, 0, Math.PI * 2); ctx.fill();
+  } else if (c === "SA") {
+    ctx.fillStyle = "#E03C31"; ctx.fillRect(x, y, w, h * 0.42);
+    ctx.fillStyle = "#001489"; ctx.fillRect(x, y + h * 0.58, w, h * 0.42);
+    ctx.fillStyle = "#007749"; ctx.fillRect(x, y + h * 0.36, w, h * 0.28);
+    ctx.fillStyle = "#000000"; ctx.beginPath(); ctx.moveTo(x, y + h * 0.15); ctx.lineTo(x + w * 0.35, y + h * 0.5); ctx.lineTo(x, y + h * 0.85); ctx.closePath(); ctx.fill();
+  } else if (c === "SL") {
+    ctx.fillStyle = "#FFBE29"; ctx.fillRect(x, y, w, h);
+    ctx.fillStyle = "#00534E"; ctx.fillRect(x + w * 0.08, y + h * 0.12, w * 0.14, h * 0.76);
+    ctx.fillStyle = "#EB7400"; ctx.fillRect(x + w * 0.22, y + h * 0.12, w * 0.14, h * 0.76);
+    ctx.fillStyle = "#8D153A"; ctx.fillRect(x + w * 0.4, y + h * 0.12, w * 0.52, h * 0.76);
+  } else if (c === "BAN") {
+    ctx.fillStyle = "#006A4E"; ctx.fillRect(x, y, w, h);
+    ctx.fillStyle = "#F42A41"; ctx.beginPath(); ctx.arc(x + w * 0.45, y + h * 0.5, h * 0.28, 0, Math.PI * 2); ctx.fill();
+  } else if (c === "AFG") {
+    ctx.fillStyle = "#000000"; ctx.fillRect(x, y, w / 3, h);
+    ctx.fillStyle = "#D32011"; ctx.fillRect(x + w / 3, y, w / 3, h);
+    ctx.fillStyle = "#007A36"; ctx.fillRect(x + (2 * w) / 3, y, w / 3, h);
+  } else if (c === "WI") {
+    ctx.fillStyle = "#7B0041"; ctx.fillRect(x, y, w, h);
+    ctx.fillStyle = "#FCD116"; ctx.beginPath(); ctx.arc(x + w * 0.5, y + h * 0.5, h * 0.24, 0, Math.PI * 2); ctx.fill();
+  } else {
+    ctx.fillStyle = "#1e293b"; ctx.fillRect(x, y, w, h);
+    ctx.fillStyle = "#38bdf8"; ctx.font = `bold ${Math.round(h * 0.55)}px sans-serif`;
+    ctx.textAlign = "center"; ctx.fillText(c.slice(0, 3), x + w / 2, y + h * 0.7); ctx.textAlign = "left";
+  }
+  ctx.restore();
+  ctx.strokeStyle = "rgba(255,255,255,0.35)";
+  ctx.lineWidth = 1;
+  roundRect(ctx, x, y, w, h, 4);
+  ctx.stroke();
 }
 
 async function shareSquareCardToFacebook(
@@ -510,18 +606,22 @@ export default function AdminFacebookStudioPage() {
                 ctx.lineWidth = 2;
                 ctx.stroke();
 
+                drawFlagBadge(ctx, metaA.short, 84, 232, 42, 28);
                 ctx.fillStyle = "#67e8f9";
-                ctx.font = "bold 36px sans-serif";
-                ctx.fillText(`${metaA.name}  ${match.p_team_a}%`, 84, 264);
+                ctx.font = "bold 34px sans-serif";
+                ctx.fillText(`${metaA.name}  ${match.p_team_a}%`, 136, 258);
                 ctx.fillStyle = "#94a3b8";
-                ctx.font = "bold 22px monospace";
+                ctx.font = "bold 20px monospace";
                 ctx.textAlign = "center";
-                ctx.fillText("VS", w / 2, 260);
+                ctx.fillText("VS", w / 2, 256);
                 ctx.textAlign = "right";
                 ctx.fillStyle = "#fcd34d";
-                ctx.font = "bold 36px sans-serif";
-                ctx.fillText(`${metaB.name}  ${match.p_team_b}%`, w - 84, 264);
+                ctx.font = "bold 34px sans-serif";
+                const teamBLabel = `${metaB.name}  ${match.p_team_b}%`;
+                ctx.fillText(teamBLabel, w - 84, 258);
+                const teamBW = ctx.measureText(teamBLabel).width;
                 ctx.textAlign = "left";
+                drawFlagBadge(ctx, metaB.short, Math.max(w / 2 + 30, w - 84 - teamBW - 52), 232, 42, 28);
 
                 // Stage 3 & Stage 4 side-by-side boxes
                 const halfW = (w - 112 - 56 - 20) / 2;
@@ -722,18 +822,22 @@ export default function AdminFacebookStudioPage() {
                 ctx.fillText("65% 1-Yr Weight", w - 84, 462);
                 ctx.textAlign = "left";
 
+                drawFlagBadge(ctx, metaA.short, 84, 504, 48, 32);
                 ctx.fillStyle = "#67e8f9";
-                ctx.font = "bold 46px monospace";
-                ctx.fillText(`${metaA.short} ${adaptA}%`, 84, 540);
+                ctx.font = "bold 44px monospace";
+                ctx.fillText(`${metaA.short} ${adaptA}%`, 144, 536);
                 ctx.textAlign = "center";
                 ctx.fillStyle = "#94a3b8";
                 ctx.font = "bold 26px sans-serif";
-                ctx.fillText("vs", w / 2, 536);
+                ctx.fillText("vs", w / 2, 534);
                 ctx.textAlign = "right";
                 ctx.fillStyle = "#fcd34d";
-                ctx.font = "bold 46px monospace";
-                ctx.fillText(`${metaB.short} ${adaptB}%`, w - 84, 540);
+                ctx.font = "bold 44px monospace";
+                const adaptBLabel = `${metaB.short} ${adaptB}%`;
+                ctx.fillText(adaptBLabel, w - 84, 536);
+                const adaptBW = ctx.measureText(adaptBLabel).width;
                 ctx.textAlign = "left";
+                drawFlagBadge(ctx, metaB.short, Math.max(w / 2 + 30, w - 84 - adaptBW - 60), 504, 48, 32);
 
                 ctx.fillStyle = "#cbd5e1";
                 ctx.font = "24px monospace";
@@ -807,14 +911,15 @@ export default function AdminFacebookStudioPage() {
 
                 // Team A pill, score, Team B pill
                 ctx.fillStyle = "rgba(239,68,68,0.22)";
-                roundRect(ctx, 56, 106, 250, 48, 12);
+                roundRect(ctx, 56, 106, 270, 48, 12);
                 ctx.fill();
                 ctx.strokeStyle = "rgba(248,113,113,0.55)";
                 ctx.lineWidth = 1.5;
                 ctx.stroke();
+                drawFlagBadge(ctx, metaA.short, 72, 118, 36, 24);
                 ctx.fillStyle = "#fca5a5";
                 ctx.font = "bold 24px monospace";
-                ctx.fillText(`● ${metaA.short} ${match.p_team_a}%`, 76, 138);
+                ctx.fillText(`${metaA.short} ${match.p_team_a}%`, 118, 138);
 
                 ctx.textAlign = "center";
                 ctx.fillStyle = "#ffffff";
@@ -822,14 +927,15 @@ export default function AdminFacebookStudioPage() {
                 ctx.fillText(`${batShort} ${match.current_score}/${match.current_wickets} (${match.current_overs}.${match.current_balls})`, w / 2, 138);
 
                 ctx.fillStyle = "rgba(234,179,8,0.22)";
-                roundRect(ctx, w - 306, 106, 250, 48, 12);
+                roundRect(ctx, w - 326, 106, 270, 48, 12);
                 ctx.fill();
                 ctx.strokeStyle = "rgba(250,204,21,0.55)";
                 ctx.stroke();
+                drawFlagBadge(ctx, metaB.short, w - 310, 118, 36, 24);
                 ctx.fillStyle = "#fde047";
                 ctx.font = "bold 24px monospace";
                 ctx.textAlign = "right";
-                ctx.fillText(`● ${metaB.short} ${match.p_team_b}%`, w - 76, 138);
+                ctx.fillText(`${metaB.short} ${match.p_team_b}%`, w - 72, 138);
 
                 ctx.textAlign = "center";
                 ctx.fillStyle = "#6ee7b7";
@@ -943,9 +1049,17 @@ export default function AdminFacebookStudioPage() {
                       {/* Win Probabilities */}
                       <div className="p-3 rounded-2xl bg-gradient-to-br from-slate-900/95 via-indigo-950/70 to-slate-900/95 border border-indigo-400/40 space-y-2">
                         <div className="flex items-center justify-between text-xs font-black">
-                          <span className="text-cyan-300">{metaA.name} <span className="text-lg text-white font-mono-numbers">{match.p_team_a}%</span></span>
+                          <span className="text-cyan-300 flex items-center gap-1.5">
+                            <TeamFlag code={metaA.short} size="sm" />
+                            <span>{metaA.name}</span>
+                            <span className="text-lg text-white font-mono-numbers">{match.p_team_a}%</span>
+                          </span>
                           <span className="text-[10px] uppercase tracking-widest text-slate-400 font-mono">vs</span>
-                          <span className="text-amber-300">{metaB.name} <span className="text-lg text-white font-mono-numbers">{match.p_team_b}%</span></span>
+                          <span className="text-amber-300 flex items-center gap-1.5">
+                            <TeamFlag code={metaB.short} size="sm" />
+                            <span>{metaB.name}</span>
+                            <span className="text-lg text-white font-mono-numbers">{match.p_team_b}%</span>
+                          </span>
                         </div>
                         <div className="grid grid-cols-2 gap-2 text-[10px] font-mono">
                           <div className="p-2 rounded-xl bg-emerald-950/45 border border-emerald-500/40">
@@ -1048,8 +1162,13 @@ export default function AdminFacebookStudioPage() {
                         <div className="text-sm font-black text-white">
                           Pre Match Win Probability ({match.format})
                         </div>
-                        <div className="px-3 py-2 rounded-xl bg-gradient-to-r from-emerald-500/20 via-cyan-500/20 to-amber-500/20 border border-emerald-400/50 text-xs font-mono text-emerald-200 font-bold text-center">
-                          Stage 3 Pre-Play P₀: {metaA.short} {p0A}% vs {metaB.short} {p0B}%
+                        <div className="px-3 py-2 rounded-xl bg-gradient-to-r from-emerald-500/20 via-cyan-500/20 to-amber-500/20 border border-emerald-400/50 text-xs font-mono text-emerald-200 font-bold flex items-center justify-center gap-1.5 flex-wrap">
+                          <span>Stage 3 Pre-Play P₀:</span>
+                          <TeamFlag code={metaA.short} size="xs" />
+                          <span>{metaA.short} {p0A}%</span>
+                          <span>vs</span>
+                          <TeamFlag code={metaB.short} size="xs" />
+                          <span>{metaB.short} {p0B}%</span>
                         </div>
                         <div className="flex items-center justify-between p-3 rounded-2xl bg-slate-900/85 border border-amber-400/35">
                           <div>
@@ -1069,9 +1188,15 @@ export default function AdminFacebookStudioPage() {
                           <span className="text-slate-300 font-mono">65% 1-Yr Weight</span>
                         </div>
                         <div className="flex items-center justify-between text-xl font-black font-mono-numbers text-white">
-                          <span className="text-cyan-300">{metaA.short} {adaptA}%</span>
+                          <span className="text-cyan-300 flex items-center gap-2">
+                            <TeamFlag code={metaA.short} size="sm" />
+                            <span>{metaA.short} {adaptA}%</span>
+                          </span>
                           <span className="text-xs text-slate-400">vs</span>
-                          <span className="text-amber-300">{metaB.short} {adaptB}%</span>
+                          <span className="text-amber-300 flex items-center gap-2">
+                            <TeamFlag code={metaB.short} size="sm" />
+                            <span>{metaB.short} {adaptB}%</span>
+                          </span>
                         </div>
                         <div className="text-[11px] text-slate-300 font-mono">
                           Rolling 12m ({Math.round(adaptA)}% vs {Math.round(adaptB)}%) + Prior
@@ -1149,9 +1274,15 @@ export default function AdminFacebookStudioPage() {
                           <span className="text-slate-300">{match.format} • {match.venue_city || match.venue_name}</span>
                         </div>
                         <div className="flex items-center justify-between text-xs font-mono font-black">
-                          <span className="px-2 py-0.5 rounded bg-red-500/20 border border-red-400/50 text-red-300">● {metaA.short} {match.p_team_a}%</span>
+                          <span className="px-2 py-0.5 rounded bg-red-500/20 border border-red-400/50 text-red-300 flex items-center gap-1.5">
+                            <TeamFlag code={metaA.short} size="xs" />
+                            <span>{metaA.short} {match.p_team_a}%</span>
+                          </span>
                           <span className="text-white">{batShort} {match.current_score}/{match.current_wickets} ({match.current_overs}.{match.current_balls})</span>
-                          <span className="px-2 py-0.5 rounded bg-yellow-500/20 border border-yellow-400/50 text-yellow-300">● {metaB.short} {match.p_team_b}%</span>
+                          <span className="px-2 py-0.5 rounded bg-yellow-500/20 border border-yellow-400/50 text-yellow-300 flex items-center gap-1.5">
+                            <TeamFlag code={metaB.short} size="xs" />
+                            <span>{metaB.short} {match.p_team_b}%</span>
+                          </span>
                         </div>
                         <div className="text-[10px] font-mono text-emerald-300 font-bold text-center">
                           {inn1Short} 1st Bat Live Proj: ~{liveFirstBatProj} runs
