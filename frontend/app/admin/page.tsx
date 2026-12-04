@@ -449,84 +449,175 @@ export default function AdminFacebookStudioPage() {
                 ctx.fillStyle = bg;
                 ctx.fillRect(0, 0, w, h);
 
-                const bar = ctx.createLinearGradient(24, 24, w - 24, 24);
-                bar.addColorStop(0, "#f43f5e");
-                bar.addColorStop(0.5, "#fbbf24");
-                bar.addColorStop(1, "#22d3ee");
-                ctx.fillStyle = bar;
-                roundRect(ctx, 24, 24, w - 48, 12, 6);
-                ctx.fill();
-
                 ctx.strokeStyle = "#38bdf8";
                 ctx.lineWidth = 3;
                 roundRect(ctx, 24, 24, w - 48, h - 48, 32);
                 ctx.stroke();
 
+                const bar = ctx.createLinearGradient(48, 28, w - 48, 28);
+                bar.addColorStop(0, "#f43f5e");
+                bar.addColorStop(0.5, "#fbbf24");
+                bar.addColorStop(1, "#22d3ee");
+                ctx.fillStyle = bar;
+                roundRect(ctx, 48, 28, w - 96, 8, 4);
+                ctx.fill();
+
+                // Header
                 ctx.fillStyle = "#22d3ee";
                 ctx.font = "bold 24px sans-serif";
-                ctx.fillText("CRICORACLE WIN PREDICTOR", 60, 84);
-                ctx.fillStyle = "#fb7185";
+                ctx.fillText("CRICORACLE WIN PREDICTOR", 56, 82);
+                ctx.fillStyle = "#cbd5e1";
                 ctx.font = "bold 22px sans-serif";
-                ctx.fillText(`🔴 LIVE IN-PLAY • ${match.format} • PITCH: ${pitchType.toUpperCase()} • ${match.venue_city || ""}`, 60, 126);
+                const locText = `${match.venue_city || match.venue_name} • ${dateStr}`;
+                ctx.textAlign = "right";
+                ctx.fillText(locText, w - 56, 82);
+                ctx.textAlign = "left";
 
+                // Pill badges row
+                const drawPill = (x: number, y: number, text: string, bgHex: string, borderHex: string, textHex: string) => {
+                  ctx.font = "bold 20px monospace";
+                  const tw = ctx.measureText(text).width + 28;
+                  ctx.fillStyle = bgHex;
+                  roundRect(ctx, x, y, tw, 38, 12);
+                  ctx.fill();
+                  ctx.strokeStyle = borderHex;
+                  ctx.lineWidth = 1.5;
+                  ctx.stroke();
+                  ctx.fillStyle = textHex;
+                  ctx.fillText(text, x + 14, y + 26);
+                  return x + tw + 12;
+                };
+                let px = 56;
+                px = drawPill(px, 104, "🔴 LIVE IN-PLAY", "rgba(225,29,72,0.28)", "#fb7185", "#fecdd3");
+                px = drawPill(px, 104, String(match.format), "rgba(99,102,241,0.25)", "#818cf8", "#e0e7ff");
+                px = drawPill(px, 104, `⚡ PITCH: ${pitchType}`, "rgba(245,158,11,0.22)", "#fbbf24", "#fde68a");
+                drawPill(px, 104, `💧 ${dewBadge} (+${dewPct}%)`, "rgba(14,165,233,0.22)", "#38bdf8", "#bae6fd");
+
+                // Series Name
                 ctx.fillStyle = "#ffffff";
-                ctx.font = "bold 30px sans-serif";
-                ctx.fillText(`${match.series_name} (${dateStr})`, 60, 178);
+                ctx.font = "bold 28px sans-serif";
+                ctx.fillText(String(match.series_name || ""), 56, 182);
 
-                // Win % Banner
-                const winBg = ctx.createLinearGradient(60, 210, w - 60, 380);
-                winBg.addColorStop(0, "#172554");
-                winBg.addColorStop(1, "#2e1065");
+                // Win Probabilities Card
+                const winBg = ctx.createLinearGradient(56, 206, w - 56, 510);
+                winBg.addColorStop(0, "rgba(15,23,42,0.95)");
+                winBg.addColorStop(0.5, "rgba(30,27,75,0.75)");
+                winBg.addColorStop(1, "rgba(15,23,42,0.95)");
                 ctx.fillStyle = winBg;
-                roundRect(ctx, 60, 210, w - 120, 170, 24);
+                roundRect(ctx, 56, 206, w - 112, 304, 24);
                 ctx.fill();
-                ctx.strokeStyle = "#6366f1";
+                ctx.strokeStyle = "rgba(129,140,248,0.45)";
                 ctx.lineWidth = 2;
                 ctx.stroke();
-                ctx.fillStyle = "#38bdf8";
-                ctx.font = "bold 44px sans-serif";
-                ctx.fillText(`${metaA.name}: ${match.p_team_a}%`, 90, 285);
-                ctx.fillStyle = "#fbbf24";
-                ctx.fillText(`${metaB.name}: ${match.p_team_b}%`, 90, 345);
 
-                // Stage 3 & Stage 4 Summary
+                ctx.fillStyle = "#67e8f9";
+                ctx.font = "bold 36px sans-serif";
+                ctx.fillText(`${metaA.name}  ${match.p_team_a}%`, 84, 264);
                 ctx.fillStyle = "#94a3b8";
-                ctx.font = "bold 24px sans-serif";
-                ctx.fillText(`Stage 3 Prior P₀: ${metaA.short} ${p0A}% / ${metaB.short} ${p0B}% • Toss Shift: ${match.delta_toss_shift || 0}%`, 60, 440);
-                ctx.fillText(`Stage 4 Live: ${metaA.short} ${match.p_team_a}% / ${metaB.short} ${match.p_team_b}% • Status: In-Play Engine`, 60, 485);
-                ctx.fillStyle = "#e2e8f0";
-                ctx.fillText(`${metaA.short} Adapt: ${adaptA}%  |  Deck: ${pitchType} (65% 1-Yr)  |  ${metaB.short} Adapt: ${adaptB}%`, 60, 535);
+                ctx.font = "bold 22px monospace";
+                ctx.textAlign = "center";
+                ctx.fillText("VS", w / 2, 260);
+                ctx.textAlign = "right";
+                ctx.fillStyle = "#fcd34d";
+                ctx.font = "bold 36px sans-serif";
+                ctx.fillText(`${metaB.name}  ${match.p_team_b}%`, w - 84, 264);
+                ctx.textAlign = "left";
 
-                // Scoreboard
-                ctx.fillStyle = "#0f172a";
-                roundRect(ctx, 60, 575, w - 120, 220, 24);
+                // Stage 3 & Stage 4 side-by-side boxes
+                const halfW = (w - 112 - 56 - 20) / 2;
+                ctx.fillStyle = "rgba(6,78,59,0.45)";
+                roundRect(ctx, 84, 294, halfW, 130, 18);
                 ctx.fill();
+                ctx.strokeStyle = "rgba(16,185,129,0.45)";
+                ctx.stroke();
+                ctx.fillStyle = "#6ee7b7";
+                ctx.font = "bold 22px monospace";
+                ctx.fillText("Stage 3 • Prior P₀", 104, 334);
                 ctx.fillStyle = "#ffffff";
-                ctx.font = "bold 32px sans-serif";
-                if (match.current_innings === 2 && match.innings_1_score != null) {
-                  ctx.fillText(`${inn1Name}: ${match.innings_1_score}/${match.innings_1_wickets ?? 0} (20 ov)`, 90, 635);
-                }
-                ctx.fillStyle = "#34d399";
-                ctx.fillText(`${batName}: ${match.current_score}/${match.current_wickets} (${match.current_overs}.${match.current_balls} ov)`, 90, 695);
+                ctx.font = "bold 22px monospace";
+                ctx.fillText(`${metaA.short} ${p0A}% | ${metaB.short} ${p0B}%`, 104, 374);
                 ctx.fillStyle = "#cbd5e1";
-                ctx.font = "24px sans-serif";
-                ctx.fillText(
-                  needRuns !== null
-                    ? `Target: ${match.target_runs} • Need ${needRuns} off ${ballsRem} balls • CRR: ${crr} • WPA: ${Number(match.last_wpa_swing || 0) >= 0 ? "+" : ""}${match.last_wpa_swing || 0}`
-                    : `CRR: ${crr} • WPA: ${Number(match.last_wpa_swing || 0) >= 0 ? "+" : ""}${match.last_wpa_swing || 0}`,
-                  90,
-                  755
-                );
+                ctx.font = "20px monospace";
+                ctx.fillText(`Toss Shift: ${match.delta_toss_shift || 0}%`, 104, 406);
+
+                const rx = 84 + halfW + 20;
+                ctx.fillStyle = "rgba(136,19,55,0.45)";
+                roundRect(ctx, rx, 294, halfW, 130, 18);
+                ctx.fill();
+                ctx.strokeStyle = "rgba(244,63,94,0.45)";
+                ctx.stroke();
+                ctx.fillStyle = "#fda4af";
+                ctx.font = "bold 22px monospace";
+                ctx.fillText("Stage 4 • Live (In-Play)", rx + 20, 334);
+                ctx.fillStyle = "#ffffff";
+                ctx.font = "bold 26px monospace";
+                ctx.fillText(`${metaA.short} ${match.p_team_a}% | ${metaB.short} ${match.p_team_b}%`, rx + 20, 384);
+
+                // Adaptability row
+                ctx.fillStyle = "#cffafe";
+                ctx.font = "bold 22px monospace";
+                ctx.fillText(`${metaA.short} Adapt: ${adaptA}%`, 84, 476);
+                ctx.textAlign = "center";
+                ctx.fillStyle = "#fcd34d";
+                ctx.fillText(`Deck: ${pitchType} (65% 1-Yr)`, w / 2, 476);
+                ctx.textAlign = "right";
+                ctx.fillStyle = "#cffafe";
+                ctx.fillText(`${metaB.short} Adapt: ${adaptB}%`, w - 84, 476);
+                ctx.textAlign = "left";
+
+                // Scoreboard Card
+                ctx.fillStyle = "rgba(2,6,23,0.88)";
+                roundRect(ctx, 56, 534, w - 112, 466, 24);
+                ctx.fill();
+                ctx.strokeStyle = "rgba(6,182,212,0.35)";
+                ctx.stroke();
+
+                const statusLine = match.match_status_text || (needRuns !== null ? `${batName} need ${needRuns} runs in ${ballsRem} balls` : `${batName} batting`);
+                ctx.fillStyle = "#fda4af";
+                ctx.font = "bold 26px sans-serif";
+                ctx.fillText(statusLine, 84, 588);
+
+                ctx.fillStyle = "#ffffff";
+                ctx.font = "bold 32px monospace";
+                const scoreText = match.current_innings === 2 && match.innings_1_score != null
+                  ? `${inn1Name}: ${match.innings_1_score}/${match.innings_1_wickets ?? 0} (20 ov) vs ${batName}: ${match.current_score}/${match.current_wickets} (${match.current_overs}.${match.current_balls} ov)`
+                  : `${batName}: ${match.current_score}/${match.current_wickets} (${match.current_overs}.${match.current_balls} ov)`;
+                ctx.fillText(scoreText, 84, 650, w - 168);
+
+                ctx.fillStyle = "#cbd5e1";
+                ctx.font = "22px monospace";
+                ctx.fillText(`${bowlName} Bowling`, 84, 712);
+                ctx.textAlign = "center";
+                ctx.fillText(match.target_runs ? `Target: ${match.target_runs} • Need ${needRuns} off ${ballsRem} balls • CRR: ${crr}` : `CRR: ${crr}`, w / 2, 712);
+                ctx.textAlign = "right";
+                ctx.fillStyle = "#fcd34d";
+                ctx.fillText(`WPA: ${Number(match.last_wpa_swing || 0) >= 0 ? "+" : ""}${match.last_wpa_swing || 0}`, w - 84, 712);
+                ctx.textAlign = "left";
+
+                // Red/Yellow Win Prob Bar
+                const barX = 84, barY = 762, barW = w - 168, barH = 26;
+                const splitW = Math.max(0, Math.min(barW, (Number(match.p_team_a) / 100) * barW));
+                ctx.fillStyle = "#1e293b";
+                roundRect(ctx, barX, barY, barW, barH, 13);
+                ctx.fill();
+                ctx.save();
+                roundRect(ctx, barX, barY, barW, barH, 13);
+                ctx.clip();
+                ctx.fillStyle = "#ef4444";
+                ctx.fillRect(barX, barY, splitW, barH);
+                ctx.fillStyle = "#facc15";
+                ctx.fillRect(barX + splitW, barY, barW - splitW, barH);
+                ctx.restore();
 
                 // Stage 3 Frozen + Venue Pitch Split
-                ctx.fillStyle = "#34d399";
-                ctx.font = "bold 26px sans-serif";
-                ctx.fillText(`Stage 3 Frozen: ${metaA.short} ~${s3A} | ${metaB.short} ~${s3B}`, 60, 865);
-                ctx.fillStyle = "#22d3ee";
-                ctx.fillText(`Venue Pitch Split: ${pitchDesc} • ${spinPct}% Spin • ${pacePct}% Pace`, 60, 915);
+                ctx.fillStyle = "#6ee7b7";
+                ctx.font = "bold 24px monospace";
+                ctx.fillText(`Stage 3 Frozen: ${metaA.short} ~${s3A} | ${metaB.short} ~${s3B}`, 84, 868);
+                ctx.fillStyle = "#67e8f9";
+                ctx.fillText(`Venue Pitch Split: ${pitchDesc} • ${spinPct}% Spin / ${pacePct}% Pace`, 84, 922);
                 ctx.fillStyle = "#64748b";
-                ctx.font = "22px sans-serif";
-                ctx.fillText(`${dewBadge} (+${dewPct}%) • CricOracle Win Predictor`, 60, 1005);
+                ctx.font = "20px sans-serif";
+                ctx.fillText("CricOracle Win Predictor • Live Match Intelligence", 84, 976);
             };
             const exportLiveCardPng = () => downloadSquarePng(`cricoracle-live-${match.id}.png`, drawLiveCard);
 
@@ -538,65 +629,144 @@ export default function AdminFacebookStudioPage() {
                 ctx.fillStyle = bg;
                 ctx.fillRect(0, 0, w, h);
 
-                const bar = ctx.createLinearGradient(24, 24, w - 24, 24);
-                bar.addColorStop(0, "#34d399");
-                bar.addColorStop(0.5, "#22d3ee");
-                bar.addColorStop(1, "#fbbf24");
-                ctx.fillStyle = bar;
-                roundRect(ctx, 24, 24, w - 48, 12, 6);
-                ctx.fill();
-
                 ctx.strokeStyle = "#10b981";
                 ctx.lineWidth = 3;
                 roundRect(ctx, 24, 24, w - 48, h - 48, 32);
                 ctx.stroke();
 
-                ctx.fillStyle = "#22d3ee";
+                const bar = ctx.createLinearGradient(48, 28, w - 48, 28);
+                bar.addColorStop(0, "#34d399");
+                bar.addColorStop(0.5, "#22d3ee");
+                bar.addColorStop(1, "#fbbf24");
+                ctx.fillStyle = bar;
+                roundRect(ctx, 48, 28, w - 96, 8, 4);
+                ctx.fill();
+
+                // Header
+                ctx.fillStyle = "#67e8f9";
                 ctx.font = "bold 24px sans-serif";
-                ctx.fillText("CRICORACLE WIN PREDICTOR • PRE MATCH WIN PROBABILITY", 60, 84);
-                ctx.fillStyle = "#ffffff";
-                ctx.font = "bold 34px sans-serif";
-                ctx.fillText(`${metaA.name} vs ${metaB.name} (${match.format})`, 60, 134);
+                ctx.fillText("CRICORACLE WIN PREDICTOR", 56, 82);
+                ctx.fillStyle = "rgba(16,185,129,0.22)";
+                roundRect(ctx, w - 300, 52, 244, 38, 10);
+                ctx.fill();
+                ctx.strokeStyle = "rgba(52,211,153,0.6)";
+                ctx.lineWidth = 1.5;
+                ctx.stroke();
+                ctx.fillStyle = "#a7f3d0";
+                ctx.font = "bold 20px sans-serif";
+                ctx.textAlign = "center";
+                ctx.fillText("HISTORIC PROFILE", w - 178, 78);
+                ctx.textAlign = "left";
 
-                ctx.fillStyle = "#34d399";
+                ctx.fillStyle = "#ffffff";
                 ctx.font = "bold 32px sans-serif";
-                ctx.fillText(`Stage 3 Pre-Play P₀: ${metaA.short} ${p0A}% vs ${metaB.short} ${p0B}%`, 60, 198);
-                ctx.fillStyle = "#fbbf24";
-                ctx.font = "bold 26px sans-serif";
-                ctx.fillText(`⚡ PITCH: ${pitchType.toUpperCase()} • ${pitchDesc}`, 60, 260);
-                ctx.fillStyle = "#ffffff";
-                ctx.font = "bold 34px sans-serif";
-                ctx.fillText(`Stage 3 1st Inn Par: ${metaA.short} ~${s3A}  |  ${metaB.short} ~${s3B}`, 60, 326);
+                ctx.fillText(`Pre Match Win Probability (${match.format})`, 56, 138);
 
-                ctx.fillStyle = "#0f172a";
-                roundRect(ctx, 60, 380, w - 120, 220, 24);
+                // Stage 3 Pre-Play P0 Banner
+                const p0Bg = ctx.createLinearGradient(56, 166, w - 56, 232);
+                p0Bg.addColorStop(0, "rgba(16,185,129,0.22)");
+                p0Bg.addColorStop(0.5, "rgba(6,182,212,0.22)");
+                p0Bg.addColorStop(1, "rgba(245,158,11,0.22)");
+                ctx.fillStyle = p0Bg;
+                roundRect(ctx, 56, 166, w - 112, 68, 18);
                 ctx.fill();
-                ctx.fillStyle = "#22d3ee";
-                ctx.font = "bold 26px sans-serif";
-                ctx.fillText("Country Adaptability to Pitch Type (65% 1-Yr)", 90, 435);
-                ctx.fillStyle = "#ffffff";
-                ctx.font = "bold 42px sans-serif";
-                ctx.fillText(`${metaA.short} ${adaptA}%   vs   ${metaB.short} ${adaptB}%`, 90, 505);
-                ctx.fillStyle = "#94a3b8";
+                ctx.strokeStyle = "rgba(52,211,153,0.5)";
+                ctx.stroke();
+                ctx.fillStyle = "#a7f3d0";
+                ctx.font = "bold 28px monospace";
+                ctx.textAlign = "center";
+                ctx.fillText(`Stage 3 Pre-Play P₀: ${metaA.short} ${p0A}% vs ${metaB.short} ${p0B}%`, w / 2, 210);
+                ctx.textAlign = "left";
+
+                // Pitch & Stage 3 1st Inn Par Card
+                ctx.fillStyle = "rgba(15,23,42,0.88)";
+                roundRect(ctx, 56, 256, w - 112, 130, 22);
+                ctx.fill();
+                ctx.strokeStyle = "rgba(251,191,36,0.35)";
+                ctx.stroke();
+                ctx.fillStyle = "#fcd34d";
+                ctx.font = "bold 24px sans-serif";
+                ctx.fillText(`⚡ PITCH: ${pitchType.toUpperCase()}`, 84, 304);
+                ctx.fillStyle = "#e2e8f0";
                 ctx.font = "24px sans-serif";
-                ctx.fillText(`Rolling 12m (${Math.round(adaptA)}% vs ${Math.round(adaptB)}%) + Prior`, 90, 558);
+                ctx.fillText(pitchDesc, 84, 348);
+                ctx.textAlign = "right";
+                ctx.fillStyle = "#67e8f9";
+                ctx.font = "bold 20px monospace";
+                ctx.fillText("Stage 3 1st Inn Par", w - 84, 302);
+                ctx.fillStyle = "#6ee7b7";
+                ctx.font = "bold 30px monospace";
+                ctx.fillText(`${metaA.short} ~${s3A} • ${metaB.short} ~${s3B}`, w - 84, 348);
+                ctx.textAlign = "left";
 
-                ctx.fillStyle = "#0f172a";
-                roundRect(ctx, 60, 640, w - 120, 220, 24);
+                // Country Adaptability to Pitch Type Card
+                const adaptBg = ctx.createLinearGradient(56, 410, w - 56, 650);
+                adaptBg.addColorStop(0, "rgba(15,23,42,0.92)");
+                adaptBg.addColorStop(1, "rgba(30,27,75,0.75)");
+                ctx.fillStyle = adaptBg;
+                roundRect(ctx, 56, 410, w - 112, 240, 24);
                 ctx.fill();
-                ctx.fillStyle = "#fbbf24";
+                ctx.strokeStyle = "rgba(34,211,238,0.35)";
+                ctx.stroke();
+                ctx.fillStyle = "#67e8f9";
+                ctx.font = "bold 24px sans-serif";
+                ctx.fillText("COUNTRY ADAPTABILITY TO PITCH TYPE", 84, 462);
+                ctx.textAlign = "right";
+                ctx.fillStyle = "#cbd5e1";
+                ctx.font = "22px monospace";
+                ctx.fillText("65% 1-Yr Weight", w - 84, 462);
+                ctx.textAlign = "left";
+
+                ctx.fillStyle = "#67e8f9";
+                ctx.font = "bold 46px monospace";
+                ctx.fillText(`${metaA.short} ${adaptA}%`, 84, 540);
+                ctx.textAlign = "center";
+                ctx.fillStyle = "#94a3b8";
                 ctx.font = "bold 26px sans-serif";
-                ctx.fillText("Cricsheet Historical Toss Bias", 90, 695);
-                ctx.fillStyle = "#ffffff";
-                ctx.font = "bold 36px sans-serif";
-                ctx.fillText(`Bat 1st: ${bat1Bias}%   •   Chase: ${chaseBias}%`, 90, 760);
-                ctx.fillStyle = "#38bdf8";
-                ctx.font = "28px sans-serif";
-                ctx.fillText(`Dew Multiplier: ${Number(match.dew_factor || 0.35).toFixed(2)}`, 90, 818);
+                ctx.fillText("vs", w / 2, 536);
+                ctx.textAlign = "right";
+                ctx.fillStyle = "#fcd34d";
+                ctx.font = "bold 46px monospace";
+                ctx.fillText(`${metaB.short} ${adaptB}%`, w - 84, 540);
+                ctx.textAlign = "left";
+
+                ctx.fillStyle = "#cbd5e1";
+                ctx.font = "24px monospace";
+                ctx.fillText(`Rolling 12m (${Math.round(adaptA)}% vs ${Math.round(adaptB)}%) + Prior`, 84, 608);
+
+                // Cricsheet Historical Toss Bias Card (3 colored tiles)
+                ctx.fillStyle = "rgba(2,6,23,0.88)";
+                roundRect(ctx, 56, 676, w - 112, 260, 24);
+                ctx.fill();
+                ctx.strokeStyle = "rgba(251,191,36,0.35)";
+                ctx.stroke();
+                ctx.fillStyle = "#fcd34d";
+                ctx.font = "bold 24px sans-serif";
+                ctx.fillText("CRICSHEET HISTORICAL TOSS BIAS", 84, 728);
+
+                const tileW = (w - 112 - 56 - 32) / 3;
+                const drawTile = (x: number, label: string, val: string, bgH: string, brH: string, valH: string) => {
+                  ctx.fillStyle = bgH;
+                  roundRect(ctx, x, 756, tileW, 144, 18);
+                  ctx.fill();
+                  ctx.strokeStyle = brH;
+                  ctx.stroke();
+                  ctx.textAlign = "center";
+                  ctx.fillStyle = "#cbd5e1";
+                  ctx.font = "22px sans-serif";
+                  ctx.fillText(label, x + tileW / 2, 804);
+                  ctx.fillStyle = valH;
+                  ctx.font = "bold 38px monospace";
+                  ctx.fillText(val, x + tileW / 2, 864);
+                  ctx.textAlign = "left";
+                };
+                drawTile(84, "Bat 1st", `${bat1Bias}%`, "rgba(30,27,75,0.65)", "rgba(129,140,248,0.4)", "#ffffff");
+                drawTile(84 + tileW + 16, "Chase", `${chaseBias}%`, "rgba(6,78,59,0.65)", "rgba(52,211,153,0.4)", "#6ee7b7");
+                drawTile(84 + (tileW + 16) * 2, "Dew Mult", Number(match.dew_factor || 0.35).toFixed(2), "rgba(8,51,68,0.65)", "rgba(34,211,238,0.4)", "#67e8f9");
 
                 ctx.fillStyle = "#64748b";
-                ctx.font = "22px sans-serif";
-                ctx.fillText("CricOracle Win Predictor • Stage 3 Pre-Match Intelligence", 60, 1005);
+                ctx.font = "20px sans-serif";
+                ctx.fillText("CricOracle Win Predictor • Stage 3 Pre-Match Intelligence", 56, 1005);
             };
             const exportStage3CardPng = () => downloadSquarePng(`cricoracle-stage3-${match.id}.png`, drawStage3Card);
 
@@ -608,46 +778,93 @@ export default function AdminFacebookStudioPage() {
                 ctx.fillStyle = bg;
                 ctx.fillRect(0, 0, w, h);
 
-                const bar = ctx.createLinearGradient(24, 24, w - 24, 24);
-                bar.addColorStop(0, "#ef4444");
-                bar.addColorStop(0.5, "#f59e0b");
-                bar.addColorStop(1, "#facc15");
-                ctx.fillStyle = bar;
-                roundRect(ctx, 24, 24, w - 48, 12, 6);
-                ctx.fill();
-
                 ctx.strokeStyle = "#f59e0b";
                 ctx.lineWidth = 3;
                 roundRect(ctx, 24, 24, w - 48, h - 48, 32);
                 ctx.stroke();
 
-                ctx.fillStyle = "#22d3ee";
-                ctx.font = "bold 24px sans-serif";
-                ctx.fillText("CRICORACLE WIN PREDICTOR • LIVE PROBABILITY WORM", 60, 80);
-                ctx.fillStyle = "#ffffff";
-                ctx.font = "bold 32px sans-serif";
-                ctx.fillText(`${metaA.short} ${match.p_team_a}% (RED) vs ${metaB.short} ${match.p_team_b}% (YELLOW)`, 60, 132);
-                ctx.fillStyle = "#34d399";
-                ctx.font = "bold 24px sans-serif";
-                ctx.fillText(
-                  `Current: ${batShort} ${match.current_score}/${match.current_wickets} (${match.current_overs}.${match.current_balls} ov)  •  ${inn1Short} 1st Bat Live Proj: ~${liveFirstBatProj} runs`,
-                  60,
-                  180
-                );
+                const bar = ctx.createLinearGradient(48, 28, w - 48, 28);
+                bar.addColorStop(0, "#ef4444");
+                bar.addColorStop(0.5, "#f59e0b");
+                bar.addColorStop(1, "#facc15");
+                ctx.fillStyle = bar;
+                roundRect(ctx, 48, 28, w - 96, 8, 4);
+                ctx.fill();
 
-                const gx = 90, gy = 230, gw = w - 160, gh = 680;
+                ctx.fillStyle = "#67e8f9";
+                ctx.font = "bold 24px sans-serif";
+                ctx.fillText("CRICORACLE WIN PREDICTOR", 56, 82);
+                ctx.textAlign = "right";
+                ctx.fillStyle = "#cbd5e1";
+                ctx.font = "bold 22px sans-serif";
+                ctx.fillText(`${match.format} • ${match.venue_city || match.venue_name}`, w - 56, 82);
+                ctx.textAlign = "left";
+
+                // Team A pill, score, Team B pill
+                ctx.fillStyle = "rgba(239,68,68,0.22)";
+                roundRect(ctx, 56, 106, 250, 48, 12);
+                ctx.fill();
+                ctx.strokeStyle = "rgba(248,113,113,0.55)";
+                ctx.lineWidth = 1.5;
+                ctx.stroke();
+                ctx.fillStyle = "#fca5a5";
+                ctx.font = "bold 24px monospace";
+                ctx.fillText(`● ${metaA.short} ${match.p_team_a}%`, 76, 138);
+
+                ctx.textAlign = "center";
+                ctx.fillStyle = "#ffffff";
+                ctx.font = "bold 26px monospace";
+                ctx.fillText(`${batShort} ${match.current_score}/${match.current_wickets} (${match.current_overs}.${match.current_balls})`, w / 2, 138);
+
+                ctx.fillStyle = "rgba(234,179,8,0.22)";
+                roundRect(ctx, w - 306, 106, 250, 48, 12);
+                ctx.fill();
+                ctx.strokeStyle = "rgba(250,204,21,0.55)";
+                ctx.stroke();
+                ctx.fillStyle = "#fde047";
+                ctx.font = "bold 24px monospace";
+                ctx.textAlign = "right";
+                ctx.fillText(`● ${metaB.short} ${match.p_team_b}%`, w - 76, 138);
+
+                ctx.textAlign = "center";
+                ctx.fillStyle = "#6ee7b7";
+                ctx.font = "bold 24px monospace";
+                ctx.fillText(`${inn1Short} 1st Bat Live Proj: ~${liveFirstBatProj} runs`, w / 2, 192);
+                ctx.textAlign = "left";
+
+                const gx = 96, gy = 230, gw = w - 160, gh = 660;
                 ctx.strokeStyle = "#1e293b";
                 ctx.lineWidth = 2;
                 for (let pct = 0; pct <= 100; pct += 25) {
                   const y = gy + gh - (pct / 100) * gh;
+                  ctx.save();
+                  if (pct === 50) {
+                    ctx.strokeStyle = "#475569";
+                    ctx.setLineDash([8, 8]);
+                  }
                   ctx.beginPath();
                   ctx.moveTo(gx, y);
                   ctx.lineTo(gx + gw, y);
                   ctx.stroke();
-                  ctx.fillStyle = "#64748b";
+                  ctx.restore();
+                  ctx.fillStyle = "#94a3b8";
                   ctx.font = "20px monospace";
                   ctx.fillText(`${pct}%`, 36, y + 6);
                 }
+
+                // X-axis overBall ticks
+                if (wormSeries.length > 0) {
+                  const tickIndices = [0, Math.floor((wormSeries.length - 1) / 2), wormSeries.length - 1];
+                  ctx.fillStyle = "#94a3b8";
+                  ctx.font = "20px monospace";
+                  tickIndices.forEach((idx, i) => {
+                    const x = gx + (idx / Math.max(1, wormSeries.length - 1)) * gw;
+                    ctx.textAlign = i === 0 ? "left" : i === 1 ? "center" : "right";
+                    ctx.fillText(String(wormSeries[idx].overBall || ""), x, gy + gh + 34);
+                  });
+                  ctx.textAlign = "left";
+                }
+
                 const drawSeries = (key: "p_team_a" | "p_team_b", color: string) => {
                   if (wormSeries.length === 0) return;
                   ctx.strokeStyle = color;
@@ -664,11 +881,22 @@ export default function AdminFacebookStudioPage() {
                 drawSeries("p_team_a", "#ef4444");
                 drawSeries("p_team_b", "#facc15");
 
-                ctx.fillStyle = "#ef4444";
-                ctx.font = "bold 24px sans-serif";
-                ctx.fillText(`● ${metaA.name}: ${match.p_team_a}%`, 90, 980);
-                ctx.fillStyle = "#facc15";
-                ctx.fillText(`● ${metaB.name}: ${match.p_team_b}%`, 560, 980);
+                // Footer row matching UI
+                ctx.strokeStyle = "#1e293b";
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                ctx.moveTo(56, 956);
+                ctx.lineTo(w - 56, 956);
+                ctx.stroke();
+
+                ctx.fillStyle = "#94a3b8";
+                ctx.font = "bold 22px monospace";
+                ctx.fillText(`Prior P₀: ${metaA.short} ${p0A}%`, 56, 1000);
+                ctx.textAlign = "center";
+                ctx.fillText(`${deliveries.length} Deliveries`, w / 2, 1000);
+                ctx.textAlign = "right";
+                ctx.fillText(`Pitch: ${pitchType}`, w - 56, 1000);
+                ctx.textAlign = "left";
             };
             const exportWormPng = () => downloadSquarePng(`cricoracle-worm-${match.id}.png`, drawWormCard);
 
