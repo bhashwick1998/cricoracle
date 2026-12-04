@@ -100,6 +100,9 @@ interface AdminScoreProjections {
       team_a_par?: number;
       team_b_par?: number;
     };
+    stage_4_live?: {
+      active_team_projected_final?: number;
+    };
   };
   stage_3_dual_first_innings?: {
     team_a_par?: number;
@@ -413,6 +416,10 @@ export default function AdminFacebookStudioPage() {
             const s3A = s3Dual?.team_a_par ?? match.par_score_projected ?? 163;
             const s3B = s3Dual?.team_b_par ?? match.par_score_projected ?? 172;
             const firstBatPar = inn1IsB ? s3B : s3A;
+            const liveFirstBatProj =
+              match.current_innings === 1
+                ? (score_projections?.four_stage_progression?.stage_4_live?.active_team_projected_final ?? match.par_score_projected ?? firstBatPar)
+                : firstBatPar;
             const spinPct = Math.round(Number(venue?.spin_wicket_ratio ?? 0.45) * 100);
             const pacePct = 100 - spinPct;
             const maxBalls = match.format === "TEST" ? 540 : match.format === "ODI" ? 300 : 120;
@@ -425,12 +432,11 @@ export default function AdminFacebookStudioPage() {
 
             const bat1Bias = Math.round(Number(venue?.bat_first_win_pct ?? 0.42) * 100);
             const chaseBias = 100 - bat1Bias;
-            const histPar = Math.round(Number(venue?.avg_first_innings_score_t20 || venue?.avg_first_innings_score_odi || match.par_score_projected || 197));
             const adaptA = Number(match.team_a_country_pitch_adaptability || 88.7);
             const adaptB = Number(match.team_b_country_pitch_adaptability || 97.3);
 
             const liveCaption = `CricOracle Win Predictor | ${match.series_name} (${match.format})\nLive: ${metaA.name} ${match.p_team_a}% vs ${metaB.name} ${match.p_team_b}% | Stage 3 Prior P₀: ${metaA.short} ${p0A}% / ${metaB.short} ${p0B}%\nStage 3 Frozen: ${metaA.short} ~${s3A} | ${metaB.short} ~${s3B}`;
-            const stage3Caption = `CricOracle Win Predictor | Stage 3 Pre-Play (${match.format})\n${metaA.name} (${p0A}%) vs ${metaB.name} (${p0B}%) • Pitch: ${pitchDesc}\n1st Innings Par: ~${histPar} runs | Country Adapt: ${metaA.short} ${adaptA}% vs ${metaB.short} ${adaptB}%`;
+            const stage3Caption = `CricOracle Win Predictor | Pre Match Win Probability (${match.format})\nStage 3 Pre-Play P₀: ${metaA.name} ${p0A}% vs ${metaB.name} ${p0B}% • Pitch: ${pitchDesc}\nStage 3 1st Inn Par: ${metaA.short} ~${s3A} | ${metaB.short} ~${s3B} | Country Adapt: ${metaA.short} ${adaptA}% vs ${metaB.short} ${adaptB}%`;
 
             const drawLiveCard = (ctx: CanvasRenderingContext2D, w: number, h: number) => {
                 ctx.fillStyle = "#080e1d";
@@ -512,26 +518,27 @@ export default function AdminFacebookStudioPage() {
 
                 ctx.fillStyle = "#22d3ee";
                 ctx.font = "bold 24px sans-serif";
-                ctx.fillText("CRICORACLE WIN PREDICTOR • STAGE 3 PRE-PLAY", 60, 82);
+                ctx.fillText("CRICORACLE WIN PREDICTOR • PRE MATCH WIN PROBABILITY", 60, 82);
                 ctx.fillStyle = "#ffffff";
                 ctx.font = "bold 34px sans-serif";
-                ctx.fillText(`${metaA.name} vs ${metaB.name} (${match.format})`, 60, 136);
+                ctx.fillText(`${metaA.name} vs ${metaB.name} (${match.format})`, 60, 134);
 
                 ctx.fillStyle = "#34d399";
-                ctx.font = "bold 28px sans-serif";
-                ctx.fillText(`Pitch Condition (${match.format}) • HISTORIC PROFILE`, 60, 210);
+                ctx.font = "bold 32px sans-serif";
+                ctx.fillText(`Stage 3 Pre-Play P₀: ${metaA.short} ${p0A}% vs ${metaB.short} ${p0B}%`, 60, 198);
                 ctx.fillStyle = "#fbbf24";
+                ctx.font = "bold 26px sans-serif";
                 ctx.fillText(`⚡ PITCH: ${pitchType.toUpperCase()} • ${pitchDesc}`, 60, 260);
                 ctx.fillStyle = "#ffffff";
-                ctx.font = "bold 40px sans-serif";
-                ctx.fillText(`1st Innings Par: ~${histPar} runs`, 60, 328);
+                ctx.font = "bold 34px sans-serif";
+                ctx.fillText(`Stage 3 1st Inn Par: ${metaA.short} ~${s3A}  |  ${metaB.short} ~${s3B}`, 60, 326);
 
                 ctx.fillStyle = "#0f172a";
                 roundRect(ctx, 60, 380, w - 120, 220, 24);
                 ctx.fill();
                 ctx.fillStyle = "#22d3ee";
                 ctx.font = "bold 26px sans-serif";
-                ctx.fillText("Country Adaptability (65% 1-Yr Weight)", 90, 435);
+                ctx.fillText("Country Adaptability to Pitch Type (65% 1-Yr)", 90, 435);
                 ctx.fillStyle = "#ffffff";
                 ctx.font = "bold 42px sans-serif";
                 ctx.fillText(`${metaA.short} ${adaptA}%   vs   ${metaB.short} ${adaptB}%`, 90, 505);
@@ -550,7 +557,7 @@ export default function AdminFacebookStudioPage() {
                 ctx.fillText(`Bat 1st: ${bat1Bias}%   •   Chase: ${chaseBias}%`, 90, 760);
                 ctx.fillStyle = "#38bdf8";
                 ctx.font = "28px sans-serif";
-                ctx.fillText(`Dew Multiplier: ${Number(match.dew_factor || 0.35).toFixed(2)}   •   P₀: ${metaA.short} ${p0A}% | ${metaB.short} ${p0B}%`, 90, 818);
+                ctx.fillText(`Dew Multiplier: ${Number(match.dew_factor || 0.35).toFixed(2)}`, 90, 818);
 
                 ctx.fillStyle = "#64748b";
                 ctx.font = "22px sans-serif";
@@ -575,7 +582,7 @@ export default function AdminFacebookStudioPage() {
                 ctx.fillStyle = "#34d399";
                 ctx.font = "bold 24px sans-serif";
                 ctx.fillText(
-                  `Current: ${batShort} ${match.current_score}/${match.current_wickets} (${match.current_overs}.${match.current_balls} ov)  •  ${inn1Short} 1st Bat Proj: ~${firstBatPar} runs`,
+                  `Current: ${batShort} ${match.current_score}/${match.current_wickets} (${match.current_overs}.${match.current_balls} ov)  •  ${inn1Short} 1st Bat Live Proj: ~${liveFirstBatProj} runs`,
                   60,
                   180
                 );
@@ -740,7 +747,10 @@ export default function AdminFacebookStudioPage() {
                           <span className="px-2 py-0.5 rounded bg-emerald-950 text-emerald-300 border border-emerald-700">HISTORIC PROFILE</span>
                         </div>
                         <div className="text-sm font-black text-white">
-                          Pitch Condition ({match.format})
+                          Pre Match Win Probability ({match.format})
+                        </div>
+                        <div className="px-3 py-2 rounded-xl bg-emerald-950/50 border border-emerald-700/60 text-xs font-mono text-emerald-300 font-bold text-center">
+                          Stage 3 Pre-Play P₀: {metaA.short} {p0A}% vs {metaB.short} {p0B}%
                         </div>
                         <div className="flex items-center justify-between p-3 rounded-2xl bg-slate-900/90 border border-slate-800">
                           <div>
@@ -748,15 +758,15 @@ export default function AdminFacebookStudioPage() {
                             <span className="text-xs text-slate-300">{pitchDesc}</span>
                           </div>
                           <div className="text-right font-mono-numbers">
-                            <span className="text-[10px] text-slate-400 block">1st Innings Par</span>
-                            <span className="text-xl font-black text-emerald-400">~{histPar} runs</span>
+                            <span className="text-[10px] text-slate-400 block">Stage 3 1st Inn Par</span>
+                            <span className="text-sm font-black text-emerald-400">{metaA.short} ~{s3A} • {metaB.short} ~{s3B}</span>
                           </div>
                         </div>
                       </div>
 
                       <div className="p-4 rounded-2xl bg-slate-900/90 border border-slate-800 space-y-2">
                         <div className="flex items-center justify-between text-[11px] font-bold">
-                          <span className="text-cyan-400 uppercase">Country Adaptability</span>
+                          <span className="text-cyan-400 uppercase">Country Adaptability to Pitch Type</span>
                           <span className="text-slate-400 font-mono">65% 1-Yr Weight</span>
                         </div>
                         <div className="flex items-center justify-between text-xl font-black font-mono-numbers text-white">
@@ -786,9 +796,6 @@ export default function AdminFacebookStudioPage() {
                             <span className="text-[10px] text-slate-400 block">Dew Mult</span>
                             <span className="text-base font-black text-cyan-300">{Number(match.dew_factor || 0.35).toFixed(2)}</span>
                           </div>
-                        </div>
-                        <div className="text-[11px] font-mono text-emerald-400 font-bold text-center pt-1">
-                          Stage 3 Pre-Play P₀: {metaA.short} {p0A}% vs {metaB.short} {p0B}%
                         </div>
                       </div>
                     </div>
@@ -835,7 +842,7 @@ export default function AdminFacebookStudioPage() {
                           <span className="text-yellow-400">● {metaB.short} {match.p_team_b}%</span>
                         </div>
                         <div className="text-[10px] font-mono text-emerald-400 font-bold text-center">
-                          {inn1Short} 1st Bat Projected: ~{firstBatPar} runs
+                          {inn1Short} 1st Bat Live Proj: ~{liveFirstBatProj} runs
                         </div>
                       </div>
 

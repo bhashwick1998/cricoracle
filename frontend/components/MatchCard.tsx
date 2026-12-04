@@ -372,9 +372,11 @@ export default function MatchCard({ match, onStateChange, onStepDelivery, sandbo
                       : `${batShort} ${match.current_score}/${match.current_wickets} (${match.current_overs}.${match.current_balls})`)
                   : "Pre-Match XI Locked"}
               </span>
-              <span className="text-emerald-400 font-black shrink-0">
-                {firstBatShort} 1st: ~{firstBatProj}
-              </span>
+              {match.current_innings !== 2 && (
+                <span className="text-emerald-400 font-black shrink-0">
+                  {firstBatShort} 1st: ~{firstBatProj}
+                </span>
+              )}
             </div>
           );
         })()}
