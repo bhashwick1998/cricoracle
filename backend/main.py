@@ -28,7 +28,7 @@ from datetime import datetime, timezone, timedelta
 from typing import List, Dict, Any, Optional, Tuple
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect, HTTPException, Body, Request, Query, Depends, Header
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect, HTTPException, Body, Request, Query, Depends, Header, File, Form, UploadFile
 from fastapi.responses import PlainTextResponse, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
@@ -420,12 +420,15 @@ async def lifespan(app: FastAPI):
 
     from .engine.render_cache_updater import start_background_cache_scheduler, stop_background_cache_scheduler
     from .engine.replay_manager import start_replay_scheduler
+    from .engine.facebook_publisher import start_facebook_auto_publisher, stop_facebook_auto_publisher
     start_background_cache_scheduler()
     start_replay_scheduler(get_db, invalidate_match_response_cache, ws_manager)
+    start_facebook_auto_publisher(get_db)
     asyncio.create_task(bg_initial_discovery())
     yield
     # Shutdown
     _lifespan_active = False
+    await stop_facebook_auto_publisher()
     await stop_background_cache_scheduler()
     await ingestion_manager.stop()
 
@@ -3998,3 +4001,77 @@ async def get_system_cache_status():
     """Returns automated Render analytics and Cricsheet cache freshness status."""
     from .engine.render_cache_updater import get_cache_refresh_status
     return {"success": True, **get_cache_refresh_status()}
+
+
+@app.get("/api/admin/facebook/status", dependencies=[Depends(require_admin)])
+async def get_admin_facebook_status():
+    """Returns Meta Graph API auto-publisher configuration status and recent publish logs."""
+    from .engine.facebook_publisher import ensure_facebook_log_table, get_facebook_config
+    cfg = get_facebook_config()
+    conn = await get_db()
+    try:
+        await ensure_facebook_log_table(conn)
+        async with conn.execute(
+            "SELECT id, match_id, event_key, card_type, fb_post_id, status, error_message, created_at "
+            "FROM facebook_publish_log ORDER BY id DESC LIMIT 20"
+        ) as cur:
+            logs = [dict(r) for r in await cur.fetchall()]
+    finally:
+        await conn.close()
+    return {"success": True, **cfg, "recent_logs": logs}
+
+
+@app.post("/api/admin/facebook/publish", dependencies=[Depends(require_admin)])
+async def admin_publish_to_facebook(
+    match_id: str = Form(...),
+    card_type: str = Form("live"),
+    caption: str = Form(""),
+    image: Optional[UploadFile] = File(None),
+):
+    """Publishes a PNG card + summary text directly to the configured Facebook Page via Meta Graph API."""
+    from .engine.facebook_publisher import (
+        _load_match_bundle_for_fb,
+        _record_log,
+        build_captions,
+        ensure_facebook_log_table,
+        _extract_match_ctx,
+        publish_photo_to_facebook_page,
+        render_live_card_png,
+        render_stage3_card_png,
+        render_worm_card_png,
+    )
+
+    conn = await get_db()
+    try:
+        await ensure_facebook_log_table(conn)
+        bundle = await _load_match_bundle_for_fb(conn, match_id)
+        if not bundle:
+            raise HTTPException(status_code=404, detail="Match not found")
+        match, venue, deliveries = bundle
+        c = _extract_match_ctx(match, venue)
+        captions = build_captions(c, len(deliveries))
+        final_caption = caption.strip() or captions.get(card_type, captions["live"])
+
+        if image is not None:
+            png_bytes = await image.read()
+        elif card_type == "stage3":
+            png_bytes = render_stage3_card_png(match, venue)
+        elif card_type == "worm":
+            png_bytes = render_worm_card_png(match, deliveries, venue)
+        else:
+            png_bytes = render_live_card_png(match, venue)
+
+        event_key = f"manual_{card_type}_{int(time.time())}"
+        res = await publish_photo_to_facebook_page(
+            png_bytes=png_bytes,
+            caption=final_caption,
+            filename=f"cricoracle-{card_type}-{match_id}.png",
+        )
+        await _record_log(conn, match_id, event_key, card_type, "published", final_caption, fb_post_id=res.get("post_id"))
+        return {"success": True, **res}
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    finally:
+        await conn.close()

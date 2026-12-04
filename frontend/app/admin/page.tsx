@@ -13,6 +13,7 @@ import {
   Copy,
   Check,
   Activity,
+  Send,
 } from "lucide-react";
 import {
   ResponsiveContainer,
@@ -25,7 +26,7 @@ import {
   Tooltip,
 } from "recharts";
 import { apiUrl } from "@/lib/apiConfig";
-import { useAdminAuth } from "@/lib/adminAuth";
+import { useAdminAuth, getAdminHeaders } from "@/lib/adminAuth";
 import { getTeamMeta, formatDateTime } from "@/lib/teamUtils";
 import TeamFlag from "@/components/TeamFlag";
 
@@ -320,12 +321,25 @@ export default function AdminFacebookStudioPage() {
   const [loading, setLoading] = useState(true);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [refreshTick, setRefreshTick] = useState(0);
+  const [fbStatus, setFbStatus] = useState<{
+    configured: boolean;
+    auto_publish_enabled: boolean;
+    page_id_masked?: string;
+  } | null>(null);
+  const [publishingKey, setPublishingKey] = useState<string | null>(null);
+  const [publishFeedback, setPublishFeedback] = useState<Record<string, { ok: boolean; text: string }>>({});
 
   useEffect(() => {
     if (!isAdmin) return;
     let active = true;
     (async () => {
       try {
+        fetch(apiUrl("/api/admin/facebook/status"), { headers: getAdminHeaders(), cache: "no-store" })
+          .then((r) => (r.ok ? r.json() : null))
+          .then((j) => {
+            if (active && j) setFbStatus(j);
+          })
+          .catch(() => {});
         const [rLive, rS3] = await Promise.all([
           fetch(apiUrl("/api/matches"), { cache: "no-store" }),
           fetch(apiUrl("/api/matches?state=XI_AND_TOSS_LOCKED"), { cache: "no-store" }).catch(() => null),
@@ -388,6 +402,46 @@ export default function AdminFacebookStudioPage() {
       setTimeout(() => setCopiedKey(null), 2000);
     } catch {
       // ignore clipboard errors
+    }
+  };
+
+  const publishToFacebookPage = async (
+    matchId: string,
+    cardType: "live" | "stage3" | "worm",
+    caption: string,
+    drawFn: (ctx: CanvasRenderingContext2D, w: number, h: number) => void
+  ) => {
+    const key = `${cardType}-${matchId}`;
+    setPublishingKey(key);
+    try {
+      const canvas = renderSquareCanvas(drawFn);
+      const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
+      if (!blob) throw new Error("Failed to render PNG");
+      const form = new FormData();
+      form.append("match_id", matchId);
+      form.append("card_type", cardType);
+      form.append("caption", caption);
+      form.append("image", blob, `cricoracle-${cardType}-${matchId}.png`);
+      const resp = await fetch(apiUrl("/api/admin/facebook/publish"), {
+        method: "POST",
+        headers: getAdminHeaders(),
+        body: form,
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok || !data?.ok) {
+        throw new Error(data?.detail || "Publish failed");
+      }
+      setPublishFeedback((prev) => ({
+        ...prev,
+        [key]: { ok: true, text: `Published (${data.post_id || "OK"})` },
+      }));
+    } catch (err) {
+      setPublishFeedback((prev) => ({
+        ...prev,
+        [key]: { ok: false, text: err instanceof Error ? err.message : "Failed" },
+      }));
+    } finally {
+      setPublishingKey(null);
     }
   };
 
@@ -481,6 +535,30 @@ export default function AdminFacebookStudioPage() {
       </header>
 
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-10">
+        <div
+          className={`rounded-2xl border px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs ${
+            fbStatus?.configured
+              ? "bg-emerald-950/35 border-emerald-500/40 text-emerald-200"
+              : "bg-amber-950/30 border-amber-500/40 text-amber-200"
+          }`}
+        >
+          <div className="flex items-center gap-2 font-semibold">
+            <Send className="w-4 h-4 shrink-0" />
+            {fbStatus?.configured ? (
+              <span>
+                Meta Graph API Connected (Page {fbStatus.page_id_masked}) •{" "}
+                {fbStatus.auto_publish_enabled
+                  ? "Auto-Publishing Active on Stage 3 Lock & Live Milestones"
+                  : "Manual 1-Click Publish Ready"}
+              </span>
+            ) : (
+              <span>
+                Meta Graph API Auto-Publisher: Set <code className="px-1 py-0.5 rounded bg-slate-900 text-amber-300">FB_PAGE_ID</code> &amp;{" "}
+                <code className="px-1 py-0.5 rounded bg-slate-900 text-amber-300">FB_PAGE_ACCESS_TOKEN</code> on backend for automatic Stage 3 Lock &amp; Live Milestone posting.
+              </span>
+            )}
+          </div>
+        </div>
         {loading ? (
           <div className="p-10 rounded-2xl bg-slate-900/60 border border-slate-800 text-center text-sm text-slate-400">
             Loading matches &amp; building Facebook square cards...
@@ -1117,11 +1195,19 @@ export default function AdminFacebookStudioPage() {
 
                     <div className="flex items-center gap-2">
                       <button
+                        onClick={() => publishToFacebookPage(match.id, "live", liveCaption, drawLiveCard)}
+                        disabled={publishingKey === `live-${match.id}`}
+                        className="flex-1 py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white text-xs font-bold flex items-center justify-center gap-1.5 transition"
+                      >
+                        <Send className="w-3.5 h-3.5" />
+                        <span>{publishingKey === `live-${match.id}` ? "Publishing..." : "Publish to FB Page"}</span>
+                      </button>
+                      <button
                         onClick={() => shareSquareCardToFacebook(match.id, `cricoracle-live-${match.id}.png`, liveCaption, drawLiveCard)}
-                        className="flex-1 py-2 px-3 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold flex items-center justify-center gap-1.5 transition"
+                        className="py-2 px-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold flex items-center justify-center gap-1 transition"
+                        title="Share via Device / Dialog"
                       >
                         <Share2 className="w-3.5 h-3.5" />
-                        <span>Share to Facebook</span>
                       </button>
                       <button
                         onClick={exportLiveCardPng}
@@ -1138,6 +1224,11 @@ export default function AdminFacebookStudioPage() {
                         {copiedKey === `live-${match.id}` ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
                       </button>
                     </div>
+                    {publishFeedback[`live-${match.id}`] && (
+                      <div className={`text-[11px] font-mono px-2.5 py-1 rounded-lg ${publishFeedback[`live-${match.id}`].ok ? "bg-emerald-950/60 text-emerald-300" : "bg-rose-950/60 text-rose-300"}`}>
+                        {publishFeedback[`live-${match.id}`].text}
+                      </div>
+                    )}
                     <div className="rounded-xl bg-slate-900/80 border border-slate-800 p-2.5 space-y-1.5">
                       <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-cyan-300">
                         <span>FB Post Summary Text</span>
@@ -1228,11 +1319,19 @@ export default function AdminFacebookStudioPage() {
 
                     <div className="flex items-center gap-2">
                       <button
+                        onClick={() => publishToFacebookPage(match.id, "stage3", stage3Caption, drawStage3Card)}
+                        disabled={publishingKey === `stage3-${match.id}`}
+                        className="flex-1 py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white text-xs font-bold flex items-center justify-center gap-1.5 transition"
+                      >
+                        <Send className="w-3.5 h-3.5" />
+                        <span>{publishingKey === `stage3-${match.id}` ? "Publishing..." : "Publish to FB Page"}</span>
+                      </button>
+                      <button
                         onClick={() => shareSquareCardToFacebook(match.id, `cricoracle-stage3-${match.id}.png`, stage3Caption, drawStage3Card)}
-                        className="flex-1 py-2 px-3 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold flex items-center justify-center gap-1.5 transition"
+                        className="py-2 px-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold flex items-center justify-center gap-1 transition"
+                        title="Share via Device / Dialog"
                       >
                         <Share2 className="w-3.5 h-3.5" />
-                        <span>Share Stage 3 to FB</span>
                       </button>
                       <button
                         onClick={exportStage3CardPng}
@@ -1249,6 +1348,11 @@ export default function AdminFacebookStudioPage() {
                         {copiedKey === `s3-${match.id}` ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
                       </button>
                     </div>
+                    {publishFeedback[`stage3-${match.id}`] && (
+                      <div className={`text-[11px] font-mono px-2.5 py-1 rounded-lg ${publishFeedback[`stage3-${match.id}`].ok ? "bg-emerald-950/60 text-emerald-300" : "bg-rose-950/60 text-rose-300"}`}>
+                        {publishFeedback[`stage3-${match.id}`].text}
+                      </div>
+                    )}
                     <div className="rounded-xl bg-slate-900/80 border border-slate-800 p-2.5 space-y-1.5">
                       <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-emerald-300">
                         <span>FB Post Summary Text</span>
@@ -1316,11 +1420,19 @@ export default function AdminFacebookStudioPage() {
 
                     <div className="flex items-center gap-2">
                       <button
+                        onClick={() => publishToFacebookPage(match.id, "worm", wormCaption, drawWormCard)}
+                        disabled={publishingKey === `worm-${match.id}`}
+                        className="flex-1 py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white text-xs font-bold flex items-center justify-center gap-1.5 transition"
+                      >
+                        <Send className="w-3.5 h-3.5" />
+                        <span>{publishingKey === `worm-${match.id}` ? "Publishing..." : "Publish to FB Page"}</span>
+                      </button>
+                      <button
                         onClick={() => shareSquareCardToFacebook(match.id, `cricoracle-worm-${match.id}.png`, wormCaption, drawWormCard)}
-                        className="flex-1 py-2 px-3 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold flex items-center justify-center gap-1.5 transition"
+                        className="py-2 px-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold flex items-center justify-center gap-1 transition"
+                        title="Share via Device / Dialog"
                       >
                         <Share2 className="w-3.5 h-3.5" />
-                        <span>Share Worm to FB</span>
                       </button>
                       <button
                         onClick={exportWormPng}
@@ -1337,6 +1449,11 @@ export default function AdminFacebookStudioPage() {
                         {copiedKey === `worm-${match.id}` ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
                       </button>
                     </div>
+                    {publishFeedback[`worm-${match.id}`] && (
+                      <div className={`text-[11px] font-mono px-2.5 py-1 rounded-lg ${publishFeedback[`worm-${match.id}`].ok ? "bg-emerald-950/60 text-emerald-300" : "bg-rose-950/60 text-rose-300"}`}>
+                        {publishFeedback[`worm-${match.id}`].text}
+                      </div>
+                    )}
                     <div className="rounded-xl bg-slate-900/80 border border-slate-800 p-2.5 space-y-1.5">
                       <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-amber-300">
                         <span>FB Post Summary Text</span>
