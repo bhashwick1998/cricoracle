@@ -437,9 +437,9 @@ export default function AdminFacebookStudioPage() {
               match.current_innings === 2 && match.innings_1_score != null
                 ? `${inn1Short} ${match.innings_1_score}/${match.innings_1_wickets ?? 0} • ${batShort} ${match.current_score}/${match.current_wickets} (${match.current_overs}.${match.current_balls} ov)`
                 : `${batShort} ${match.current_score}/${match.current_wickets} (${match.current_overs}.${match.current_balls} ov)`;
-            const liveCaption = `🏏 CricOracle Win Predictor | ${match.series_name} (${match.format})\n📍 ${match.venue_city || match.venue_name} (${dateStr}) • ⚡ Pitch: ${pitchType.toUpperCase()} (${spinPct}% Spin / ${pacePct}% Pace)\n📊 Live Win Prob: ${metaA.name} ${match.p_team_a}% vs ${metaB.name} ${match.p_team_b}%\n🎯 ${scoreSummary}${needRuns !== null ? ` • Need ${needRuns} off ${ballsRem} balls (CRR ${crr})` : ` • CRR ${crr}`}\n🔮 Stage 3 Prior P₀: ${metaA.short} ${p0A}% / ${metaB.short} ${p0B}% • Frozen Par: ${metaA.short} ~${s3A} | ${metaB.short} ~${s3B}\n#Cricket #${metaA.short}vs${metaB.short} #CricOracle`;
-            const stage3Caption = `🔮 CricOracle Win Predictor | Pre Match Win Probability (${match.format})\n🏏 ${match.series_name} • 📍 ${match.venue_city || match.venue_name}\n📊 Stage 3 Pre-Play P₀: ${metaA.name} ${p0A}% vs ${metaB.name} ${p0B}%\n⚡ Pitch: ${pitchDesc} • Stage 3 1st Inn Par: ${metaA.short} ~${s3A} | ${metaB.short} ~${s3B}\n🌍 Country Adaptability to Pitch Type: ${metaA.short} ${adaptA}% vs ${metaB.short} ${adaptB}%\n🎲 Toss Bias: Bat 1st ${bat1Bias}% | Chase ${chaseBias}% | Dew Mult: ${Number(match.dew_factor || 0.35).toFixed(2)}\n#Cricket #PreMatch #${metaA.short}vs${metaB.short} #CricOracle`;
-            const wormCaption = `📈 CricOracle Live Probability Worm | ${metaA.short} vs ${metaB.short} (${match.format})\n🔴 ${metaA.name}: ${match.p_team_a}%  |  🟡 ${metaB.name}: ${match.p_team_b}%\n🏏 ${scoreSummary} • ${inn1Short} 1st Bat Live Proj: ~${liveFirstBatProj} runs\n⚡ Pitch: ${pitchType.toUpperCase()} • Tracked across ${deliveries.length} deliveries (Prior P₀: ${metaA.short} ${p0A}%)\n#WinProbability #${metaA.short}vs${metaB.short} #CricOracle`;
+            const liveCaption = `🏏 CricOracle Win Predictor | ${match.series_name} (${match.format})\n📍 ${match.venue_city || match.venue_name} (${dateStr}) • ⚡ Pitch: ${pitchType.toUpperCase()} (${spinPct}% Spin / ${pacePct}% Pace)\n📊 Live Win Prob: ${metaA.name} ${match.p_team_a}% vs ${metaB.name} ${match.p_team_b}%\n🎯 ${scoreSummary}${needRuns !== null ? ` • Need ${needRuns} off ${ballsRem} balls (CRR ${crr})` : ` • CRR ${crr}`}${match.current_innings !== 2 ? ` • ${inn1Short} 1st Bat Live Proj: ~${liveFirstBatProj} runs` : ""}\n🔮 Stage 3 Prior P₀: ${metaA.short} ${p0A}% / ${metaB.short} ${p0B}% • Frozen Par: ${metaA.short} ~${s3A} | ${metaB.short} ~${s3B}\n🌐 https://cricoracle.site\n#Cricket #${metaA.short}vs${metaB.short} #CricOracle`;
+            const stage3Caption = `🔮 CricOracle Win Predictor | Pre Match Win Probability (${match.format})\n🏏 ${match.series_name} • 📍 ${match.venue_city || match.venue_name}\n📊 Stage 3 Pre-Play P₀: ${metaA.name} ${p0A}% vs ${metaB.name} ${p0B}%\n⚡ Pitch: ${pitchDesc} • Stage 3 1st Inn Par: ${metaA.short} ~${s3A} | ${metaB.short} ~${s3B}\n🌍 Country Adaptability to Pitch Type: ${metaA.short} ${adaptA}% vs ${metaB.short} ${adaptB}%\n🎲 Toss Bias: Bat 1st ${bat1Bias}% | Chase ${chaseBias}% | Dew Mult: ${Number(match.dew_factor || 0.35).toFixed(2)}\n🌐 https://cricoracle.site\n#Cricket #PreMatch #${metaA.short}vs${metaB.short} #CricOracle`;
+            const wormCaption = `📈 CricOracle Live Probability Worm | ${metaA.short} vs ${metaB.short} (${match.format})\n🔴 ${metaA.name}: ${match.p_team_a}%  |  🟡 ${metaB.name}: ${match.p_team_b}%\n🏏 ${scoreSummary} • ${inn1Short} 1st Bat Live Proj: ~${liveFirstBatProj} runs\n⚡ Pitch: ${pitchType.toUpperCase()} • Tracked across ${deliveries.length} deliveries (Prior P₀: ${metaA.short} ${p0A}%)\n🌐 https://cricoracle.site\n#WinProbability #${metaA.short}vs${metaB.short} #CricOracle`;
 
             const drawLiveCard = (ctx: CanvasRenderingContext2D, w: number, h: number) => {
                 const bg = ctx.createLinearGradient(0, 0, w, h);
@@ -609,15 +609,20 @@ export default function AdminFacebookStudioPage() {
                 ctx.fillRect(barX + splitW, barY, barW - splitW, barH);
                 ctx.restore();
 
-                // Stage 3 Frozen + Venue Pitch Split
+                // Stage 3 Frozen + 1st Bat Live Proj + Venue Pitch Split
+                if (match.current_innings !== 2) {
+                  ctx.fillStyle = "#fde047";
+                  ctx.font = "bold 24px monospace";
+                  ctx.fillText(`${inn1Short} 1st Bat Live Proj: ~${liveFirstBatProj} runs`, 84, 830);
+                }
                 ctx.fillStyle = "#6ee7b7";
                 ctx.font = "bold 24px monospace";
-                ctx.fillText(`Stage 3 Frozen: ${metaA.short} ~${s3A} | ${metaB.short} ~${s3B}`, 84, 868);
+                ctx.fillText(`Stage 3 Frozen: ${metaA.short} ~${s3A} | ${metaB.short} ~${s3B}`, 84, 876);
                 ctx.fillStyle = "#67e8f9";
-                ctx.fillText(`Venue Pitch Split: ${pitchDesc} • ${spinPct}% Spin / ${pacePct}% Pace`, 84, 922);
-                ctx.fillStyle = "#64748b";
-                ctx.font = "20px sans-serif";
-                ctx.fillText("CricOracle Win Predictor • Live Match Intelligence", 84, 976);
+                ctx.fillText(`Venue Pitch Split: ${pitchDesc} • ${spinPct}% Spin / ${pacePct}% Pace`, 84, 924);
+                ctx.fillStyle = "#94a3b8";
+                ctx.font = "bold 20px sans-serif";
+                ctx.fillText("CricOracle Win Predictor • cricoracle.site", 84, 976);
             };
             const exportLiveCardPng = () => downloadSquarePng(`cricoracle-live-${match.id}.png`, drawLiveCard);
 
@@ -647,15 +652,15 @@ export default function AdminFacebookStudioPage() {
                 ctx.font = "bold 24px sans-serif";
                 ctx.fillText("CRICORACLE WIN PREDICTOR", 56, 82);
                 ctx.fillStyle = "rgba(16,185,129,0.22)";
-                roundRect(ctx, w - 300, 52, 244, 38, 10);
+                roundRect(ctx, w - 336, 52, 280, 38, 10);
                 ctx.fill();
                 ctx.strokeStyle = "rgba(52,211,153,0.6)";
                 ctx.lineWidth = 1.5;
                 ctx.stroke();
                 ctx.fillStyle = "#a7f3d0";
-                ctx.font = "bold 20px sans-serif";
+                ctx.font = "bold 19px sans-serif";
                 ctx.textAlign = "center";
-                ctx.fillText("HISTORIC PROFILE", w - 178, 78);
+                ctx.fillText("PRE MATCH PREDICTION", w - 196, 78);
                 ctx.textAlign = "left";
 
                 ctx.fillStyle = "#ffffff";
@@ -764,9 +769,9 @@ export default function AdminFacebookStudioPage() {
                 drawTile(84 + tileW + 16, "Chase", `${chaseBias}%`, "rgba(6,78,59,0.65)", "rgba(52,211,153,0.4)", "#6ee7b7");
                 drawTile(84 + (tileW + 16) * 2, "Dew Mult", Number(match.dew_factor || 0.35).toFixed(2), "rgba(8,51,68,0.65)", "rgba(34,211,238,0.4)", "#67e8f9");
 
-                ctx.fillStyle = "#64748b";
-                ctx.font = "20px sans-serif";
-                ctx.fillText("CricOracle Win Predictor • Stage 3 Pre-Match Intelligence", 56, 1005);
+                ctx.fillStyle = "#94a3b8";
+                ctx.font = "bold 20px sans-serif";
+                ctx.fillText("CricOracle Win Predictor • cricoracle.site", 56, 1005);
             };
             const exportStage3CardPng = () => downloadSquarePng(`cricoracle-stage3-${match.id}.png`, drawStage3Card);
 
@@ -893,7 +898,7 @@ export default function AdminFacebookStudioPage() {
                 ctx.font = "bold 22px monospace";
                 ctx.fillText(`Prior P₀: ${metaA.short} ${p0A}%`, 56, 1000);
                 ctx.textAlign = "center";
-                ctx.fillText(`${deliveries.length} Deliveries`, w / 2, 1000);
+                ctx.fillText(`${deliveries.length} Deliveries • cricoracle.site`, w / 2, 1000);
                 ctx.textAlign = "right";
                 ctx.fillText(`Pitch: ${pitchType}`, w - 56, 1000);
                 ctx.textAlign = "left";
@@ -981,10 +986,16 @@ export default function AdminFacebookStudioPage() {
                           <div className="bg-gradient-to-r from-red-500 to-rose-400 h-full" style={{ width: `${match.p_team_a}%` }} />
                           <div className="bg-gradient-to-r from-amber-400 to-yellow-300 h-full" style={{ width: `${match.p_team_b}%` }} />
                         </div>
+                        {match.current_innings !== 2 && (
+                          <div className="text-[10px] font-bold text-yellow-300">
+                            {inn1Short} 1st Bat Live Proj: ~{liveFirstBatProj} runs
+                          </div>
+                        )}
                         <div className="flex items-center justify-between text-[10px] text-emerald-300 font-bold pt-0.5">
                           <span>Stage 3 Frozen: {metaA.short} ~{s3A} | {metaB.short} ~{s3B}</span>
                           <span className="text-cyan-300">{pitchDesc} • {spinPct}% Spin / {pacePct}% Pace</span>
                         </div>
+                        <div className="text-[9px] text-slate-400 text-right">cricoracle.site</div>
                       </div>
                     </div>
 
@@ -1032,7 +1043,7 @@ export default function AdminFacebookStudioPage() {
                       <div className="space-y-2 pt-1">
                         <div className="flex items-center justify-between text-[10px] font-black uppercase tracking-wider">
                           <span className="text-cyan-300">CricOracle Win Predictor</span>
-                          <span className="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-200 border border-emerald-400/60">HISTORIC PROFILE</span>
+                          <span className="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-200 border border-emerald-400/60">Pre Match Prediction</span>
                         </div>
                         <div className="text-sm font-black text-white">
                           Pre Match Win Probability ({match.format})
@@ -1165,7 +1176,7 @@ export default function AdminFacebookStudioPage() {
 
                       <div className="text-[10px] font-mono text-slate-400 flex items-center justify-between border-t border-slate-800 pt-2">
                         <span>Prior P₀: {metaA.short} {p0A}%</span>
-                        <span>{deliveries.length} Deliveries</span>
+                        <span>{deliveries.length} Deliveries • cricoracle.site</span>
                         <span>Pitch: {pitchType}</span>
                       </div>
                     </div>
