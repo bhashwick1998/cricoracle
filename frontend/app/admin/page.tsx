@@ -404,8 +404,6 @@ export default function AdminFacebookStudioPage() {
             const dewPct = Number(match.dew_intelligence?.chase_equity_boost_pct ?? (match.dew_factor || 0.35) * 8.5).toFixed(1);
             const p0A = Number(match.p0_pre_match || match.p_team_a || 50);
             const p0B = Math.round((100 - (match.format === "TEST" ? Number(match.p_draw || 0) : 0) - p0A) * 10) / 10;
-            const favMeta = match.p_team_a >= match.p_team_b ? metaA : metaB;
-            const favPct = Math.max(match.p_team_a, match.p_team_b);
             const batShort = match.batting_team_id === match.team_b_id ? metaB.short : metaA.short;
             const batName = match.batting_team_id === match.team_b_id ? metaB.name : metaA.name;
             const bowlName = match.batting_team_id === match.team_b_id ? metaA.name : metaB.name;
@@ -435,32 +433,56 @@ export default function AdminFacebookStudioPage() {
             const adaptA = Number(match.team_a_country_pitch_adaptability || 88.7);
             const adaptB = Number(match.team_b_country_pitch_adaptability || 97.3);
 
-            const liveCaption = `CricOracle Win Predictor | ${match.series_name} (${match.format})\nLive: ${metaA.name} ${match.p_team_a}% vs ${metaB.name} ${match.p_team_b}% | Stage 3 Prior P₀: ${metaA.short} ${p0A}% / ${metaB.short} ${p0B}%\nStage 3 Frozen: ${metaA.short} ~${s3A} | ${metaB.short} ~${s3B}`;
-            const stage3Caption = `CricOracle Win Predictor | Pre Match Win Probability (${match.format})\nStage 3 Pre-Play P₀: ${metaA.name} ${p0A}% vs ${metaB.name} ${p0B}% • Pitch: ${pitchDesc}\nStage 3 1st Inn Par: ${metaA.short} ~${s3A} | ${metaB.short} ~${s3B} | Country Adapt: ${metaA.short} ${adaptA}% vs ${metaB.short} ${adaptB}%`;
+            const scoreSummary =
+              match.current_innings === 2 && match.innings_1_score != null
+                ? `${inn1Short} ${match.innings_1_score}/${match.innings_1_wickets ?? 0} • ${batShort} ${match.current_score}/${match.current_wickets} (${match.current_overs}.${match.current_balls} ov)`
+                : `${batShort} ${match.current_score}/${match.current_wickets} (${match.current_overs}.${match.current_balls} ov)`;
+            const liveCaption = `🏏 CricOracle Win Predictor | ${match.series_name} (${match.format})\n📍 ${match.venue_city || match.venue_name} (${dateStr}) • ⚡ Pitch: ${pitchType.toUpperCase()} (${spinPct}% Spin / ${pacePct}% Pace)\n📊 Live Win Prob: ${metaA.name} ${match.p_team_a}% vs ${metaB.name} ${match.p_team_b}%\n🎯 ${scoreSummary}${needRuns !== null ? ` • Need ${needRuns} off ${ballsRem} balls (CRR ${crr})` : ` • CRR ${crr}`}\n🔮 Stage 3 Prior P₀: ${metaA.short} ${p0A}% / ${metaB.short} ${p0B}% • Frozen Par: ${metaA.short} ~${s3A} | ${metaB.short} ~${s3B}\n#Cricket #${metaA.short}vs${metaB.short} #CricOracle`;
+            const stage3Caption = `🔮 CricOracle Win Predictor | Pre Match Win Probability (${match.format})\n🏏 ${match.series_name} • 📍 ${match.venue_city || match.venue_name}\n📊 Stage 3 Pre-Play P₀: ${metaA.name} ${p0A}% vs ${metaB.name} ${p0B}%\n⚡ Pitch: ${pitchDesc} • Stage 3 1st Inn Par: ${metaA.short} ~${s3A} | ${metaB.short} ~${s3B}\n🌍 Country Adaptability to Pitch Type: ${metaA.short} ${adaptA}% vs ${metaB.short} ${adaptB}%\n🎲 Toss Bias: Bat 1st ${bat1Bias}% | Chase ${chaseBias}% | Dew Mult: ${Number(match.dew_factor || 0.35).toFixed(2)}\n#Cricket #PreMatch #${metaA.short}vs${metaB.short} #CricOracle`;
+            const wormCaption = `📈 CricOracle Live Probability Worm | ${metaA.short} vs ${metaB.short} (${match.format})\n🔴 ${metaA.name}: ${match.p_team_a}%  |  🟡 ${metaB.name}: ${match.p_team_b}%\n🏏 ${scoreSummary} • ${inn1Short} 1st Bat Live Proj: ~${liveFirstBatProj} runs\n⚡ Pitch: ${pitchType.toUpperCase()} • Tracked across ${deliveries.length} deliveries (Prior P₀: ${metaA.short} ${p0A}%)\n#WinProbability #${metaA.short}vs${metaB.short} #CricOracle`;
 
             const drawLiveCard = (ctx: CanvasRenderingContext2D, w: number, h: number) => {
-                ctx.fillStyle = "#080e1d";
+                const bg = ctx.createLinearGradient(0, 0, w, h);
+                bg.addColorStop(0, "#0b132b");
+                bg.addColorStop(0.5, "#111c3a");
+                bg.addColorStop(1, "#1e1035");
+                ctx.fillStyle = bg;
                 ctx.fillRect(0, 0, w, h);
-                ctx.strokeStyle = "#1e293b";
-                ctx.lineWidth = 4;
+
+                const bar = ctx.createLinearGradient(24, 24, w - 24, 24);
+                bar.addColorStop(0, "#f43f5e");
+                bar.addColorStop(0.5, "#fbbf24");
+                bar.addColorStop(1, "#22d3ee");
+                ctx.fillStyle = bar;
+                roundRect(ctx, 24, 24, w - 48, 12, 6);
+                ctx.fill();
+
+                ctx.strokeStyle = "#38bdf8";
+                ctx.lineWidth = 3;
                 roundRect(ctx, 24, 24, w - 48, h - 48, 32);
                 ctx.stroke();
 
                 ctx.fillStyle = "#22d3ee";
                 ctx.font = "bold 24px sans-serif";
-                ctx.fillText("CRICORACLE WIN PREDICTOR", 60, 82);
+                ctx.fillText("CRICORACLE WIN PREDICTOR", 60, 84);
                 ctx.fillStyle = "#fb7185";
                 ctx.font = "bold 22px sans-serif";
-                ctx.fillText(`🔴 LIVE IN-PLAY • ${match.format} • PITCH: ${pitchType.toUpperCase()} • ${match.venue_city || ""}`, 60, 124);
+                ctx.fillText(`🔴 LIVE IN-PLAY • ${match.format} • PITCH: ${pitchType.toUpperCase()} • ${match.venue_city || ""}`, 60, 126);
 
                 ctx.fillStyle = "#ffffff";
                 ctx.font = "bold 30px sans-serif";
-                ctx.fillText(`${match.series_name} (${dateStr})`, 60, 176);
+                ctx.fillText(`${match.series_name} (${dateStr})`, 60, 178);
 
                 // Win % Banner
-                ctx.fillStyle = "#0f172a";
+                const winBg = ctx.createLinearGradient(60, 210, w - 60, 380);
+                winBg.addColorStop(0, "#172554");
+                winBg.addColorStop(1, "#2e1065");
+                ctx.fillStyle = winBg;
                 roundRect(ctx, 60, 210, w - 120, 170, 24);
                 ctx.fill();
+                ctx.strokeStyle = "#6366f1";
+                ctx.lineWidth = 2;
+                ctx.stroke();
                 ctx.fillStyle = "#38bdf8";
                 ctx.font = "bold 44px sans-serif";
                 ctx.fillText(`${metaA.name}: ${match.p_team_a}%`, 90, 285);
@@ -509,16 +531,29 @@ export default function AdminFacebookStudioPage() {
             const exportLiveCardPng = () => downloadSquarePng(`cricoracle-live-${match.id}.png`, drawLiveCard);
 
             const drawStage3Card = (ctx: CanvasRenderingContext2D, w: number, h: number) => {
-                ctx.fillStyle = "#080e1d";
+                const bg = ctx.createLinearGradient(0, 0, w, h);
+                bg.addColorStop(0, "#052e2b");
+                bg.addColorStop(0.5, "#0b172a");
+                bg.addColorStop(1, "#17153b");
+                ctx.fillStyle = bg;
                 ctx.fillRect(0, 0, w, h);
-                ctx.strokeStyle = "#065f46";
-                ctx.lineWidth = 4;
+
+                const bar = ctx.createLinearGradient(24, 24, w - 24, 24);
+                bar.addColorStop(0, "#34d399");
+                bar.addColorStop(0.5, "#22d3ee");
+                bar.addColorStop(1, "#fbbf24");
+                ctx.fillStyle = bar;
+                roundRect(ctx, 24, 24, w - 48, 12, 6);
+                ctx.fill();
+
+                ctx.strokeStyle = "#10b981";
+                ctx.lineWidth = 3;
                 roundRect(ctx, 24, 24, w - 48, h - 48, 32);
                 ctx.stroke();
 
                 ctx.fillStyle = "#22d3ee";
                 ctx.font = "bold 24px sans-serif";
-                ctx.fillText("CRICORACLE WIN PREDICTOR • PRE MATCH WIN PROBABILITY", 60, 82);
+                ctx.fillText("CRICORACLE WIN PREDICTOR • PRE MATCH WIN PROBABILITY", 60, 84);
                 ctx.fillStyle = "#ffffff";
                 ctx.font = "bold 34px sans-serif";
                 ctx.fillText(`${metaA.name} vs ${metaB.name} (${match.format})`, 60, 134);
@@ -566,10 +601,23 @@ export default function AdminFacebookStudioPage() {
             const exportStage3CardPng = () => downloadSquarePng(`cricoracle-stage3-${match.id}.png`, drawStage3Card);
 
             const drawWormCard = (ctx: CanvasRenderingContext2D, w: number, h: number) => {
-                ctx.fillStyle = "#080e1d";
+                const bg = ctx.createLinearGradient(0, 0, w, h);
+                bg.addColorStop(0, "#111233");
+                bg.addColorStop(0.5, "#0b152c");
+                bg.addColorStop(1, "#220f2c");
+                ctx.fillStyle = bg;
                 ctx.fillRect(0, 0, w, h);
-                ctx.strokeStyle = "#1e293b";
-                ctx.lineWidth = 4;
+
+                const bar = ctx.createLinearGradient(24, 24, w - 24, 24);
+                bar.addColorStop(0, "#ef4444");
+                bar.addColorStop(0.5, "#f59e0b");
+                bar.addColorStop(1, "#facc15");
+                ctx.fillStyle = bar;
+                roundRect(ctx, 24, 24, w - 48, 12, 6);
+                ctx.fill();
+
+                ctx.strokeStyle = "#f59e0b";
+                ctx.lineWidth = 3;
                 roundRect(ctx, 24, 24, w - 48, h - 48, 32);
                 ctx.stroke();
 
@@ -643,49 +691,48 @@ export default function AdminFacebookStudioPage() {
                 <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
                   {/* CARD 1: SQUARE LIVE MATCH FB POST CARD */}
                   <div className="flex flex-col gap-3">
-                    <div className="aspect-square rounded-3xl bg-[#090f1f] border border-slate-700/90 p-5 flex flex-col justify-between shadow-2xl overflow-hidden">
-                      <div className="space-y-2">
+                    <div className="relative aspect-square rounded-3xl bg-gradient-to-br from-[#0b132b] via-[#111c3a] to-[#1e1035] border border-cyan-400/50 p-5 flex flex-col justify-between shadow-[0_0_32px_rgba(34,211,238,0.16)] overflow-hidden">
+                      <div className="absolute top-0 left-0 right-0 h-1.5 bg-gradient-to-r from-rose-500 via-amber-400 to-cyan-400" />
+                      <div className="space-y-2 pt-1">
                         <div className="flex items-center justify-between gap-2 text-[10px] font-black uppercase tracking-wider">
-                          <span className="text-cyan-400">CricOracle Win Predictor</span>
-                          <span className="text-slate-400">{match.venue_city || match.venue_name} • {dateStr}</span>
+                          <span className="text-cyan-300">CricOracle Win Predictor</span>
+                          <span className="text-slate-300">{match.venue_city || match.venue_name} • {dateStr}</span>
                         </div>
                         <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-mono font-bold">
-                          <span className="px-2 py-0.5 rounded-full bg-rose-950 text-rose-300 border border-rose-600/80">🔴 LIVE IN-PLAY</span>
-                          <span className="px-2 py-0.5 rounded bg-slate-800 text-white border border-slate-700">{match.format}</span>
-                          <span className="px-2 py-0.5 rounded bg-amber-950/80 text-amber-300 border border-amber-700/70">⚡ PITCH: {pitchType}</span>
-                          <span className="px-2 py-0.5 rounded bg-blue-950/80 text-blue-300 border border-blue-700/70">💧 {dewBadge} (+{dewPct}%)</span>
+                          <span className="px-2 py-0.5 rounded-full bg-rose-600/30 text-rose-200 border border-rose-400/70">🔴 LIVE IN-PLAY</span>
+                          <span className="px-2 py-0.5 rounded bg-indigo-500/25 text-indigo-200 border border-indigo-400/60">{match.format}</span>
+                          <span className="px-2 py-0.5 rounded bg-amber-500/20 text-amber-200 border border-amber-400/60">⚡ PITCH: {pitchType}</span>
+                          <span className="px-2 py-0.5 rounded bg-sky-500/20 text-sky-200 border border-sky-400/60">💧 {dewBadge} (+{dewPct}%)</span>
                         </div>
-                        <div className="text-xs font-bold text-slate-200 truncate">{match.series_name}</div>
+                        <div className="text-xs font-bold text-white truncate">{match.series_name}</div>
                       </div>
 
                       {/* Win Probabilities */}
-                      <div className="p-3 rounded-2xl bg-slate-900/90 border border-slate-800 space-y-2">
+                      <div className="p-3 rounded-2xl bg-gradient-to-br from-slate-900/95 via-indigo-950/70 to-slate-900/95 border border-indigo-400/40 space-y-2">
                         <div className="flex items-center justify-between text-xs font-black">
-                          <span className="text-cyan-300">{metaA.name} <span className="text-base text-white font-mono-numbers">{match.p_team_a}%</span></span>
-                          <span className="px-2 py-0.5 rounded bg-emerald-950 text-emerald-300 border border-emerald-700/70 text-[10px]">
-                            {favMeta.short} Favored ({favPct}% {favMeta.short})
-                          </span>
-                          <span className="text-amber-300">{metaB.name} <span className="text-base text-white font-mono-numbers">{match.p_team_b}%</span></span>
+                          <span className="text-cyan-300">{metaA.name} <span className="text-lg text-white font-mono-numbers">{match.p_team_a}%</span></span>
+                          <span className="text-[10px] uppercase tracking-widest text-slate-400 font-mono">vs</span>
+                          <span className="text-amber-300">{metaB.name} <span className="text-lg text-white font-mono-numbers">{match.p_team_b}%</span></span>
                         </div>
                         <div className="grid grid-cols-2 gap-2 text-[10px] font-mono">
-                          <div className="p-2 rounded-xl bg-slate-950/80 border border-slate-800">
-                            <span className="text-emerald-400 font-bold block">Stage 3 • Prior P₀</span>
-                            <span className="text-white">{metaA.short} {p0A}% | {metaB.short} {p0B}% • Toss Shift {match.delta_toss_shift || 0}%</span>
+                          <div className="p-2 rounded-xl bg-emerald-950/45 border border-emerald-500/40">
+                            <span className="text-emerald-300 font-bold block">Stage 3 • Prior P₀</span>
+                            <span className="text-white">{metaA.short} {p0A}% | {metaB.short} {p0B}% • Toss {match.delta_toss_shift || 0}%</span>
                           </div>
-                          <div className="p-2 rounded-xl bg-slate-950/80 border border-slate-800">
-                            <span className="text-rose-400 font-bold block">Stage 4 • Live (In-Play Engine)</span>
+                          <div className="p-2 rounded-xl bg-rose-950/45 border border-rose-500/40">
+                            <span className="text-rose-300 font-bold block">Stage 4 • Live (In-Play)</span>
                             <span className="text-white">{metaA.short} {match.p_team_a}% | {metaB.short} {match.p_team_b}%</span>
                           </div>
                         </div>
-                        <div className="flex items-center justify-between text-[10px] font-mono text-slate-300 pt-1">
+                        <div className="flex items-center justify-between text-[10px] font-mono text-cyan-100 pt-1">
                           <span>{metaA.short} Adapt: {adaptA}%</span>
-                          <span>Deck: {pitchType} (65% 1-Yr)</span>
+                          <span className="text-amber-300">Deck: {pitchType} (65% 1-Yr)</span>
                           <span>{metaB.short} Adapt: {adaptB}%</span>
                         </div>
                       </div>
 
                       {/* Live Scores & Target */}
-                      <div className="p-3 rounded-2xl bg-slate-950/90 border border-slate-800 space-y-1.5 text-[11px] font-mono">
+                      <div className="p-3 rounded-2xl bg-slate-950/85 border border-cyan-500/30 space-y-1.5 text-[11px] font-mono">
                         <div className="text-rose-300 font-bold font-sans text-xs">
                           {match.match_status_text || (needRuns !== null ? `${batName} need ${needRuns} runs in ${ballsRem} balls` : `${batName} batting`)}
                         </div>
@@ -697,16 +744,16 @@ export default function AdminFacebookStudioPage() {
                             {batName}: {match.current_score}/{match.current_wickets} ({match.current_overs}.{match.current_balls} ov)
                           </span>
                         </div>
-                        <div className="flex items-center justify-between text-[10px] text-slate-400">
+                        <div className="flex items-center justify-between text-[10px] text-slate-300">
                           <span>{bowlName} Bowling</span>
                           <span>{match.target_runs ? `Target: ${match.target_runs} • Need ${needRuns} off ${ballsRem} balls • CRR: ${crr}` : `CRR: ${crr}`}</span>
-                          <span>WPA: {Number(match.last_wpa_swing || 0) >= 0 ? "+" : ""}{match.last_wpa_swing || 0}</span>
+                          <span className="text-amber-300">WPA: {Number(match.last_wpa_swing || 0) >= 0 ? "+" : ""}{match.last_wpa_swing || 0}</span>
                         </div>
-                        <div className="w-full h-2 rounded-full bg-slate-800 overflow-hidden flex">
-                          <div className="bg-red-500 h-full" style={{ width: `${match.p_team_a}%` }} />
-                          <div className="bg-yellow-400 h-full" style={{ width: `${match.p_team_b}%` }} />
+                        <div className="w-full h-2.5 rounded-full bg-slate-800 overflow-hidden flex">
+                          <div className="bg-gradient-to-r from-red-500 to-rose-400 h-full" style={{ width: `${match.p_team_a}%` }} />
+                          <div className="bg-gradient-to-r from-amber-400 to-yellow-300 h-full" style={{ width: `${match.p_team_b}%` }} />
                         </div>
-                        <div className="flex items-center justify-between text-[10px] text-emerald-400 font-bold pt-0.5">
+                        <div className="flex items-center justify-between text-[10px] text-emerald-300 font-bold pt-0.5">
                           <span>Stage 3 Frozen: {metaA.short} ~{s3A} | {metaB.short} ~{s3B}</span>
                           <span className="text-cyan-300">{pitchDesc} • {spinPct}% Spin / {pacePct}% Pace</span>
                         </div>
@@ -736,64 +783,77 @@ export default function AdminFacebookStudioPage() {
                         {copiedKey === `live-${match.id}` ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
                       </button>
                     </div>
+                    <div className="rounded-xl bg-slate-900/80 border border-slate-800 p-2.5 space-y-1.5">
+                      <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-cyan-300">
+                        <span>FB Post Summary Text</span>
+                        <button
+                          onClick={() => copyCaption(`live-${match.id}`, liveCaption)}
+                          className="text-emerald-400 hover:text-emerald-300 flex items-center gap-1"
+                        >
+                          {copiedKey === `live-${match.id}` ? <><Check className="w-3 h-3" /> Copied</> : <><Copy className="w-3 h-3" /> Copy Text</>}
+                        </button>
+                      </div>
+                      <pre className="text-[11px] text-slate-300 whitespace-pre-wrap font-sans leading-relaxed">{liveCaption}</pre>
+                    </div>
                   </div>
 
                   {/* CARD 2: SQUARE STAGE 3 PRE-PLAY PROBABILITIES FB POST CARD */}
                   <div className="flex flex-col gap-3">
-                    <div className="aspect-square rounded-3xl bg-[#090f1f] border border-emerald-800/70 p-5 flex flex-col justify-between shadow-2xl overflow-hidden">
-                      <div className="space-y-2">
+                    <div className="relative aspect-square rounded-3xl bg-gradient-to-br from-[#052e2b] via-[#0b172a] to-[#17153b] border border-emerald-400/50 p-5 flex flex-col justify-between shadow-[0_0_32px_rgba(16,185,129,0.16)] overflow-hidden">
+                      <div className="absolute top-0 left-0 right-0 h-1.5 bg-gradient-to-r from-emerald-400 via-cyan-400 to-amber-400" />
+                      <div className="space-y-2 pt-1">
                         <div className="flex items-center justify-between text-[10px] font-black uppercase tracking-wider">
-                          <span className="text-cyan-400">CricOracle Win Predictor</span>
-                          <span className="px-2 py-0.5 rounded bg-emerald-950 text-emerald-300 border border-emerald-700">HISTORIC PROFILE</span>
+                          <span className="text-cyan-300">CricOracle Win Predictor</span>
+                          <span className="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-200 border border-emerald-400/60">HISTORIC PROFILE</span>
                         </div>
                         <div className="text-sm font-black text-white">
                           Pre Match Win Probability ({match.format})
                         </div>
-                        <div className="px-3 py-2 rounded-xl bg-emerald-950/50 border border-emerald-700/60 text-xs font-mono text-emerald-300 font-bold text-center">
+                        <div className="px-3 py-2 rounded-xl bg-gradient-to-r from-emerald-500/20 via-cyan-500/20 to-amber-500/20 border border-emerald-400/50 text-xs font-mono text-emerald-200 font-bold text-center">
                           Stage 3 Pre-Play P₀: {metaA.short} {p0A}% vs {metaB.short} {p0B}%
                         </div>
-                        <div className="flex items-center justify-between p-3 rounded-2xl bg-slate-900/90 border border-slate-800">
+                        <div className="flex items-center justify-between p-3 rounded-2xl bg-slate-900/85 border border-amber-400/35">
                           <div>
                             <span className="text-xs font-black text-amber-300 block">⚡ PITCH: {pitchType}</span>
-                            <span className="text-xs text-slate-300">{pitchDesc}</span>
+                            <span className="text-xs text-slate-200">{pitchDesc}</span>
                           </div>
                           <div className="text-right font-mono-numbers">
-                            <span className="text-[10px] text-slate-400 block">Stage 3 1st Inn Par</span>
-                            <span className="text-sm font-black text-emerald-400">{metaA.short} ~{s3A} • {metaB.short} ~{s3B}</span>
+                            <span className="text-[10px] text-cyan-300 block">Stage 3 1st Inn Par</span>
+                            <span className="text-sm font-black text-emerald-300">{metaA.short} ~{s3A} • {metaB.short} ~{s3B}</span>
                           </div>
                         </div>
                       </div>
 
-                      <div className="p-4 rounded-2xl bg-slate-900/90 border border-slate-800 space-y-2">
+                      <div className="p-4 rounded-2xl bg-gradient-to-br from-slate-900/90 to-indigo-950/70 border border-cyan-400/35 space-y-2">
                         <div className="flex items-center justify-between text-[11px] font-bold">
-                          <span className="text-cyan-400 uppercase">Country Adaptability to Pitch Type</span>
-                          <span className="text-slate-400 font-mono">65% 1-Yr Weight</span>
+                          <span className="text-cyan-300 uppercase">Country Adaptability to Pitch Type</span>
+                          <span className="text-slate-300 font-mono">65% 1-Yr Weight</span>
                         </div>
                         <div className="flex items-center justify-between text-xl font-black font-mono-numbers text-white">
                           <span className="text-cyan-300">{metaA.short} {adaptA}%</span>
-                          <span className="text-xs text-slate-500">vs</span>
+                          <span className="text-xs text-slate-400">vs</span>
                           <span className="text-amber-300">{metaB.short} {adaptB}%</span>
                         </div>
-                        <div className="text-[11px] text-slate-400 font-mono">
+                        <div className="text-[11px] text-slate-300 font-mono">
                           Rolling 12m ({Math.round(adaptA)}% vs {Math.round(adaptB)}%) + Prior
                         </div>
                       </div>
 
-                      <div className="p-4 rounded-2xl bg-slate-950/90 border border-slate-800 space-y-2">
+                      <div className="p-4 rounded-2xl bg-slate-950/85 border border-amber-400/35 space-y-2">
                         <span className="text-[11px] font-bold uppercase text-amber-300 block">
                           Cricsheet Historical Toss Bias
                         </span>
                         <div className="grid grid-cols-3 gap-2 font-mono-numbers text-center">
-                          <div className="p-2 rounded-xl bg-slate-900 border border-slate-800">
-                            <span className="text-[10px] text-slate-400 block">Bat 1st</span>
+                          <div className="p-2 rounded-xl bg-indigo-950/60 border border-indigo-400/30">
+                            <span className="text-[10px] text-slate-300 block">Bat 1st</span>
                             <span className="text-base font-black text-white">{bat1Bias}%</span>
                           </div>
-                          <div className="p-2 rounded-xl bg-slate-900 border border-slate-800">
-                            <span className="text-[10px] text-slate-400 block">Chase</span>
-                            <span className="text-base font-black text-emerald-400">{chaseBias}%</span>
+                          <div className="p-2 rounded-xl bg-emerald-950/60 border border-emerald-400/30">
+                            <span className="text-[10px] text-slate-300 block">Chase</span>
+                            <span className="text-base font-black text-emerald-300">{chaseBias}%</span>
                           </div>
-                          <div className="p-2 rounded-xl bg-slate-900 border border-slate-800">
-                            <span className="text-[10px] text-slate-400 block">Dew Mult</span>
+                          <div className="p-2 rounded-xl bg-cyan-950/60 border border-cyan-400/30">
+                            <span className="text-[10px] text-slate-300 block">Dew Mult</span>
                             <span className="text-base font-black text-cyan-300">{Number(match.dew_factor || 0.35).toFixed(2)}</span>
                           </div>
                         </div>
@@ -823,25 +883,38 @@ export default function AdminFacebookStudioPage() {
                         {copiedKey === `s3-${match.id}` ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
                       </button>
                     </div>
+                    <div className="rounded-xl bg-slate-900/80 border border-slate-800 p-2.5 space-y-1.5">
+                      <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-emerald-300">
+                        <span>FB Post Summary Text</span>
+                        <button
+                          onClick={() => copyCaption(`s3-${match.id}`, stage3Caption)}
+                          className="text-emerald-400 hover:text-emerald-300 flex items-center gap-1"
+                        >
+                          {copiedKey === `s3-${match.id}` ? <><Check className="w-3 h-3" /> Copied</> : <><Copy className="w-3 h-3" /> Copy Text</>}
+                        </button>
+                      </div>
+                      <pre className="text-[11px] text-slate-300 whitespace-pre-wrap font-sans leading-relaxed">{stage3Caption}</pre>
+                    </div>
                   </div>
 
                   {/* CARD 3: SQUARE LIVE PROBABILITY WORM GRAPH FB POST CARD */}
                   <div className="flex flex-col gap-3">
-                    <div className="aspect-square rounded-3xl bg-[#090f1f] border border-slate-700/90 p-5 flex flex-col justify-between shadow-2xl overflow-hidden">
-                      <div className="space-y-1.5">
+                    <div className="relative aspect-square rounded-3xl bg-gradient-to-br from-[#111233] via-[#0b152c] to-[#220f2c] border border-amber-400/50 p-5 flex flex-col justify-between shadow-[0_0_32px_rgba(250,204,21,0.14)] overflow-hidden">
+                      <div className="absolute top-0 left-0 right-0 h-1.5 bg-gradient-to-r from-red-500 via-amber-400 to-yellow-300" />
+                      <div className="space-y-1.5 pt-1">
                         <div className="flex items-center justify-between text-[10px] font-black uppercase tracking-wider">
-                          <span className="text-cyan-400 flex items-center gap-1">
+                          <span className="text-cyan-300 flex items-center gap-1">
                             <Activity className="w-3 h-3" />
                             CricOracle Win Predictor
                           </span>
-                          <span className="text-slate-400">{match.format} • {match.venue_city || match.venue_name}</span>
+                          <span className="text-slate-300">{match.format} • {match.venue_city || match.venue_name}</span>
                         </div>
                         <div className="flex items-center justify-between text-xs font-mono font-black">
-                          <span className="text-red-400">● {metaA.short} {match.p_team_a}%</span>
+                          <span className="px-2 py-0.5 rounded bg-red-500/20 border border-red-400/50 text-red-300">● {metaA.short} {match.p_team_a}%</span>
                           <span className="text-white">{batShort} {match.current_score}/{match.current_wickets} ({match.current_overs}.{match.current_balls})</span>
-                          <span className="text-yellow-400">● {metaB.short} {match.p_team_b}%</span>
+                          <span className="px-2 py-0.5 rounded bg-yellow-500/20 border border-yellow-400/50 text-yellow-300">● {metaB.short} {match.p_team_b}%</span>
                         </div>
-                        <div className="text-[10px] font-mono text-emerald-400 font-bold text-center">
+                        <div className="text-[10px] font-mono text-emerald-300 font-bold text-center">
                           {inn1Short} 1st Bat Live Proj: ~{liveFirstBatProj} runs
                         </div>
                       </div>
@@ -871,7 +944,7 @@ export default function AdminFacebookStudioPage() {
 
                     <div className="flex items-center gap-2">
                       <button
-                        onClick={() => shareSquareCardToFacebook(match.id, `cricoracle-worm-${match.id}.png`, liveCaption, drawWormCard)}
+                        onClick={() => shareSquareCardToFacebook(match.id, `cricoracle-worm-${match.id}.png`, wormCaption, drawWormCard)}
                         className="flex-1 py-2 px-3 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold flex items-center justify-center gap-1.5 transition"
                       >
                         <Share2 className="w-3.5 h-3.5" />
@@ -884,6 +957,25 @@ export default function AdminFacebookStudioPage() {
                         <Download className="w-3.5 h-3.5" />
                         <span>PNG</span>
                       </button>
+                      <button
+                        onClick={() => copyCaption(`worm-${match.id}`, wormCaption)}
+                        className="py-2 px-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-slate-300 text-xs border border-slate-800 transition"
+                        title="Copy Worm Caption"
+                      >
+                        {copiedKey === `worm-${match.id}` ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                      </button>
+                    </div>
+                    <div className="rounded-xl bg-slate-900/80 border border-slate-800 p-2.5 space-y-1.5">
+                      <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-amber-300">
+                        <span>FB Post Summary Text</span>
+                        <button
+                          onClick={() => copyCaption(`worm-${match.id}`, wormCaption)}
+                          className="text-emerald-400 hover:text-emerald-300 flex items-center gap-1"
+                        >
+                          {copiedKey === `worm-${match.id}` ? <><Check className="w-3 h-3" /> Copied</> : <><Copy className="w-3 h-3" /> Copy Text</>}
+                        </button>
+                      </div>
+                      <pre className="text-[11px] text-slate-300 whitespace-pre-wrap font-sans leading-relaxed">{wormCaption}</pre>
                     </div>
                   </div>
                 </div>
