@@ -798,9 +798,9 @@ async def get_matches(state: Optional[str] = None):
                    v.spin_wicket_ratio, v.pitch_type, v.avg_first_innings_score_t20, v.avg_first_innings_score_odi,
                    v.chase_win_pct, v.dew_factor, v.dimensions_avg_boundary_m
             FROM matches m
-            JOIN teams ta ON m.team_a_id = ta.id
-            JOIN teams tb ON m.team_b_id = tb.id
-            JOIN venues v ON m.venue_id = v.id
+            LEFT JOIN teams ta ON m.team_a_id = ta.id
+            LEFT JOIN teams tb ON m.team_b_id = tb.id
+            LEFT JOIN venues v ON m.venue_id = v.id
             WHERE m.team_a_id IN {TOP_20_TEAMS_TUPLE} AND m.team_b_id IN {TOP_20_TEAMS_TUPLE}
         """
         params = []
@@ -1590,7 +1590,10 @@ def _should_persist_frozen_stage3(match_row: Dict[str, Any], new_frozen: Any) ->
     )
     if existing_parsed is None:
         return True
-    if not started and (not existing_parsed.get("toss_confirmed")) and bool(new_frozen.get("toss_confirmed")):
+    if not started and (
+        ((not existing_parsed.get("xi_confirmed")) and bool(new_frozen.get("xi_confirmed")))
+        or ((not existing_parsed.get("toss_confirmed")) and bool(new_frozen.get("toss_confirmed")))
+    ):
         return True
     return False
 

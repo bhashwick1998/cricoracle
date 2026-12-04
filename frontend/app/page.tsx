@@ -64,7 +64,17 @@ export default function HomePage() {
         fetch(primaryUrl, { cache: "no-store" }).then(async (r) =>
           !r.ok && primaryUrl !== "/api/matches" ? fetch("/api/matches", { cache: "no-store" }) : r
         ),
-        fetch(stage3Url, { cache: "no-store" }).catch(() => null),
+        fetch(stage3Url, { cache: "no-store" })
+          .then(async (r) =>
+            !r.ok && stage3Url !== "/api/matches?state=XI_AND_TOSS_LOCKED"
+              ? fetch("/api/matches?state=XI_AND_TOSS_LOCKED", { cache: "no-store" })
+              : r
+          )
+          .catch(() =>
+            stage3Url !== "/api/matches?state=XI_AND_TOSS_LOCKED"
+              ? fetch("/api/matches?state=XI_AND_TOSS_LOCKED", { cache: "no-store" }).catch(() => null)
+              : null
+          ),
       ]);
       const res = resLive;
       if (resStage3 && resStage3.ok) {

@@ -2743,20 +2743,24 @@ def build_frozen_stage3_snapshot(
     )
     toss_known_now = bool(match_data.get("toss_winner_id") and match_data.get("toss_decision"))
 
+    pre_a = _clean_prematch_xi(team_a_squad)
+    pre_b = _clean_prematch_xi(team_b_squad)
+    conf_a = [p for p in pre_a if p.get("is_confirmed_xi")]
+    conf_b = [p for p in pre_b if p.get("is_confirmed_xi")]
+    xi_confirmed_now = bool(len(conf_a) >= 11 and len(conf_b) >= 11)
+
     if existing is not None:
         if match_started:
             return existing
-        if existing.get("toss_confirmed") or not toss_known_now:
+        needs_xi_upgrade = (not existing.get("xi_confirmed")) and xi_confirmed_now
+        needs_toss_upgrade = (not existing.get("toss_confirmed")) and toss_known_now
+        if not needs_xi_upgrade and not needs_toss_upgrade:
             return existing
 
     fmt = str(match_data.get("format") or "T20I").upper()
     if fmt not in ("ODI", "T20I", "TEST"):
         return existing
 
-    pre_a = _clean_prematch_xi(team_a_squad)
-    pre_b = _clean_prematch_xi(team_b_squad)
-    conf_a = [p for p in pre_a if p.get("is_confirmed_xi")]
-    conf_b = [p for p in pre_b if p.get("is_confirmed_xi")]
     xi_a = (conf_a or [p for p in pre_a if p.get("is_probable_xi")] or pre_a)[:11]
     xi_b = (conf_b or [p for p in pre_b if p.get("is_probable_xi")] or pre_b)[:11]
     if not xi_a or not xi_b:
@@ -2823,6 +2827,7 @@ def build_frozen_stage3_snapshot(
         return {
             "model_version": STAGE3_FROZEN_MODEL_VERSION,
             "format": fmt,
+            "xi_confirmed": xi_confirmed_now,
             "toss_confirmed": bool(dual_res.get("toss_confirmed")),
             "dominant_pitch": f_a["dominant_pitch"],
             "p0_team_a": dual_res.get("p0_team_a"),

@@ -1795,16 +1795,52 @@ class CricApiSquadProvider:
 
             if db_live_rows:
                 from ...engine.cricket_rules import evaluate_match_completion
+                if not hasattr(self, "_missing_live_poll_counts"):
+                    self._missing_live_poll_counts: Dict[str, int] = {}
                 for row in db_live_rows:
                     row_dict = dict(row)
                     r_id = row_dict["id"]
                     r_a = row_dict["team_a_id"]
                     r_b = row_dict["team_b_id"]
+                    if (r_a, r_b) in active_pairs:
+                        self._missing_live_poll_counts.pop(r_id, None)
+                        continue
                     if (r_a, r_b) not in active_pairs:
                         fin = finished_by_pair.get((r_a, r_b))
                         if fin and fin.get("status_text"):
                             row_dict["match_status_text"] = fin["status_text"]
                         comp = evaluate_match_completion(row_dict)
+                        match_has_started = (
+                            float(row_dict.get("current_overs") or 0.0) > 0.0
+                            or int(row_dict.get("current_score") or 0) > 0
+                            or int(row_dict.get("innings_1_score") or 0) > 0
+                        )
+                        explicitly_ended = bool(fin is not None or comp.get("is_completed"))
+                        miss_count = self._missing_live_poll_counts.get(r_id, 0) + 1
+                        self._missing_live_poll_counts[r_id] = miss_count
+
+                        if not explicitly_ended:
+                            if not match_has_started:
+                                if miss_count >= 2:
+                                    logger.info(
+                                        f"Pre-play match {r_id} ({r_a} vs {r_b}) absent from live feed; "
+                                        "keeping visible in XI_AND_TOSS_LOCKED instead of COMPLETED."
+                                    )
+                                    await conn.execute(
+                                        "UPDATE matches SET state = 'XI_AND_TOSS_LOCKED' WHERE id = ? AND state = 'LIVE_BALL_BY_BALL'",
+                                        (r_id,),
+                                    )
+                                    self._missing_live_poll_counts.pop(r_id, None)
+                                    updated_matches.append(r_id)
+                                continue
+                            if miss_count < 3:
+                                logger.debug(
+                                    f"Match {r_id} ({r_a} vs {r_b}) temporarily absent from CricAPI live feed "
+                                    f"(miss {miss_count}/3); deferring prune to prevent flicker."
+                                )
+                                continue
+
+                        self._missing_live_poll_counts.pop(r_id, None)
                         st_txt = comp.get("result_description") or row_dict.get("match_status_text")
                         win_id = comp.get("winning_team_id")
                         res_low = str(st_txt or "").lower()

@@ -83,10 +83,19 @@ class IngestionManager:
         conn = await self.db_factory()
         conn.row_factory = aiosqlite.Row
         try:
-            # 1. Purge phantom / obsolete fixtures
-            await conn.execute("DELETE FROM matches WHERE id IN ('m_sa_ban_2026_odi_1', 'm_ind_sa_2026_t20_3', 'm_nep_uae_2026_t20i_1')")
-            await conn.execute("DELETE FROM match_squads WHERE match_id IN ('m_sa_ban_2026_odi_1', 'm_ind_sa_2026_t20_3', 'm_nep_uae_2026_t20i_1')")
-            await conn.execute("DELETE FROM match_deliveries WHERE match_id IN ('m_sa_ban_2026_odi_1', 'm_ind_sa_2026_t20_3', 'm_nep_uae_2026_t20i_1')")
+            # 1. Purge obsolete phantom seed fixtures only if not active/Stage-3 locked
+            await conn.execute(
+                "DELETE FROM matches WHERE id IN ('m_ind_sa_2026_t20_3', 'm_nep_uae_2026_t20i_1') "
+                "AND state NOT IN ('LIVE_BALL_BY_BALL', 'XI_AND_TOSS_LOCKED')"
+            )
+            await conn.execute(
+                "DELETE FROM match_squads WHERE match_id IN ('m_ind_sa_2026_t20_3', 'm_nep_uae_2026_t20i_1') "
+                "AND match_id NOT IN (SELECT id FROM matches)"
+            )
+            await conn.execute(
+                "DELETE FROM match_deliveries WHERE match_id IN ('m_ind_sa_2026_t20_3', 'm_nep_uae_2026_t20i_1') "
+                "AND match_id NOT IN (SELECT id FROM matches)"
+            )
 
             # 2. Upsert verified international fixtures
             for f in fixtures:
@@ -548,6 +557,12 @@ class IngestionManager:
             if len(xi_a_db) >= 11 and len(xi_b_db) >= 11:
                 import json
                 from ..engine.player_projections import build_frozen_stage3_snapshot, parse_frozen_stage3_snapshot
+                from ..engine.cricsheet_pitch_intelligence import compute_player_5way_pitch_adaptability
+
+                for p_row in xi_a_db + xi_b_db:
+                    adapt_d = compute_player_5way_pitch_adaptability(p_row)
+                    p_row["pitch_adaptability"] = adapt_d["pitch_adaptability"]
+                    p_row["recent_1yr_adaptability"] = adapt_d["recent_1yr_adaptability"]
 
                 m_snapshot = {
                     **m,
@@ -563,7 +578,17 @@ class IngestionManager:
                     or int(m.get("current_score") or 0) > 0
                 )
                 frozen_s3 = build_frozen_stage3_snapshot(m_snapshot, xi_a_db, xi_b_db, v_dict)
-                frozen_json_val = json.dumps(frozen_s3) if (frozen_s3 and (existing_frozen is None or (not match_started and not existing_frozen.get("toss_confirmed") and frozen_s3.get("toss_confirmed")))) else m.get("stage3_frozen_json")
+                can_upgrade_frozen = (
+                    existing_frozen is None
+                    or (
+                        not match_started
+                        and (
+                            (not existing_frozen.get("xi_confirmed") and bool(frozen_s3 and frozen_s3.get("xi_confirmed")))
+                            or (not existing_frozen.get("toss_confirmed") and bool(frozen_s3 and frozen_s3.get("toss_confirmed")))
+                        )
+                    )
+                )
+                frozen_json_val = json.dumps(frozen_s3) if (frozen_s3 and can_upgrade_frozen) else m.get("stage3_frozen_json")
 
                 if not match_started:
                     s3_out = calculate_stage3_xi_locked(
@@ -599,6 +624,11 @@ class IngestionManager:
                         (frozen_json_val, match_id),
                     )
                 await conn.commit()
+                try:
+                    from ..main import invalidate_match_response_cache
+                    invalidate_match_response_cache(match_id)
+                except Exception:
+                    pass
                 try:
                     from ..engine.facebook_publisher import check_and_auto_publish_match
                     await check_and_auto_publish_match(conn, match_id)

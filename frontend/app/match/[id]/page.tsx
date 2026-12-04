@@ -2093,39 +2093,52 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
             )}
 
             {/* FOUR-STAGE SCORE PREDICTION PROGRESSION MATRIX */}
-            {score_projections.four_stage_progression && (
-              <div className="space-y-2 pt-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-white uppercase tracking-wider flex items-center gap-1.5">
-                    <Layers className="w-3.5 h-3.5 text-cyan-400" />
-                    Multi-Stage Score Progression Matrix (Stage 3 & Stage 4)
-                  </span>
-                  <span className="text-[10px] text-slate-400 font-mono">
-                    Click any stage to inspect scenario expected scores &amp; top performers
-                  </span>
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-stretch">
-                  {[
-                    {
-                      id: "stage_3_xi_toss",
-                      num: "3",
-                      title: score_projections.four_stage_progression.stage_3_xi_toss?.stage_name || "Stage 3: XI & Toss Locked",
-                      badge: (match.state === "LIVE_BALL_BY_BALL" || match.state === "COMPLETED")
-                        ? "Frozen Pre-Match • 6-Signal Calibrated"
-                        : score_projections.four_stage_progression.stage_3_xi_toss?.toss_confirmed === false
-                        ? (isAdmin ? "Pre-Toss Dual XI Scenarios • CricketData.org" : "Pre-Toss Dual XI Scenarios")
-                        : (isAdmin ? "6-Signal Calibrated • CricketData.org XI" : "6-Signal Calibrated • Confirmed XI"),
-                      data: score_projections.four_stage_progression.stage_3_xi_toss,
-                    },
-                    {
+            {score_projections.four_stage_progression && (() => {
+              const hasTossOrLive = Boolean(
+                (match.toss_winner_id && match.toss_decision) ||
+                match.state === "LIVE_BALL_BY_BALL" ||
+                match.state === "COMPLETED"
+              );
+              const visibleStages = [
+                {
+                  id: "stage_3_xi_toss",
+                  num: "3",
+                  title: score_projections.four_stage_progression.stage_3_xi_toss?.stage_name || "Stage 3: XI & Toss Locked",
+                  badge: (match.state === "LIVE_BALL_BY_BALL" || match.state === "COMPLETED")
+                    ? "Frozen Pre-Match • 6-Signal Calibrated"
+                    : score_projections.four_stage_progression.stage_3_xi_toss?.toss_confirmed === false
+                    ? (isAdmin ? "Pre-Toss Dual XI Scenarios • CricketData.org" : "Pre-Toss Dual XI Scenarios")
+                    : (isAdmin ? "6-Signal Calibrated • CricketData.org XI" : "6-Signal Calibrated • Confirmed XI"),
+                  data: score_projections.four_stage_progression.stage_3_xi_toss,
+                },
+                ...(hasTossOrLive
+                  ? [{
                       id: "stage_4_live",
                       num: "4",
                       title: "Stage 4: Live In-Play",
                       badge: "Live Telemetry & DLS",
                       data: score_projections.four_stage_progression.stage_4_live,
-                    },
-                  ].map((stg) => {
+                    }]
+                  : []),
+              ];
+              return (
+              <div className="space-y-2 pt-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold text-white uppercase tracking-wider flex items-center gap-1.5">
+                    <Layers className="w-3.5 h-3.5 text-cyan-400" />
+                    {hasTossOrLive
+                      ? "Multi-Stage Score Progression Matrix (Stage 3 & Stage 4)"
+                      : "Pre-Match Score Projection Matrix (Stage 3)"}
+                  </span>
+                  <span className="text-[10px] text-slate-400 font-mono">
+                    {hasTossOrLive
+                      ? "Click any stage to inspect scenario expected scores & top performers"
+                      : "Stage 4 live telemetry unlocks once toss decision arrives"}
+                  </span>
+                </div>
+
+                <div className={`grid grid-cols-1 ${hasTossOrLive ? "md:grid-cols-2" : ""} gap-4 items-stretch`}>
+                  {visibleStages.map((stg) => {
                     const isSelected = selectedStageTab === stg.id;
                     const isLiveOrDone = match.state === "LIVE_BALL_BY_BALL" || match.state === "COMPLETED";
                     const isFrozenStage3 = stg.id === "stage_3_xi_toss" && isLiveOrDone;
@@ -2245,10 +2258,11 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
                   })}
                 </div>
               </div>
-            )}
+              );
+            })()}
 
             {/* LIVE IN-PLAY PROGRESSION: HIDE PRE-MATCH SCENARIOS IN LIVE MATCHES UNLESS USER CLICKS STAGE 1, 2, OR 3 */}
-            {(selectedStageTab === "stage_4_live" || (selectedStageTab !== "stage_3_xi_toss" && match.state === "LIVE_BALL_BY_BALL")) ? (
+            {((match.toss_winner_id && match.toss_decision) || match.state === "LIVE_BALL_BY_BALL" || match.state === "COMPLETED") && (selectedStageTab === "stage_4_live" || (selectedStageTab !== "stage_3_xi_toss" && match.state === "LIVE_BALL_BY_BALL")) ? (
               <div className="space-y-3">
                 {score_projections.live_test_innings_progression ? (
                 /* Test Match 2-Innings (4 Innings Total) Live Progression */
