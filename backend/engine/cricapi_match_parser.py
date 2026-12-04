@@ -413,11 +413,11 @@ class CricApiMatchParser:
         """
         Main entrypoint: parses raw CricAPI match dict into strongly-typed MatchStateContext.
         """
-        mid = match_id or data.get("id") or "match_cricapi"
-        raw_status = str(data.get("status") or "")
+        mid = match_id or data.get("id") or data.get("cricapi_id") or "match_cricapi"
+        raw_status = str(data.get("status") or data.get("status_text") or "")
 
         # Format resolution
-        fmt_in = override_format or data.get("matchType") or data.get("format") or "t20"
+        fmt_in = override_format or data.get("matchType") or data.get("match_type") or data.get("format") or "t20"
         fmt_str = str(fmt_in).upper()
         if "TEST" in fmt_str:
             fmt = "TEST"

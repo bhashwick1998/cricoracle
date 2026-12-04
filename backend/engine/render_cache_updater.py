@@ -159,18 +159,24 @@ def _enrich_adaptability_record(rec: Dict[str, Any]) -> Dict[str, Any]:
 async def _fetch_all_adaptability(client: httpx.AsyncClient, fmt: str) -> List[Dict[str, Any]]:
     collected: List[Dict[str, Any]] = []
     limit = 500
-    offset = 0
-    while True:
-        url = f"{RENDER_BASE_URL}/api/adaptability/players?format={fmt}&limit={limit}&offset={offset}"
-        data = await _fetch_json_with_retry(client, url)
-        if not data or not isinstance(data.get("players"), list):
-            break
-        batch = data["players"]
-        collected.extend(batch)
-        total = int(data.get("total") or len(collected))
-        if len(batch) < limit or len(collected) >= total:
-            break
-        offset += len(batch)
+    for role in ("BATTER", "BOWLER"):
+        offset = 0
+        role_collected = 0
+        while True:
+            url = f"{RENDER_BASE_URL}/api/adaptability/players?format={fmt}&role={role}&limit={limit}&offset={offset}"
+            data = await _fetch_json_with_retry(client, url)
+            if not data or not isinstance(data.get("players"), list):
+                break
+            batch = data["players"]
+            for rec in batch:
+                if isinstance(rec, dict) and not rec.get("player_role"):
+                    rec = {**rec, "player_role": role}
+                collected.append(rec)
+            role_collected += len(batch)
+            total = int(data.get("total") or role_collected)
+            if len(batch) < limit or role_collected >= total:
+                break
+            offset += len(batch)
     return collected
 
 
@@ -337,7 +343,10 @@ async def refresh_render_snapshots(refresh_stale_duels_limit: int = 20) -> Dict[
                     }
                     refreshed_duels += 1
             if refreshed_duels > 0:
-                _atomic_write_json(DUELS_CACHE_PATH, duels_cache)
+                # Re-read latest on-disk duels cache before writing so live duels added concurrently are never lost
+                latest_disk_duels = dict(_read_json_safe(DUELS_CACHE_PATH, {}))
+                latest_disk_duels.update(duels_cache)
+                _atomic_write_json(DUELS_CACHE_PATH, latest_disk_duels)
             summary["duels_refreshed"] = refreshed_duels
 
     # 5. Upsert updated catalog into SQLite DB & invalidate in-memory caches

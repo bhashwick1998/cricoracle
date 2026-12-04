@@ -210,13 +210,24 @@ class CricpulseAnalyticsProvider:
             from backend.engine.render_analytics_bridge import _load_adapt_cache
             from backend.engine.cricsheet_pitch_intelligence import compute_bowler_foreign_adaptability_all_formats
             adapt_cache = _load_adapt_cache(fmt)
-            raw_players = list(adapt_cache.values()) if adapt_cache else []
+            # Deduplicate entries indexed under both player_id and player_name.lower()
+            seen_ids = set()
+            raw_players = []
+            for p in (adapt_cache.values() if adapt_cache else []):
+                if not isinstance(p, dict):
+                    continue
+                dedup_k = str(p.get("player_id") or p.get("id") or p.get("player_name") or "").strip().lower()
+                if not dedup_k or dedup_k in seen_ids:
+                    continue
+                seen_ids.add(dedup_k)
+                raw_players.append(p)
             filtered = []
             for p in raw_players:
-                p_role = str(p.get("player_role", "BATTER")).upper()
-                if role_param == "BOWLER" and "BOWL" in p_role:
+                p_role = str(p.get("player_role") or p.get("role") or "BATTER").upper()
+                is_bw = any(k in p_role for k in ("BOWL", "PACER", "SPINNER"))
+                if role_param == "BOWLER" and is_bw:
                     filtered.append(p)
-                elif role_param == "BATTER" and "BOWL" not in p_role:
+                elif role_param == "BATTER" and not is_bw:
                     filtered.append(p)
 
             players = filtered[:limit] if filtered else raw_players[:limit]

@@ -23,7 +23,11 @@ jobs:
           echo "   Backend Health Status: $BACKEND_CODE"
 
           echo "2. Triggering Autonomous Live CricAPI Sync..."
-          SYNC_RES=$(curl -s --max-time 60 https://cricoracle-backend-xzcw.onrender.com/api/cron/sync-live || echo '{"status":"timeout"}')
+          CRON_AUTH_HEADER=""
+          if [ -n "${{ secrets.CRICORACLE_CRON_SECRET }}" ]; then
+            CRON_AUTH_HEADER="-H X-Cron-Secret:${{ secrets.CRICORACLE_CRON_SECRET }}"
+          fi
+          SYNC_RES=$(curl -s --max-time 60 $CRON_AUTH_HEADER https://cricoracle-backend-xzcw.onrender.com/api/cron/sync-live || echo '{"status":"timeout"}')
           echo "   Cron Live Sync: $SYNC_RES"
 
           # Note: Do not keep-alive ping cricket-analytics-ghpv.onrender.com every 10m so the

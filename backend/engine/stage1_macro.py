@@ -34,9 +34,9 @@ def calculate_stage1_macro(
     Uses country pitch adaptability on the ground's average pitch behavior in the given format.
     """
     fmt = match_format.upper() if match_format else "T20I"
-    venue_id = venue.get("id", "")
-    venue_region = venue.get("region_cluster", "sena").lower()
-    venue_country = venue.get("country", "").lower()
+    venue_id = venue.get("id") or ""
+    venue_region = str(venue.get("region_cluster") or "sena").lower()
+    venue_country = str(venue.get("country") or "").strip().lower()
 
     # 1. Ground Pitch Archetype for the given format
     pitch_archetype = get_ground_pitch_archetype(venue_id, fmt)
@@ -52,8 +52,10 @@ def calculate_stage1_macro(
     delta_country_adaptability = (country_a_score - country_b_score) / 10.0
 
     # 3. Condition-Specific Elo Selection
-    team_a_is_host = (team_a.get("name", "").lower() in venue_country) or (venue_country in team_a.get("name", "").lower())
-    team_b_is_host = (team_b.get("name", "").lower() in venue_country) or (venue_country in team_b.get("name", "").lower())
+    ta_name_l = str(team_a.get("name") or "").strip().lower()
+    tb_name_l = str(team_b.get("name") or "").strip().lower()
+    team_a_is_host = bool(venue_country and ta_name_l and (ta_name_l in venue_country or venue_country in ta_name_l))
+    team_b_is_host = bool(venue_country and tb_name_l and (tb_name_l in venue_country or venue_country in tb_name_l))
 
     if team_a_is_host:
         elo_a = team_a.get("elo_home", 1600.0)
@@ -154,8 +156,8 @@ def calculate_stage1_macro(
     form_b_data = get_team_rolling_momentum(team_b_code, fmt)
     h2h_data = get_international_h2h(team_a_code, team_b_code, fmt)
 
-    recent_form_a = float(team_a.get("recent_l5_win_pct") if "recent_l5_win_pct" in team_a and team_a.get("recent_l5_win_pct") != 0.60 else form_a_data["recent_l5_win_pct"])
-    recent_form_b = float(team_b.get("recent_l5_win_pct") if "recent_l5_win_pct" in team_b and team_b.get("recent_l5_win_pct") != 0.50 else form_b_data["recent_l5_win_pct"])
+    recent_form_a = float(team_a["recent_l5_win_pct"]) if team_a.get("recent_l5_win_pct") is not None else float(form_a_data["recent_l5_win_pct"])
+    recent_form_b = float(team_b["recent_l5_win_pct"]) if team_b.get("recent_l5_win_pct") is not None else float(form_b_data["recent_l5_win_pct"])
     momentum_delta = (recent_form_a - recent_form_b) * 100.0
 
     h2h_delta = (h2h_data["last_3yr_win_pct_a"] - h2h_data["last_3yr_win_pct_b"]) * 100.0

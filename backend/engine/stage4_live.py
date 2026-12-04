@@ -1076,8 +1076,11 @@ def predict_first_innings_score_dls(
             "recent_commentary": commentary,
             "current_bowler_id": (bowler.get("player_id") or bowler.get("id")) if bowler else None,
             "batting_team": batting_team,
-            "bowling_team": bowling_team
+            "bowling_team": bowling_team,
+            "scheduled_overs": scheduled_overs,
+            "overs_lost": overs_lost,
         },
+        weather_report={"overs_lost": overs_lost} if overs_lost else None,
         n_sims=3000
     )
     return pred_res["proj_final"], pred_res["proj_low"], pred_res["proj_high"]
@@ -1312,8 +1315,24 @@ def run_live_vectorized_monte_carlo(
             day_num = min(5, max(3, int((current_overs + 240) // 90) + 1))
 
         days_remaining = max(0, 5 - day_num)
-        day_start_ov = 67.2 if day_num == 2 else ((day_num - 1) * 90.0 if day_num > 2 else 0.0)
-        ov_today = max(0.0, float(current_overs) - day_start_ov)
+        cur_ov_f_day = float(current_overs) + float(current_balls) / 6.0
+        if day_num == 1:
+            ov_today = min(90.0, cur_ov_f_day)
+        elif innings == 1:
+            day_start_ov = (day_num - 1) * 90.0
+            ov_today = max(0.0, min(90.0, cur_ov_f_day - day_start_ov))
+        else:
+            est_prior_ov = (
+                (float(innings_1_score or 0) / 3.3 if innings >= 2 and innings_1_score is not None else 0.0)
+                + (float(innings_2_score or 0) / 3.2 if innings >= 3 and innings_2_score is not None else 0.0)
+                + (float(target_runs or 0) / 3.2 if innings >= 4 and target_runs is not None else 0.0)
+            )
+            total_el_ov = est_prior_ov + cur_ov_f_day
+            prior_days_ov = (day_num - 1) * 90.0
+            if total_el_ov > prior_days_ov:
+                ov_today = min(90.0, total_el_ov - prior_days_ov)
+            else:
+                ov_today = min(90.0, cur_ov_f_day % 90.0)
         overs_rem_today = 0.0 if is_stumps else max(0.0, 90.0 - ov_today)
         total_overs_remaining = days_remaining * 90.0 + overs_rem_today
         if overs_lost > 0:
@@ -1658,13 +1677,15 @@ def run_live_vectorized_monte_carlo(
             p_team_a_sim = p_bat_calc if team_a_batting else p_bowl_calc
 
             # Bayesian smooth anchoring if previous_p_team_a is available and consistent with current innings model
-            model_pa_3 = p_team_a_sim + duel_win_shift
+            duel_a_shift = duel_win_shift if team_a_batting else -duel_win_shift
+            max_dec_3 = max(0.0, 100.0 - p_draw_val)
+            model_pa_3 = max(0.0, min(max_dec_3, p_team_a_sim + duel_a_shift))
             if (
                 previous_p_team_a is not None
                 and float(previous_p_team_a) > 0
                 and abs(float(previous_p_team_a) - model_pa_3) <= 15.0
             ):
-                p_team_a = round(float(previous_p_team_a) * 0.50 + model_pa_3 * 0.50, 1)
+                p_team_a = round(max(0.0, min(max_dec_3, float(previous_p_team_a) * 0.50 + model_pa_3 * 0.50)), 1)
             else:
                 p_team_a = round(model_pa_3, 1)
 
@@ -1673,6 +1694,14 @@ def run_live_vectorized_monte_carlo(
 
         else: # Innings 4
             target = target_runs or 200
+            # Exact terminal states in 4th innings: target achieved or all-out
+            if current_score >= target:
+                return (100.0 if team_a_batting else 0.0), (0.0 if team_a_batting else 100.0), 0.0
+            if wickets_remaining <= 0:
+                if current_score == target - 1:
+                    return 50.0, 50.0, 0.0
+                return (0.0 if team_a_batting else 100.0), (100.0 if team_a_batting else 0.0), 0.0
+
             runs_needed = max(0, target - current_score)
             rrr = (runs_needed / max(0.1, total_overs_remaining)) if total_overs_remaining > 0 else 99.0
 
@@ -1696,11 +1725,6 @@ def run_live_vectorized_monte_carlo(
                 p_chase_raw = max(0.05, 0.45 - (rrr - 2.8) * 0.28)
             else:
                 p_chase_raw = max(0.005, 0.12 * math.exp(-(rrr - 4.2)))
-
-            # If batting team already achieved target
-            if current_score >= target:
-                p_chase_raw = 1.0
-                p_bowl_win_raw = 0.0
 
             p_decisive = min(0.98, p_chase_raw + p_bowl_win_raw * (1.0 - p_chase_raw))
             draw_base = max(0.02, 1.0 - p_decisive)
@@ -1728,7 +1752,7 @@ def run_live_vectorized_monte_carlo(
         revised_match_overs = std_match_ov
 
     max_balls = int(revised_match_overs * 6)
-    balls_remaining = int(max(1, max_balls - int(balls_bowled)))
+    balls_remaining = int(max(0, max_balls - int(balls_bowled)))
 
     if wickets_remaining == 0 or balls_remaining <= 0:
         if innings == 1:
@@ -1752,6 +1776,8 @@ def run_live_vectorized_monte_carlo(
             eff_tgt = target_runs if target_runs is not None else ((innings_1_score + 1) if innings_1_score is not None else (275 if fmt == "ODI" else 169))
             if current_score >= eff_tgt:
                 return (100.0 if team_a_batting else 0.0), (0.0 if team_a_batting else 100.0), 0.0
+            elif current_score == eff_tgt - 1:
+                return 50.0, 50.0, 0.0
             else:
                 return (0.0 if team_a_batting else 100.0), (100.0 if team_a_batting else 0.0), 0.0
 
@@ -1792,7 +1818,10 @@ def run_live_vectorized_monte_carlo(
                 "is_day_night": 1 if is_day_night else 0,
                 "dew_factor": float(dew_factor),
                 "current_innings": 1,
+                "scheduled_overs": revised_match_overs if fmt != "TEST" else None,
+                "overs_lost": float(overs_lost or 0.0),
             },
+            weather_report={"overs_lost": float(overs_lost or 0.0)} if overs_lost else None,
             n_sims=400
         )
 
@@ -2137,6 +2166,7 @@ def calculate_stage4_live(
     is_progress_step: bool = True,
     deliveries: Optional[List[Dict[str, Any]]] = None,
     weather_report: Optional[Dict[str, Any]] = None,
+    is_follow_on: Optional[bool] = None,
 ) -> Dict[str, Any]:
     """
     Performs full Stage 4 Live inference on arrival of a delivery with real-time pitch awareness,
@@ -2374,19 +2404,36 @@ def calculate_stage4_live(
     p0_bat_dec_cal = max(0.02, min(0.98, p0_a_dec_cal if team_a_batting else (1.0 - p0_a_dec_cal)))
     b_avg_m_cal = float(v_ctx_stage4.get("avg_m") or 68.0)
 
+    _w_m_live = (weather_report or {}).get("weather_metrics") or (weather_report or {})
+    _w_cnd_live = str((weather_report or {}).get("condition") or _w_m_live.get("condition") or "").upper()
+    _comm_s_live = str(commentary or "").lower()
+    is_rain_halt_live = bool(
+        _w_m_live.get("is_live_interruption")
+        or _w_cnd_live in ("RAIN_DELAY", "HEAVY_RAIN_STOPPAGE", "WASHED_OUT")
+        or any(k in _comm_s_live for k in ("rain", "halted", "play stopped", "covers", "wet outfield", "bad light", "play suspended", "play delayed"))
+    )
+
     def _eval_cal_for_state(st_sc: int, st_wk: int, st_ov: int, st_bl: int) -> Optional[Dict[str, Any]]:
         st_ov_f = float(st_ov) + float(st_bl) / 6.0
         if st_wk >= 10:
             return None
         try:
             if fmt == "TEST" and innings >= 2 and not is_stumps and st_ov_f >= 1.0:
-                is_follow_on_est = bool(
-                    innings == 3
-                    and innings_1_score is not None
-                    and innings_2_score is not None
-                    and (float(innings_1_score) - float(innings_2_score)) >= 200.0
-                    and (target is None or float(target) <= 0.0)
-                )
+                if innings == 4 and target is not None and int(st_sc) >= int(target):
+                    return None
+                if is_follow_on is not None:
+                    is_follow_on_est = bool(is_follow_on and innings == 3)
+                else:
+                    _fo_text_hit = any(k in _comm_s_live for k in ("follow-on", "following on", "follow on", "f/o")) and not any(
+                        k in _comm_s_live for k in ("decline", "not enforce", "bat again", "chose to bat")
+                    )
+                    is_follow_on_est = bool(
+                        innings == 3
+                        and _fo_text_hit
+                        and innings_1_score is not None
+                        and innings_2_score is not None
+                        and (float(innings_1_score) - float(innings_2_score)) >= 200.0
+                    )
                 curr_bat_is_t1 = (False if innings == 2 else (not is_follow_on_est if innings == 3 else False))
                 t1_is_a = (not team_a_batting) if (innings in (2, 4) or is_follow_on_est) else bool(team_a_batting)
                 p0_t1_d = p0_a_dec_cal if t1_is_a else (1.0 - p0_a_dec_cal)
@@ -2596,7 +2643,7 @@ def calculate_stage4_live(
         comb_a_dec = comb_bat if team_a_batting else (1.0 - comb_bat)
         eff_pa = round(max(0.5 if fmt != "TEST" else 1.0, min(dec_pool - (0.5 if fmt != "TEST" else 1.0), dec_pool * comb_a_dec)), 1)
         eff_pb = round(max(0.0, dec_pool - eff_pa), 1)
-        if fmt == "TEST" and int(innings) == 1 and int(overs) < 45 and not is_rain_halt:
+        if fmt == "TEST" and int(innings) == 1 and int(overs) < 45 and not is_rain_halt_live:
             from .live_nlp_calibrator import anchor_gear_3t
             p0_d_val = float(previous_p_draw if previous_p_draw is not None else raw_pd)
             p0_dec_pool = max(5.0, 100.0 - p0_d_val)
@@ -3126,14 +3173,24 @@ def compute_dls_live_probability_dynamics(
     balls_remaining_dls = max(0, total_balls_allotted - balls_bowled)
     overs_remaining_dls = round(balls_remaining_dls / 6.0, 1)
 
-    target = int(match_data.get("target_runs") or match_data.get("dls_target") or 135)
-    runs_needed = max(0, target - curr_score)
-    rrr = round((runs_needed / (balls_remaining_dls / 6.0)), 2) if balls_remaining_dls > 0 else 0.0
-    crr = round((curr_score / curr_ov), 2) if curr_ov > 0 else 0.0
+    target = int(match_data.get("target_runs") or match_data.get("dls_target") or ((int(match_data.get("innings_1_score") or 0) + 1) if match_data.get("innings_1_score") else 0))
+    runs_needed = max(0, target - curr_score) if target > 0 else 0
+    rrr = round((runs_needed / (balls_remaining_dls / 6.0)), 2) if (balls_remaining_dls > 0 and target > 0) else 0.0
+    crr = round((curr_score / (balls_bowled / 6.0)), 2) if balls_bowled > 0 else 0.0
 
     dls_par = match_data.get("dls_par_score")
-    if dls_par is None and is_rain_affected and curr_ov >= 20.0:
-        dls_par = 109  # Authenticated DLS Par at 26 ov (7 down) for 47-over target 135
+    if dls_par is None and is_rain_affected and curr_ov > 0 and match_data.get("innings_1_score"):
+        try:
+            from .weather_dls_engine import calculate_live_dls_par_score
+            dls_par = calculate_live_dls_par_score(
+                first_innings_score=int(match_data["innings_1_score"]),
+                current_second_innings_overs=float(curr_ov),
+                current_wickets_lost=int(match_data.get("current_wickets") or 0),
+                total_scheduled_overs_team_2=scheduled_overs,
+                first_innings_scheduled_overs=float(match_data.get("scheduled_overs") or full_overs),
+            )
+        except Exception:
+            dls_par = None
 
     lead_diff = (curr_score - int(dls_par)) if dls_par is not None else 0
     if dls_par is None:
@@ -3179,9 +3236,9 @@ def compute_dls_live_probability_dynamics(
 
     pitch_hazard = f"{pitch_type} deck (+18% lateral seam movement): persistent swing/seam suppresses lower order survival against moving balls" if pitch_type in ["seam", "green", "seam / green"] else f"{pitch_type} deck: consistent bounce"
 
-    striker_name = striker.get("name", "Active Striker") if striker else "KL Rahul"
-    bowler_name = bowler.get("name", "Active Bowler") if bowler else "Jacob Duffy"
-    matchup_note = f"{striker_name} (defensive anchor technique) vs {bowler_name} (RF fourth stump attack on {pitch_type})"
+    striker_name = striker.get("name", "Active Striker") if striker else "Active Striker"
+    bowler_name = bowler.get("name", "Active Bowler") if bowler else "Active Bowler"
+    matchup_note = f"{striker_name} vs {bowler_name} on {pitch_type} surface"
 
     return {
         "is_test_match": False,

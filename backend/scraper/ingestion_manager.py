@@ -157,7 +157,18 @@ class IngestionManager:
                     else:
                         par_proj = v_profile.get("avg_first_innings_score_t20", 168)
 
-                    macro_res = calculate_stage1_macro(team_a, team_b, v_id, is_dn, match_format=fmt)
+                    team_a_dict = {"id": team_a, "short_name": team_a, "name": team_a}
+                    team_b_dict = {"id": team_b, "short_name": team_b, "name": team_b}
+                    async with conn.execute("SELECT * FROM teams WHERE id IN (?, ?)", (team_a, team_b)) as tcur:
+                        for trow in await tcur.fetchall():
+                            td = dict(trow)
+                            if td.get("id") == team_a:
+                                team_a_dict = td
+                            elif td.get("id") == team_b:
+                                team_b_dict = td
+                    v_dict = dict(v_profile) if isinstance(v_profile, dict) else {"id": v_id}
+                    v_dict.setdefault("id", v_id)
+                    macro_res = calculate_stage1_macro(team_a_dict, team_b_dict, v_dict, match_format=fmt, is_day_night=bool(is_dn))
                     p_a = macro_res.get("p_team_a", 50.0)
                     p_b = macro_res.get("p_team_b", 50.0)
 
@@ -371,12 +382,13 @@ class IngestionManager:
 
             for m in upcoming:
                 if cricapi_provider.is_match_about_to_start(m.get("scheduled_start")):
-                    cricbuzz_id = self.active_cricbuzz_bindings.get(m["id"])
-                    if cricbuzz_id:
-                        logger.info(f"Checking toss & Playing XI for match {m['id']} (Cricbuzz ID: {cricbuzz_id})")
+                    bound_id = str(self.active_cricbuzz_bindings.get(m["id"]) or "")
+                    # Never pass numeric Cricbuzz IDs to CricAPI (only UUIDs are valid CricAPI IDs)
+                    if bound_id and "-" in bound_id and len(bound_id) >= 32:
+                        logger.info(f"Checking toss & Playing XI for match {m['id']} (CricAPI ID: {bound_id})")
                         res = await asyncio.to_thread(
                             cricapi_provider.fetch_playing_xi_for_match,
-                            cricbuzz_id,
+                            bound_id,
                             m.get("scheduled_start"),
                         )
                         if res.get("status") == "success":
@@ -1019,6 +1031,7 @@ class IngestionManager:
                 "delta_squad_shift": stage2_res["delta_squad_shift"]
             }
         finally:
+            self.entity_resolver.db = None
             await conn.close()
 
     async def ingest_declared_squad_text(self, match_id: str, team_id: str, raw_text: str) -> Dict[str, Any]:
@@ -1169,16 +1182,6 @@ class IngestionManager:
                     raise ValueError(f"Match {match_id} not found")
                 match = dict(row)
 
-            # Score In Progress / Unresolved Scrape Guard:
-            # If the scrape returns dummy placeholder data or "Score In Progress" with 0 runs/overs,
-            # never overwrite an in-play match that already has authentic live runs or overs!
-            if (
-                scraped.get("score") == "Score In Progress"
-                or (parsed.get("runs", 0) == 0 and parsed.get("overs", 0) == 0 and (match.get("current_overs", 0) > 0 or match.get("current_score", 0) > 0))
-            ):
-                logger.warning(f"Rejecting unpopulated or placeholder scrape for {match_id}: score='{scraped.get('score')}'. Existing match data preserved.")
-                return match
-
             # Unbind from background scraping so streaming replay is not overwritten
             self.active_cricbuzz_bindings.pop(match_id, None)
 
@@ -1322,13 +1325,13 @@ class IngestionManager:
             bw_id = live_data.get("current_bowler_id")
 
             from ..engine.player_strengths import get_player_dossier
-            st_dossier = get_player_dossier(st_id, "batter") if st_id else {}
+            st_dossier = dict(get_player_dossier(st_id, "batter")) if st_id else {}
             st_dossier.update({"id": st_id, "batting_hand": "right", "balls_faced": 19, "name": st_dossier.get("name", "Striker")})
 
-            nst_dossier = get_player_dossier(nst_id, "batter") if nst_id else {}
+            nst_dossier = dict(get_player_dossier(nst_id, "batter")) if nst_id else {}
             nst_dossier.update({"id": nst_id, "batting_hand": "right", "balls_faced": 8, "name": nst_dossier.get("name", "Non-Striker")})
 
-            bw_dossier = get_player_dossier(bw_id, "bowler") if bw_id else {}
+            bw_dossier = dict(get_player_dossier(bw_id, "bowler")) if bw_id else {}
             bw_dossier.update({"id": bw_id, "bowling_style": "RF", "name": bw_dossier.get("name", "Bowler")})
 
             import json as _json
@@ -1424,6 +1427,8 @@ class IngestionManager:
                 previous_p_team_a=float(match["p_team_a"]) if match.get("p_team_a") is not None else 54.2,
                 dugout_players=[{"t20_batting_avg": 28.0}] * max(0, 10 - live_data["current_wickets"]),
                 bowlers_list=[{"t20_economy": 7.5}] * 4,
+                team_a=t_a,
+                team_b=t_b,
                 pitch_spin_ratio=float(match["spin_wicket_ratio"]) if match.get("spin_wicket_ratio") is not None else 0.62,
                 match_format=m_fmt,
                 live_pitch_type=live_pitch_archetype,
@@ -1767,7 +1772,8 @@ class IngestionManager:
                 overs = int(overs_raw)
 
                 # 4th innings target in Test matches: Lead from innings 1 & 3 minus innings 2
-                target_val = max(1, (inn_1_score + inn_3_score) - inn_2_score + 1)
+                inn4_target_val = max(1, (inn_1_score + inn_3_score) - inn_2_score + 1)
+                target_val = inn4_target_val
             elif len(all_innings) == 3:
                 inn_1 = all_innings[0]
                 inn_2 = all_innings[1]
@@ -1784,14 +1790,15 @@ class IngestionManager:
                     t3 = t1
 
                 # Core Cricket Innings Identification Methodology:
-                # In Test cricket, if a team has batted in 2 innings (e.g. Innings 1 and 3):
-                # That team is the 1st batting team. The opponent is the 2nd batting team, who is YET TO PLAY their 2nd innings (Innings 4)!
-                # If upstream providers order them as [Opponent, Team, Team] (e.g. "IND 720/9d, NZ 368 & 119/2"):
-                # We detect that t2 == t3 and t1 != t2. This proves t2 (NZ) batted in both innings 1 & 3, and t1 (IND) batted in innings 2.
-                # We automatically order them [Team, Opponent, Team] -> [NZ 368, IND 720, NZ 119/2].
-                if t2 == t3 and t1 != t2:
-                    inn_1, inn_2 = inn_2, inn_1
-                    t1, t2 = t2, t1
+                # Distinguish compound display ordering [Opponent, Team1, Team1] from a genuine follow-on [Team1, Team2, Team2].
+                _fo_explicit = bool(inn_3.get("is_follow_on")) or any(
+                    k in st_low for k in ("follow-on", "following on", "follow on", "f/o")
+                )
+                _db_i1_tid = match.get("innings_1_team_id")
+                if t2 == t3 and t1 != t2 and not _fo_explicit and _db_i1_tid != t1:
+                    if _db_i1_tid == t2 or ((int(inn_1.get("runs") or 0) - int(inn_2.get("runs") or 0)) < 200):
+                        inn_1, inn_2 = inn_2, inn_1
+                        t1, t2 = t2, t1
                 elif match_id == "m_nz_ind_2026_test_1" and (t1 != "NZ" or t2 != "IND"):
                     if t1 == "IND" and t2 == "NZ":
                         inn_1, inn_2 = inn_2, inn_1
@@ -1856,7 +1863,7 @@ class IngestionManager:
                 inn_1_team_id = t1
                 inn_1_score = inn_1["runs"]
                 inn_1_wickets = inn_1["wickets"]
-                inn_1_overs = inn_1["overs"] if (inn_1.get("overs") is not None and float(inn_1["overs"]) > 0) else float(match.get("innings_1_overs") or 118.4)
+                inn_1_overs = inn_1["overs"] if (inn_1.get("overs") is not None and float(inn_1["overs"]) > 0) else float(match.get("innings_1_overs") or 0.0)
 
                 # If Innings 1 is completed and Innings 2 is underway, Innings 1 with omitted wickets (0/None) is ALL OUT (10)
                 if (inn_1_wickets == 0 or inn_1_wickets is None) and int(inn_1_score or 0) > 0:
@@ -1865,21 +1872,22 @@ class IngestionManager:
                         if not any(k in st_low for k in ["dec", "declared", " d"]):
                             inn_1_wickets = 10
                             logger.info(f"Auto-corrected 1st innings wickets to 10 (all out) for {match_id} in Test match.")
-                    elif float(inn_1_overs or 0.0) < max_fmt_ov or "all out" in st_low:
+                    elif (inn_1_overs > 0.0 and float(inn_1_overs) < max_fmt_ov) or "all out" in st_low:
                         inn_1_wickets = 10
                         logger.info(f"Auto-corrected 1st innings wickets to 10 (all out) for {match_id} ({match_format}).")
 
                 inn_2_team_id = t2
                 inn_2_score = inn_2["runs"]
                 inn_2_wickets = inn_2["wickets"]
-                inn_2_overs = inn_2["overs"] if (inn_2.get("overs") is not None and float(inn_2["overs"]) > 0) else float(match.get("innings_2_overs") or match.get("current_overs") or 21.4)
+                _prev_i2_ov = float(match.get("innings_2_overs") or (match.get("current_overs") if int(match.get("current_innings") or 1) == 2 else 0.0) or 0.0)
+                inn_2_overs = inn_2["overs"] if (inn_2.get("overs") is not None and float(inn_2["overs"]) > 0) else _prev_i2_ov
 
                 inn_val = 2
                 batting_team_id = t2
                 bowling_team_id = t1
                 runs = inn_2["runs"]
                 wickets = inn_2["wickets"]
-                overs_raw = inn_2["overs"] if (inn_2.get("overs") is not None and float(inn_2["overs"]) > 0) else float(match.get("innings_2_overs") or match.get("current_overs") or 21.4)
+                overs_raw = inn_2["overs"] if (inn_2.get("overs") is not None and float(inn_2["overs"]) > 0) else _prev_i2_ov
                 balls = int(round((overs_raw - int(overs_raw)) * 10))
                 overs = int(overs_raw)
             elif len(all_innings) == 1:
@@ -1888,7 +1896,7 @@ class IngestionManager:
                 inn_1_team_id = t1
                 inn_1_score = inn_1["runs"]
                 inn_1_wickets = inn_1["wickets"]
-                inn_1_overs = inn_1["overs"] if (inn_1.get("overs") is not None and float(inn_1["overs"]) > 0) else float(match.get("innings_1_overs") or 118.4)
+                inn_1_overs = inn_1["overs"] if (inn_1.get("overs") is not None and float(inn_1["overs"]) > 0) else float(match.get("innings_1_overs") or 0.0)
 
                 # In Test matches with declaration, if Innings 1 is declared or team_a finished, advance to Innings 2
                 is_declared_check = bool(re.search(r"\bdec\b|\bd\b|\bdeclared\b", st_low))
@@ -2023,13 +2031,29 @@ class IngestionManager:
 
             team_a_batting = (batting_team_id == match["team_a_id"])
 
-            # 2nd innings chase detection & targets
+            # 2nd innings chase detection & targets (preserve Test 4th-innings target and prevent Innings Break premature completion)
             m_need = re.search(r'(?:need|require|requires)\s+(\d+)\s+runs', st_text, re.IGNORECASE)
             m_target = re.search(r'target\s+(?:is\s+)?(\d+)', st_text, re.IGNORECASE)
-            target_val = match.get("target_runs")
+            if "inn4_target_val" not in locals():
+                inn4_target_val = None
+            target_val = inn4_target_val or match.get("target_runs")
 
             if match_format != "TEST":
-                if m_need:
+                is_innings_break_only = (len(all_innings) <= 1) and (
+                    "innings break" in st_low
+                    or (m_need is not None and inn_val == 1)
+                    or (m_target is not None and inn_val == 1)
+                )
+                if is_innings_break_only:
+                    # Chase has NOT started yet: record target cleanly without doubling runs or falsely flipping to Inn 2 with Inn 1's overs!
+                    if m_target:
+                        target_val = int(m_target.group(1))
+                    elif m_need:
+                        target_val = int(m_need.group(1))
+                    elif inn_1_score is not None:
+                        target_val = int(inn_1_score) + 1
+                    inn_val = 1
+                elif m_need:
                     runs_needed = int(m_need.group(1))
                     target_val = runs + runs_needed
                     inn_val = 2
@@ -2041,6 +2065,32 @@ class IngestionManager:
             else:
                 if inn_val < 4:
                     target_val = None
+
+            # Early regression check BEFORE performing any DB mutations on players/match_squads/deliveries
+            _cb_balls_early = int(overs or 0) * 6 + int(balls or 0)
+            _db_balls_early = int(match.get("current_overs") or 0) * 6 + int(match.get("current_balls") or 0)
+            if (
+                str(match.get("state") or "").upper() == "LIVE_BALL_BY_BALL"
+                and (
+                    int(inn_val or 1) < int(match.get("current_innings") or 1)
+                    or (
+                        int(inn_val or 1) == int(match.get("current_innings") or 1)
+                        and (
+                            _cb_balls_early < _db_balls_early
+                            or (
+                                _cb_balls_early == _db_balls_early
+                                and (int(runs or 0) < int(match.get("current_score") or 0) or int(wickets or 0) < int(match.get("current_wickets") or 0))
+                            )
+                        )
+                    )
+                )
+            ):
+                logger.debug(
+                    f"Skipping lagged Cricbuzz update early for {match_id}: inn={inn_val} {runs}/{wickets} ({overs}.{balls}) "
+                    f"behind DB inn={match.get('current_innings')} {match.get('current_score')}/{match.get('current_wickets')} "
+                    f"({match.get('current_overs')}.{match.get('current_balls')})."
+                )
+                return False
 
             # Resolve batsmen & bowler
             batsmen = scraped.get("current_batsmen", [])
@@ -2347,13 +2397,13 @@ class IngestionManager:
                 if m_b1:
                     non_striker_runs, non_striker_balls = int(m_b1.group(1)), int(m_b1.group(2))
 
-            st_dossier = get_player_dossier(striker_id, "batter") if striker_id else {}
+            st_dossier = dict(get_player_dossier(striker_id, "batter")) if striker_id else {}
             st_dossier.update({"id": striker_id, "batting_hand": striker_hand, "current_match_runs": striker_runs, "balls_faced": striker_balls, "name": striker_name or st_dossier.get("name", "Striker")})
 
-            nst_dossier = get_player_dossier(non_striker_id, "batter") if non_striker_id else {}
+            nst_dossier = dict(get_player_dossier(non_striker_id, "batter")) if non_striker_id else {}
             nst_dossier.update({"id": non_striker_id, "batting_hand": non_striker_hand, "current_match_runs": non_striker_runs, "balls_faced": non_striker_balls, "name": non_striker_name or nst_dossier.get("name", "Non-Striker")})
 
-            bw_dossier = get_player_dossier(bowler_id, "bowler") if bowler_id else {}
+            bw_dossier = dict(get_player_dossier(bowler_id, "bowler")) if bowler_id else {}
             bw_dossier.update({"id": bowler_id, "bowling_style": bowler_style, "name": bowler_name or bw_dossier.get("name", "Bowler")})
 
             # 3. Extract Real Dugout & Bowling Resources for Quality Tanks
@@ -2508,7 +2558,7 @@ class IngestionManager:
                 wickets=wickets,
                 overs=overs,
                 balls=balls,
-                target=target_val if match_format != "TEST" else None,
+                target=target_val if (match_format != "TEST" or inn_val == 4) else None,
                 striker=st_dossier,
                 non_striker=nst_dossier,
                 bowler=bw_dossier,
@@ -2517,6 +2567,8 @@ class IngestionManager:
                 previous_p_team_a=float(match["p_team_a"]) if match.get("p_team_a") is not None else 54.0,
                 dugout_players=all_batters,
                 bowlers_list=bowlers_real,
+                team_a=t_a,
+                team_b=t_b,
                 pitch_spin_ratio=float(match["spin_wicket_ratio"]) if match.get("spin_wicket_ratio") is not None else 0.40,
                 match_format=match_format,
                 live_pitch_type=detected_pitch,
@@ -2543,6 +2595,7 @@ class IngestionManager:
                 is_progress_step=cb_progressed,
                 deliveries=pitch_deliv_context or None,
                 weather_report=live_weather_cb,
+                is_follow_on=locals().get("is_follow_on", False) if inn_val == 3 else None,
             )
 
             prev_pa_cb = float(match["p_team_a"]) if match.get("p_team_a") is not None else 50.0
@@ -2615,6 +2668,9 @@ class IngestionManager:
                 "current_wickets": wickets,
                 "current_overs": overs,
                 "current_innings": inn_val,
+                "batting_team_id": batting_team_id,
+                "innings_1_team_id": inn_1_team_id,
+                "innings_2_team_id": inn_2_team_id,
                 "target_runs": target_val,
                 "last_event_description": event_desc,
                 "match_status_text": st_text,

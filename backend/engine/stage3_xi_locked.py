@@ -359,8 +359,9 @@ def run_vectorized_pre_match_simulation(
     toss_shift_vector = np.random.normal(loc=cricsheet_toss_edge * 0.28, scale=3.0, size=n_sims)
     micro_shift_vector = np.random.normal(loc=net_micro_shift_a, scale=2.5, size=n_sims)
 
+    # cricsheet_toss_edge is signed for Team A, so it must always favour Team A's side.
     if team_a_bats_first:
-        team_a_wins = (scores_1st + micro_shift_vector) >= (scores_2nd + toss_shift_vector)
+        team_a_wins = (scores_1st + micro_shift_vector + toss_shift_vector) >= scores_2nd
     else:
         team_a_wins = (scores_2nd + toss_shift_vector + micro_shift_vector) >= scores_1st
 
@@ -562,10 +563,8 @@ def calculate_stage3_xi_locked(
     # 6. Toss Determination & Cricsheet Historical Rates
     # -----------------------------------------------------------------
     toss_won_by_a = (toss_winner_id == team_a_id)
-    if toss_won_by_a:
-        team_a_bats_first = (toss_decision.lower() == "bat")
-    else:
-        team_a_bats_first = (toss_decision.lower() == "field")
+    toss_winner_bats = str(toss_decision or "").strip().lower() in ("bat", "batting", "bat first")
+    team_a_bats_first = toss_winner_bats if toss_won_by_a else (not toss_winner_bats)
 
     toss_factors = CRICSHEET_TOSS_FACTORS.get(pitch_archetype, {}).get(fmt, {"bat_first_win_pct": 0.50, "field_first_win_pct": 0.50})
     bat_first_win_pct = toss_factors.get("bat_first_win_pct", 0.50)
@@ -594,10 +593,14 @@ def calculate_stage3_xi_locked(
     duel_delta_sum = 0.0
 
     # Simulate key top encounters: Team A Batters vs Team B Bowlers
+    # Rank each side's bowlers by format-weighted bowling score so batters face bowlers (not batters).
+    bowl_rank_a = sorted(range(len(attrs_a)), key=lambda k: bowl_a_scores[k], reverse=True)
+    bowl_rank_b = sorted(range(len(attrs_b)), key=lambda k: bowl_b_scores[k], reverse=True)
+
     if attrs_a and attrs_b:
         for i in range(min(3, len(attrs_a))):
             bat_attr = attrs_a[i]
-            bw_attr = attrs_b[min(i, len(attrs_b)-1)]
+            bw_attr = attrs_b[bowl_rank_b[min(i, len(bowl_rank_b)-1)]]
             d_res = compute_duel_simulation(bat_attr, bw_attr, match_format=fmt)
             d_res["batter_name"] = bat_attr.get("name")
             d_res["bowler_name"] = bw_attr.get("name")
@@ -608,7 +611,7 @@ def calculate_stage3_xi_locked(
         # Simulate key top encounters: Team B Batters vs Team A Bowlers
         for i in range(min(3, len(attrs_b))):
             bat_attr = attrs_b[i]
-            bw_attr = attrs_a[min(i, len(attrs_a)-1)]
+            bw_attr = attrs_a[bowl_rank_a[min(i, len(bowl_rank_a)-1)]]
             d_res = compute_duel_simulation(bat_attr, bw_attr, match_format=fmt)
             d_res["batter_name"] = bat_attr.get("name")
             d_res["bowler_name"] = bw_attr.get("name")

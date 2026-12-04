@@ -318,6 +318,18 @@ export default function HomePage() {
       });
   }, [matches, activeTab, formatFilter, searchQuery, sortBy]);
 
+  const filteredStage3Matches = useMemo(() => {
+    return stage3Matches.filter((m) => {
+      if (formatFilter !== "ALL" && m.format !== formatFilter) return false;
+      if (searchQuery.trim()) {
+        const q = searchQuery.toLowerCase();
+        const txt = `${m.team_a_name} ${m.team_a_short} ${m.team_b_name} ${m.team_b_short} ${m.series_name} ${m.venue_name} ${m.venue_city}`.toLowerCase();
+        if (!txt.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [stage3Matches, formatFilter, searchQuery]);
+
   return (
     <div className="flex-1 flex flex-col min-h-screen">
       {/* Top Navbar */}
@@ -326,7 +338,7 @@ export default function HomePage() {
         onReset={handleResetData}
         onUrlIngest={handleUrlIngest}
         isSyncing={isSyncing}
-        wsConnected={wsConnected || (!loading && !wakingBackend)}
+        wsConnected={wsConnected}
         sandboxMode={sandboxMode}
         onToggleSandbox={() => setSandboxMode(!sandboxMode)}
         activeTab={activeTab}
@@ -540,14 +552,14 @@ export default function HomePage() {
         )}
 
         {/* Stage 3 Pre-Match Confirmed Playing 11 & Venue (CricAPI Schedule + 11v11 + Venue) */}
-        {stage3Matches.length > 0 && activeTab !== "COMPLETED" && (
+        {filteredStage3Matches.length > 0 && activeTab !== "COMPLETED" && (
           <div className="mt-10 p-4 sm:p-6 rounded-2xl sm:rounded-3xl bg-gradient-to-r from-emerald-950/35 via-slate-900/90 to-cyan-950/30 border border-emerald-500/30 shadow-2xl">
             <div className="flex items-center justify-between gap-4 mb-5 flex-wrap">
               <div>
                 <h2 className="text-xl font-black text-white tracking-tight flex items-center gap-2">
                   <span>Stage 3 • Confirmed Playing 11 &amp; Venue Locked</span>
                   <span className="text-xs font-bold text-emerald-300 bg-emerald-950/90 px-2.5 py-0.5 rounded-full border border-emerald-700">
-                    {stage3Matches.length} Match{stage3Matches.length > 1 ? "es" : ""} Ready
+                    {filteredStage3Matches.length} Match{filteredStage3Matches.length > 1 ? "es" : ""} Ready
                   </span>
                 </h2>
                 <p className="text-xs text-slate-300 mt-0.5">
@@ -557,13 +569,13 @@ export default function HomePage() {
             </div>
 
             <div className={`grid gap-6 ${
-              stage3Matches.length === 1
+              filteredStage3Matches.length === 1
                 ? "grid-cols-1 max-w-3xl mx-auto"
-                : stage3Matches.length === 2
+                : filteredStage3Matches.length === 2
                 ? "grid-cols-1 md:grid-cols-2"
                 : "grid-cols-1 md:grid-cols-2 lg:grid-cols-3"
             }`}>
-              {stage3Matches.map((match) => (
+              {filteredStage3Matches.map((match) => (
                 <MatchCard
                   key={match.id}
                   match={match}

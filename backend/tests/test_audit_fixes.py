@@ -1,0 +1,552 @@
+"""
+Regression test suite verifying P0/P1 fixes from the System Bug Audit Report:
+- Batch 1: Fresh DB schema/indexes/model_learning_logs, logger import, admin auth endpoint,
+  optimization benchmark non-blocking/auth guard, ?force=true auth guard.
+- Batch 2: Stage 4 Test Inn 1/3/4 & ties & declined follow-on, WinWiz TEST Inn 1 sum & DLS tie,
+  Stage 3 toss sign & pre-toss symmetry, cricket_rules chase winner & abandonment,
+  self_learning abandonment skip & no T20 stat corruption on ODI/TEST.
+- Batch 3: CricAPI declared scores/DLS, CricDataManager parse_score_string,
+  FailoverScraper senior international filter & Test 4-innings parsing, Cricbuzz score parser.
+"""
+
+import asyncio
+import os
+import sqlite3
+import tempfile
+import time
+import unittest
+
+import aiosqlite
+from fastapi.testclient import TestClient
+
+from backend.database import db as db_mod
+from backend.engine.cricapi_match_parser import CricApiMatchParser
+from backend.engine.cricket_rules import evaluate_match_completion
+from backend.engine.self_learning_engine import process_completed_match_learning
+from backend.engine.stage3_ground_pitch_model import compute_stage3_dual_first_innings_projections
+from backend.engine.stage3_xi_locked import run_vectorized_pre_match_simulation
+from backend.engine.stage4_live import calculate_stage4_live
+from backend.engine.winwiz_engine import calculate_winwiz_live_probability, detect_live_restrictions_and_dls
+from backend.main import app, ADMIN_AUTH_TOKEN
+from backend.scraper.cricdata_manager import CricDataManager
+from backend.scraper.providers.cricbuzz_score_api import CricbuzzScoreApi
+from backend.scraper.providers.failover_scraper import FailoverScraper, is_senior_mens_international
+
+
+_DUMMY_BATTER = {"id": "b1", "name": "Batter 1", "role": "batter", "batting_hand": "right", "t20_batting_avg": 36.0, "t20_batting_sr": 132.0}
+_DUMMY_NON_STRIKER = {"id": "b2", "name": "Batter 2", "role": "batter", "batting_hand": "left", "t20_batting_avg": 34.0, "t20_batting_sr": 128.0}
+_DUMMY_BOWLER = {"id": "bw1", "name": "Bowler 1", "role": "bowler", "bowling_style": "RF", "t20_economy": 7.6}
+
+
+class TestBatch1InfraAndSecurity(unittest.TestCase):
+    def test_fresh_db_init_has_unique_indexes_and_learning_logs(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            test_db = os.path.join(tmpdir, "fresh.db")
+            orig_path = db_mod.DB_PATH
+            db_mod.DB_PATH = test_db
+            conn = None
+            try:
+                asyncio.run(db_mod.init_db())
+                conn = sqlite3.connect(test_db)
+                cur = conn.cursor()
+
+                # model_learning_logs table must exist on fresh DB
+                cur.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='model_learning_logs'")
+                self.assertIsNotNone(cur.fetchone())
+
+                # ON CONFLICT(match_id, player_id) must succeed without OperationalError
+                cur.execute(
+                    "INSERT INTO match_squads (match_id, team_id, player_id, is_confirmed_xi) VALUES ('m1', 'IND', 'p1', 1)"
+                )
+                cur.execute(
+                    "INSERT INTO match_squads (match_id, team_id, player_id, is_confirmed_xi) VALUES ('m1', 'IND', 'p1', 1) "
+                    "ON CONFLICT(match_id, player_id) DO UPDATE SET is_confirmed_xi = excluded.is_confirmed_xi"
+                )
+
+                # player_aliases unique index on (cricsheet_id, LOWER(alias)) must exist
+                cur.execute(
+                    "SELECT name FROM sqlite_master WHERE type='index' AND tbl_name='player_aliases' AND name='idx_player_aliases_unique'"
+                )
+                self.assertIsNotNone(cur.fetchone())
+            finally:
+                if conn is not None:
+                    conn.close()
+                db_mod.DB_PATH = orig_path
+
+    def test_admin_verify_and_force_guards(self):
+        client = TestClient(app)
+
+        # Invalid credentials -> 401
+        r_bad = client.post("/api/admin/verify", json={"username": "wrong", "password": "wrong"})
+        self.assertEqual(r_bad.status_code, 401)
+
+        # Valid JSON credentials -> 200
+        u_ok, p_ok = ADMIN_AUTH_TOKEN.split(":", 1) if ":" in ADMIN_AUTH_TOKEN else (ADMIN_AUTH_TOKEN, "")
+        r_ok = client.post("/api/admin/verify", json={"username": u_ok, "password": p_ok})
+        self.assertEqual(r_ok.status_code, 200)
+        self.assertTrue(r_ok.json().get("ok"))
+
+        # Valid X-Admin-Auth header -> 200
+        r_hdr = client.post("/api/admin/verify", headers={"X-Admin-Auth": ADMIN_AUTH_TOKEN})
+        self.assertEqual(r_hdr.status_code, 200)
+
+        # Anonymous ?force=true on CricAPI routes & recalculate=true on benchmark -> 401
+        for path in [
+            "/api/cricapi/fixtures?force=true",
+            "/api/cricapi/live?force=true",
+            "/api/cricapi/match/some-id/playing-xi?force=true",
+            "/api/score-parameters/optimization-benchmark?recalculate=true",
+        ]:
+            resp = client.get(path)
+            self.assertEqual(resp.status_code, 401, f"Expected 401 for anonymous {path}, got {resp.status_code}")
+
+    def test_optimization_benchmark_is_fast_and_non_blocking(self):
+        client = TestClient(app)
+        t0 = time.perf_counter()
+        resp = client.get("/api/score-parameters/optimization-benchmark")
+        elapsed = time.perf_counter() - t0
+        self.assertEqual(resp.status_code, 200)
+        self.assertLess(elapsed, 15.0)
+        body = resp.json()
+        self.assertIn("T20I", body)
+        self.assertIn("ODI", body)
+        self.assertIn("TEST", body)
+
+
+class TestBatch2PredictionEngineAndRules(unittest.TestCase):
+    def test_stage4_test_innings1_no_nameerror_and_valid_sum(self):
+        res = calculate_stage4_live(
+            innings=1,
+            score=185,
+            wickets=4,
+            overs=58,
+            balls=2,
+            target=None,
+            striker=_DUMMY_BATTER,
+            non_striker=_DUMMY_NON_STRIKER,
+            bowler=_DUMMY_BOWLER,
+            team_a_batting=True,
+            p0_pre_match=52.0,
+            previous_p_team_a=52.0,
+            dugout_players=[_DUMMY_BATTER] * 5,
+            bowlers_list=[_DUMMY_BOWLER] * 5,
+            team_a="AUS",
+            team_b="ENG",
+            match_format="TEST",
+            live_pitch_type="green",
+            match_day=1,
+            overs_lost=12.0,
+            commentary="Rain stops play - covers on",
+        )
+        total = res["p_team_a"] + res["p_team_b"] + res["p_draw"]
+        self.assertAlmostEqual(total, 100.0, delta=0.5)
+        self.assertGreaterEqual(res["p_team_a"], 0.0)
+        self.assertGreaterEqual(res["p_team_b"], 0.0)
+        self.assertGreaterEqual(res["p_draw"], 0.0)
+
+    def test_stage4_test_innings3_declined_follow_on_and_bounds(self):
+        # Team A scored 500, Team B scored 250 (lead 250 >= 200), Team A DECLINED follow-on and bats 3rd!
+        res = calculate_stage4_live(
+            innings=3,
+            score=120,
+            wickets=2,
+            overs=35,
+            balls=0,
+            target=None,
+            striker=_DUMMY_BATTER,
+            non_striker=_DUMMY_NON_STRIKER,
+            bowler=_DUMMY_BOWLER,
+            team_a_batting=True,
+            p0_pre_match=55.0,
+            previous_p_team_a=65.0,
+            dugout_players=[_DUMMY_BATTER] * 6,
+            bowlers_list=[_DUMMY_BOWLER] * 5,
+            team_a="AUS",
+            team_b="ENG",
+            match_format="TEST",
+            live_pitch_type="flat",
+            match_day=3,
+            innings_1_score=500,
+            innings_2_score=250,
+            is_follow_on=False,
+        )
+        # Team A leads by 370 runs with 8 wickets in hand -> Team A must be heavily favored over Team B
+        self.assertGreater(res["p_team_a"], res["p_team_b"])
+        self.assertAlmostEqual(res["p_team_a"] + res["p_team_b"] + res["p_draw"], 100.0, delta=0.5)
+
+    def test_stage4_test_innings4_terminal_states(self):
+        # Target reached in 4th innings by Team B -> 0 / 100 / 0
+        res_won = calculate_stage4_live(
+            innings=4,
+            score=210,
+            wickets=6,
+            overs=62,
+            balls=4,
+            target=210,
+            striker=_DUMMY_BATTER,
+            non_striker=_DUMMY_NON_STRIKER,
+            bowler=_DUMMY_BOWLER,
+            team_a_batting=False,
+            p0_pre_match=50.0,
+            previous_p_team_a=15.0,
+            dugout_players=[_DUMMY_BATTER] * 3,
+            bowlers_list=[_DUMMY_BOWLER] * 5,
+            team_a="IND",
+            team_b="AUS",
+            match_format="TEST",
+            match_day=5,
+        )
+        self.assertEqual(res_won["p_team_a"], 0.0)
+        self.assertEqual(res_won["p_team_b"], 100.0)
+        self.assertEqual(res_won["p_draw"], 0.0)
+
+        # All out short of target -> Defending Team A gets 100 / 0 / 0
+        res_out = calculate_stage4_live(
+            innings=4,
+            score=190,
+            wickets=10,
+            overs=68,
+            balls=0,
+            target=210,
+            striker=_DUMMY_BATTER,
+            non_striker=_DUMMY_NON_STRIKER,
+            bowler=_DUMMY_BOWLER,
+            team_a_batting=False,
+            p0_pre_match=50.0,
+            previous_p_team_a=80.0,
+            dugout_players=[],
+            bowlers_list=[_DUMMY_BOWLER] * 5,
+            team_a="IND",
+            team_b="AUS",
+            match_format="TEST",
+            match_day=5,
+        )
+        self.assertEqual(res_out["p_team_a"], 100.0)
+        self.assertEqual(res_out["p_team_b"], 0.0)
+        self.assertEqual(res_out["p_draw"], 0.0)
+
+    def test_stage4_limited_overs_exact_tie_is_50_50(self):
+        res_tie = calculate_stage4_live(
+            innings=2,
+            score=175,
+            wickets=10,
+            overs=20,
+            balls=0,
+            target=176,
+            striker=_DUMMY_BATTER,
+            non_striker=_DUMMY_NON_STRIKER,
+            bowler=_DUMMY_BOWLER,
+            team_a_batting=False,
+            p0_pre_match=60.0,
+            previous_p_team_a=55.0,
+            dugout_players=[],
+            bowlers_list=[_DUMMY_BOWLER] * 5,
+            team_a="IND",
+            team_b="SA",
+            match_format="T20I",
+        )
+        self.assertEqual(res_tie["p_team_a"], 50.0)
+        self.assertEqual(res_tie["p_team_b"], 50.0)
+
+    def test_winwiz_test_inn1_sums_to_100_and_non_dls_not_concluded_as_dls(self):
+        # TEST Innings 1 probability sum must equal 100%
+        res_test = calculate_winwiz_live_probability(
+            match_data={
+                "format": "TEST",
+                "team_a_id": "AUS",
+                "team_b_id": "ENG",
+                "current_innings": 1,
+                "current_score": 210,
+                "current_wickets": 3,
+                "current_overs": 65.0,
+                "day_number": 1,
+            },
+            team_a_batting=True,
+            p0_pre_match=55.0,
+        )
+        self.assertAlmostEqual(
+            res_test["p_team_a"] + res_test["p_team_b"] + res_test["p_draw"],
+            100.0,
+            delta=0.5,
+        )
+
+        # Bare "won by" in status without DLS phrasing must NOT flag DLS conclusion
+        r_non_dls = detect_live_restrictions_and_dls(
+            {
+                "format": "ODI",
+                "team_a_id": "IND",
+                "team_b_id": "AUS",
+                "innings_1_score": 279,
+                "current_innings": 2,
+                "current_score": 250,
+                "current_wickets": 5,
+                "current_overs": 42.0,
+                "target_runs": 280,
+                "match_status_text": "India won by 5 wickets in the previous match",
+            }
+        )
+        self.assertFalse(r_non_dls["is_officially_concluded"])
+
+        # Exact DLS tie (score == computed DLS par) -> 50/50 instead of 0/100
+        probe = detect_live_restrictions_and_dls(
+            {
+                "format": "ODI",
+                "team_a_id": "IND",
+                "team_b_id": "AUS",
+                "innings_1_score": 280,
+                "current_innings": 2,
+                "current_score": 150,
+                "current_wickets": 4,
+                "current_overs": 30.0,
+                "overs_lost": 20.0,
+            }
+        )
+        exact_par = probe["dls_par_score"]
+        self.assertIsNotNone(exact_par)
+        res_dls_tie = calculate_winwiz_live_probability(
+            match_data={
+                "format": "ODI",
+                "team_a_id": "IND",
+                "team_b_id": "AUS",
+                "innings_1_score": 280,
+                "current_innings": 2,
+                "current_score": exact_par,
+                "current_wickets": 4,
+                "current_overs": 30.0,
+                "overs_lost": 20.0,
+                "match_status_text": "Match tied (DLS method) - Rain stops play",
+            },
+            team_a_batting=False,
+            p0_pre_match=55.0,
+        )
+        self.assertEqual(res_dls_tie["p_team_a"], 50.0)
+        self.assertEqual(res_dls_tie["p_team_b"], 50.0)
+
+    def test_stage3_toss_sign_and_pre_toss_symmetry(self):
+        # In stage3_xi_locked: positive cricsheet_toss_edge (in pct points, e.g. +8 vs -8)
+        # when Team A bats first must increase Team A win probability
+        p_neg, _, _, _ = run_vectorized_pre_match_simulation(
+            base_par=170,
+            dew_factor=0.0,
+            team_a_bat=60.0,
+            team_a_bowl=60.0,
+            team_b_bat=60.0,
+            team_b_bowl=60.0,
+            team_a_pitch_adapt=75.0,
+            team_b_pitch_adapt=75.0,
+            cricsheet_toss_edge=-12.0,
+            team_a_bats_first=True,
+            match_format="T20I",
+        )
+        p_pos, _, _, _ = run_vectorized_pre_match_simulation(
+            base_par=170,
+            dew_factor=0.0,
+            team_a_bat=60.0,
+            team_a_bowl=60.0,
+            team_b_bat=60.0,
+            team_b_bowl=60.0,
+            team_a_pitch_adapt=75.0,
+            team_b_pitch_adapt=75.0,
+            cricsheet_toss_edge=+12.0,
+            team_a_bats_first=True,
+            match_format="T20I",
+        )
+        self.assertGreater(p_pos, p_neg)
+
+        # In stage3_ground_pitch_model: swapping Team A and Team B pre-toss must give exact mirror probabilities
+        xi_dummy_a = [{"id": f"a{i}", "name": f"Player A{i}", "role": "bowler" if i >= 7 else "batter"} for i in range(11)]
+        xi_dummy_b = [{"id": f"b{i}", "name": f"Player B{i}", "role": "bowler" if i >= 7 else "batter"} for i in range(11)]
+        res_ab = compute_stage3_dual_first_innings_projections(
+            fmt="ODI",
+            team_a_id="IND",
+            team_b_id="AUS",
+            xi_a=xi_dummy_a,
+            xi_b=xi_dummy_b,
+            venue_name="Melbourne Cricket Ground",
+            city="Melbourne",
+        )
+        res_ba = compute_stage3_dual_first_innings_projections(
+            fmt="ODI",
+            team_a_id="AUS",
+            team_b_id="IND",
+            xi_a=xi_dummy_b,
+            xi_b=xi_dummy_a,
+            venue_name="Melbourne Cricket Ground",
+            city="Melbourne",
+        )
+        self.assertAlmostEqual(
+            res_ab["p0_team_a"] + res_ba["p0_team_a"],
+            100.0,
+            delta=0.2,
+        )
+
+    def test_cricket_rules_team_a_chasing_and_abandonment(self):
+        # Team A won toss, fielded first -> Team A is chasing in 2nd innings (no batting_team_id column in DB)
+        res_chase = evaluate_match_completion(
+            {
+                "format": "T20I",
+                "state": "LIVE_BALL_BY_BALL",
+                "team_a_id": "IND",
+                "team_b_id": "AUS",
+                "team_a_name": "India",
+                "team_b_name": "Australia",
+                "toss_winner_id": "IND",
+                "toss_decision": "field",
+                "current_innings": 2,
+                "current_score": 182,
+                "current_wickets": 4,
+                "current_overs": 18.4,
+                "target_runs": 180,
+            }
+        )
+        self.assertTrue(res_chase["is_completed"])
+        self.assertEqual(res_chase["winning_team_id"], "IND")
+
+        # Abandoned match returns winning_team_id=None and is_abandoned=True
+        res_ab = evaluate_match_completion(
+            {
+                "format": "ODI",
+                "state": "LIVE_BALL_BY_BALL",
+                "team_a_id": "IND",
+                "team_b_id": "AUS",
+                "team_a_name": "India",
+                "team_b_name": "Australia",
+                "current_innings": 2,
+                "current_score": 80,
+                "current_wickets": 2,
+                "current_overs": 14.0,
+                "match_status_text": "Match abandoned due to rain - No result",
+            }
+        )
+        self.assertTrue(res_ab["is_completed"])
+        self.assertTrue(res_ab.get("is_abandoned"))
+        self.assertIsNone(res_ab["winning_team_id"])
+
+    def test_self_learning_skips_abandoned_and_preserves_t20_stats_on_odi(self):
+        async def _run():
+            with tempfile.TemporaryDirectory() as tmpdir:
+                db_path = os.path.join(tmpdir, "sl.db")
+                orig_path = db_mod.DB_PATH
+                db_mod.DB_PATH = db_path
+                try:
+                    await db_mod.init_db()
+                    async with aiosqlite.connect(db_path) as conn:
+                        conn.row_factory = aiosqlite.Row
+                        await conn.execute(
+                            "INSERT OR REPLACE INTO teams (id, name, short_name, color, elo_home, elo_away_subcontinent, elo_away_sena) "
+                            "VALUES ('IND', 'India', 'IND', '#1d4ed8', 1600, 1600, 1600), ('AUS', 'Australia', 'AUS', '#eab308', 1600, 1600, 1600)"
+                        )
+                        await conn.execute(
+                            "INSERT INTO players (id, name, team_id, role, t20_batting_avg, t20_batting_sr, t20_economy, intl_balls_faced, intl_balls_bowled) "
+                            "VALUES ('p_bat', 'Test Batter', 'IND', 'batter', 40.0, 145.0, 8.0, 500, 0), "
+                            "('p_bwl', 'Test Bowler', 'AUS', 'bowler', 15.0, 110.0, 7.5, 0, 500)"
+                        )
+                        await conn.execute(
+                            "INSERT INTO matches (id, series_name, format, team_a_id, team_b_id, venue_id, scheduled_start, state, p_team_a, match_status_text) "
+                            "VALUES ('m_ab', 'ODI Series', 'ODI', 'IND', 'AUS', 'v1', '2026-12-01T10:00:00Z', 'COMPLETED', 60.0, 'Match abandoned due to rain - No result')"
+                        )
+                        # 2. Completed ODI match -> must NOT overwrite t20_batting_sr / t20_economy
+                        await conn.execute(
+                            "INSERT INTO matches (id, series_name, format, team_a_id, team_b_id, venue_id, scheduled_start, state, p_team_a, match_status_text, current_score, innings_1_score) "
+                            "VALUES ('m_odi', 'ODI Series', 'ODI', 'IND', 'AUS', 'v1', '2026-12-01T10:00:00Z', 'COMPLETED', 55.0, 'India won by 20 runs', 250, 270)"
+                        )
+                        for b in range(1, 7):
+                            await conn.execute(
+                                "INSERT INTO match_deliveries (match_id, innings, over, ball, striker_id, non_striker_id, bowler_id, runs_batter, extras, is_wicket, score_after, wickets_after, p_team_a_after) "
+                                "VALUES ('m_odi', 1, 1, ?, 'p_bat', 'p_bat', 'p_bwl', 0, 0, 0, 0, 0, 55.0)",
+                                (b,),
+                            )
+                        await conn.commit()
+
+                        r_ab = await process_completed_match_learning("m_ab", conn)
+                        self.assertEqual(r_ab.get("status"), "skipped_abandoned")
+
+                        r_odi = await process_completed_match_learning("m_odi", conn)
+                        self.assertEqual(r_odi.get("status"), "success")
+
+                        async with conn.execute("SELECT t20_batting_sr, intl_balls_faced FROM players WHERE id='p_bat'") as cur:
+                            row = await cur.fetchone()
+                            self.assertAlmostEqual(row["t20_batting_sr"], 145.0, places=2)
+                            self.assertEqual(row["intl_balls_faced"], 506)
+                finally:
+                    db_mod.DB_PATH = orig_path
+
+        asyncio.run(_run())
+
+
+class TestBatch3ScrapersAndParsers(unittest.TestCase):
+    def test_cricapi_parser_accepts_both_key_styles_and_dls(self):
+        ctx = CricApiMatchParser.parse_match_data(
+            {
+                "id": "cric-1",
+                "match_type": "odi",
+                "status_text": "India need 45 runs in 30 balls (DLS method)",
+                "score": [
+                    {"r": 240, "w": 8, "o": 45.0, "inning": "Australia Inning 1"},
+                    {"r": 165, "w": 4, "o": 30.0, "inning": "India Inning 1"},
+                ],
+            }
+        )
+        self.assertEqual(ctx.format, "ODI")
+        self.assertTrue(ctx.is_dls_applied)
+        self.assertEqual(ctx.runs_needed, 45)
+        self.assertEqual(ctx.balls_remaining, 30)
+        self.assertEqual(ctx.revised_target, 210)
+
+    def test_cricdata_parse_score_string_declared(self):
+        parsed = CricDataManager.parse_score_string("720/9d (180.4)")
+        self.assertEqual(parsed["runs"], 720)
+        self.assertEqual(parsed["wickets"], 9)
+        self.assertEqual(parsed["overs"], 180)
+        self.assertEqual(parsed["balls"], 4)
+
+    def test_failover_scraper_senior_mens_and_4_innings_test(self):
+        # ICC World Cup Group A senior men's match must NOT be rejected
+        self.assertTrue(
+            is_senior_mens_international(
+                {
+                    "title": "India vs Pakistan, 7th Match, Group A",
+                    "series_name": "ICC Men's T20 World Cup 2026",
+                    "team_a": "IND",
+                    "team_b": "PAK",
+                }
+            )
+        )
+        # Women's and U19 must still be rejected
+        self.assertFalse(
+            is_senior_mens_international(
+                {"title": "India Women vs Australia Women", "series_name": "Women's ODI Series"}
+            )
+        )
+        self.assertFalse(
+            is_senior_mens_international(
+                {"title": "India U19 vs England U19", "series_name": "U19 World Cup"}
+            )
+        )
+
+        # 4-innings Test telemetry parsing (works with both " v " and " vs ")
+        fs = FailoverScraper()
+        tel = fs.parse_test_telemetry(
+            "IND 350 & 220/6d vs AUS 300 & 145/4 * Day 5: Australia need 126 runs",
+            "IND",
+            "AUS",
+        )
+        self.assertIsNotNone(tel)
+        self.assertEqual(tel["current_innings"], 4)
+        self.assertEqual(len(tel["all_innings"]), 4)
+        self.assertEqual(tel["all_innings"][0]["runs"], 350)
+        self.assertEqual(tel["all_innings"][1]["runs"], 300)
+        self.assertEqual(tel["all_innings"][2]["runs"], 220)
+        self.assertEqual(tel["all_innings"][3]["runs"], 145)
+        self.assertEqual(tel["active_team"], "AUS")
+
+    def test_cricbuzz_score_components_declared_and_ov_suffix(self):
+        api = CricbuzzScoreApi()
+        p1 = api.parse_score_components("IND 450/8d (118.4 ov)")
+        self.assertEqual((p1["runs"], p1["wickets"], p1["overs"], p1["balls"]), (450, 8, 118, 4))
+        p2 = api.parse_score_components("AUS 310 all out (98.2)")
+        self.assertEqual((p2["runs"], p2["wickets"], p2["overs"], p2["balls"]), (310, 10, 98, 2))
+
+
+if __name__ == "__main__":
+    unittest.main()

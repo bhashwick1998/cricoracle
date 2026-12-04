@@ -161,8 +161,12 @@ export function getTeamMeta(teamIdOrShort?: string, fallbackName?: string): Team
 }
 
 export function formatKickoffCountdown(dateString: string): string {
+  if (!dateString) return "Scheduled";
   try {
     const target = new Date(dateString).getTime();
+    if (Number.isNaN(target)) {
+      return "Scheduled";
+    }
     const now = Date.now();
     const diff = target - now;
 
@@ -185,13 +189,17 @@ export function formatKickoffCountdown(dateString: string): string {
     const mins = Math.floor(diff / (1000 * 60));
     return `Starts in ${Math.max(5, mins)} mins`;
   } catch {
-    return dateString;
+    return "Scheduled";
   }
 }
 
 export function formatDateTime(dateString: string): { dateStr: string; timeStr: string } {
+  if (!dateString) return { dateStr: "", timeStr: "" };
   try {
     const d = new Date(dateString);
+    if (Number.isNaN(d.getTime())) {
+      return { dateStr: "", timeStr: "" };
+    }
     const dateStr = d.toLocaleDateString("en-US", {
       weekday: "short",
       month: "short",
@@ -204,6 +212,6 @@ export function formatDateTime(dateString: string): { dateStr: string; timeStr: 
     });
     return { dateStr, timeStr };
   } catch {
-    return { dateStr: dateString, timeStr: "" };
+    return { dateStr: "", timeStr: "" };
   }
 }

@@ -31,9 +31,12 @@ logger = logging.getLogger("cricoracle.facebook_publisher")
 
 _fb_scheduler_task: Optional[asyncio.Task] = None
 _fb_poll_lock = asyncio.Lock()
+_fb_claim_lock = asyncio.Lock()
 
 GRAPH_API_VERSION = os.getenv("FB_GRAPH_API_VERSION", "v21.0").strip() or "v21.0"
 POLL_INTERVAL_SECONDS = int(os.getenv("FB_AUTO_PUBLISH_POLL_SECONDS", "60"))
+MAX_FB_PUBLISH_ATTEMPTS = int(os.getenv("FB_MAX_PUBLISH_ATTEMPTS", "3"))
+FB_RETRY_BACKOFF_SECONDS = int(os.getenv("FB_RETRY_BACKOFF_SECONDS", "900"))
 
 
 def get_facebook_config() -> Dict[str, Any]:
@@ -62,11 +65,16 @@ async def ensure_facebook_log_table(conn: Any) -> None:
             status TEXT NOT NULL,
             error_message TEXT,
             caption TEXT,
+            attempts INTEGER DEFAULT 0,
             created_at TEXT DEFAULT (datetime('now')),
             UNIQUE(match_id, event_key)
         )
         """
     )
+    async with conn.execute("PRAGMA table_info(facebook_publish_log)") as cur:
+        cols = [r[1] for r in await cur.fetchall()]
+    if "attempts" not in cols:
+        await conn.execute("ALTER TABLE facebook_publish_log ADD COLUMN attempts INTEGER DEFAULT 0")
     await conn.commit()
 
 
@@ -203,7 +211,6 @@ def _extract_match_ctx(match: Dict[str, Any], venue: Optional[Dict[str, Any]]) -
     p_a = float(match["p_team_a"]) if match.get("p_team_a") is not None else 50.0
     p_b = float(match["p_team_b"]) if match.get("p_team_b") is not None else round(100.0 - p_a, 1)
     p0_a = float(match["p0_pre_match"]) if match.get("p0_pre_match") is not None else p_a
-    p0_b = round(100.0 - (float(match["p_draw"]) if (fmt == "TEST" and match.get("p_draw") is not None) else 0.0) - p0_a, 1)
 
     ssp = match.get("scenario_score_projections")
     if isinstance(ssp, str):
@@ -225,6 +232,15 @@ def _extract_match_ctx(match: Dict[str, Any], venue: Optional[Dict[str, Any]]) -
     else:
         frozen_obj = frozen_raw if isinstance(frozen_raw, dict) else {}
 
+    p0_draw = (
+        float(frozen_obj["p0_draw"])
+        if (fmt == "TEST" and frozen_obj.get("p0_draw") is not None)
+        else (float(match["p_draw"]) if (fmt == "TEST" and match.get("p_draw") is not None) else 0.0)
+    )
+    if fmt == "TEST" and p0_a + p0_draw > 100.0:
+        p0_draw = max(0.0, round(100.0 - p0_a, 1))
+    p0_b = round(max(0.0, 100.0 - p0_draw - p0_a), 1)
+
     raw_s3_a = s3.get("team_a_par") if s3.get("team_a_par") is not None else frozen_obj.get("team_a_par")
     raw_s3_b = s3.get("team_b_par") if s3.get("team_b_par") is not None else frozen_obj.get("team_b_par")
     s3_a = int(round(float(raw_s3_a if raw_s3_a is not None else (match.get("par_score_projected") or 165))))
@@ -235,9 +251,10 @@ def _extract_match_ctx(match: Dict[str, Any], venue: Optional[Dict[str, Any]]) -
     inn1_team_id = match.get("innings_1_team_id")
     if not inn1_team_id:
         tw = match.get("toss_winner_id")
-        td = str(match.get("toss_decision") or "").lower()
-        if tw and td in ("bat", "field"):
-            inn1_team_id = (team_a_id if td == "bat" else team_b_id) if tw == team_a_id else (team_b_id if td == "bat" else team_a_id)
+        td = str(match.get("toss_decision") or "").strip().lower()
+        if tw and td in ("bat", "batting", "field", "fielding", "bowl", "bowling"):
+            tw_bats = td in ("bat", "batting")
+            inn1_team_id = (team_a_id if tw_bats else team_b_id) if tw == team_a_id else (team_b_id if tw_bats else team_a_id)
         else:
             inn1_team_id = team_a_id
     inn1_is_b = str(inn1_team_id) == team_b_id
@@ -297,8 +314,8 @@ def _extract_match_ctx(match: Dict[str, Any], venue: Optional[Dict[str, Any]]) -
     bat1_bias = int(round(float(raw_bat1 if raw_bat1 is not None else 0.42) * 100))
     chase_bias = 100 - bat1_bias
 
-    adapt_a = float(match.get("team_a_country_pitch_adaptability") or 88.7)
-    adapt_b = float(match.get("team_b_country_pitch_adaptability") or 97.3)
+    adapt_a = float(match.get("team_a_country_pitch_adaptability") or 75.0)
+    adapt_b = float(match.get("team_b_country_pitch_adaptability") or 75.0)
     adapt_a_det = match.get("team_a_country_pitch_adaptability_details") if isinstance(match.get("team_a_country_pitch_adaptability_details"), dict) else {}
     adapt_b_det = match.get("team_b_country_pitch_adaptability_details") if isinstance(match.get("team_b_country_pitch_adaptability_details"), dict) else {}
     adapt_a_12m = int(round(float(adapt_a_det.get("recent_1yr_score") or adapt_a)))
@@ -619,10 +636,58 @@ def render_worm_card_png(match: Dict[str, Any], deliveries: List[Dict[str, Any]]
 
 async def _already_logged(conn: Any, match_id: str, event_key: str) -> bool:
     async with conn.execute(
-        "SELECT 1 FROM facebook_publish_log WHERE match_id = ? AND event_key = ? AND status = 'published'",
+        "SELECT status, COALESCE(attempts, 0), created_at FROM facebook_publish_log WHERE match_id = ? AND event_key = ?",
         (match_id, event_key),
     ) as cur:
-        return (await cur.fetchone()) is not None
+        row = await cur.fetchone()
+    if not row:
+        return False
+    status_val, attempts_val, created_at_str = row[0], int(row[1] or 0), row[2]
+    if status_val in ("published", "pending"):
+        return True
+    if status_val == "failed":
+        if attempts_val >= MAX_FB_PUBLISH_ATTEMPTS:
+            return True
+        if created_at_str:
+            try:
+                last_dt = datetime.fromisoformat(str(created_at_str).replace("Z", "+00:00"))
+                if last_dt.tzinfo is None:
+                    last_dt = last_dt.replace(tzinfo=timezone.utc)
+                elapsed_s = (datetime.now(timezone.utc) - last_dt).total_seconds()
+                backoff_s = FB_RETRY_BACKOFF_SECONDS * max(1, attempts_val)
+                if elapsed_s < backoff_s:
+                    return True
+            except Exception:
+                pass
+    return False
+
+
+async def _try_claim_event(conn: Any, match_id: str, event_key: str, card_type: str, caption: str) -> bool:
+    """Atomically reserves (match_id, event_key) as pending so concurrent triggers never double-post."""
+    async with _fb_claim_lock:
+        if await _already_logged(conn, match_id, event_key):
+            return False
+        await conn.execute(
+            """
+            INSERT INTO facebook_publish_log (match_id, event_key, card_type, fb_post_id, status, error_message, caption, attempts)
+            VALUES (?, ?, ?, NULL, 'pending', NULL, ?, 1)
+            ON CONFLICT(match_id, event_key) DO UPDATE SET
+                status = 'pending',
+                error_message = NULL,
+                caption = excluded.caption,
+                attempts = COALESCE(facebook_publish_log.attempts, 0) + 1,
+                created_at = datetime('now')
+            WHERE facebook_publish_log.status NOT IN ('published', 'pending')
+            """,
+            (match_id, event_key, card_type, caption),
+        )
+        await conn.commit()
+        async with conn.execute(
+            "SELECT status FROM facebook_publish_log WHERE match_id = ? AND event_key = ?",
+            (match_id, event_key),
+        ) as cur:
+            row = await cur.fetchone()
+        return bool(row and row[0] == "pending")
 
 
 async def _record_log(
@@ -637,13 +702,14 @@ async def _record_log(
 ) -> None:
     await conn.execute(
         """
-        INSERT INTO facebook_publish_log (match_id, event_key, card_type, fb_post_id, status, error_message, caption)
-        VALUES (?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO facebook_publish_log (match_id, event_key, card_type, fb_post_id, status, error_message, caption, attempts)
+        VALUES (?, ?, ?, ?, ?, ?, ?, 1)
         ON CONFLICT(match_id, event_key) DO UPDATE SET
             fb_post_id = excluded.fb_post_id,
             status = excluded.status,
             error_message = excluded.error_message,
             caption = excluded.caption,
+            attempts = CASE WHEN excluded.status = 'failed' THEN MAX(1, COALESCE(facebook_publish_log.attempts, 1)) ELSE COALESCE(facebook_publish_log.attempts, 1) END,
             created_at = datetime('now')
         """,
         (match_id, event_key, card_type, fb_post_id, status, error_message, caption),
@@ -695,6 +761,8 @@ async def _load_match_bundle_for_fb(conn: Any, match_id: str) -> Optional[Tuple[
 
 async def check_and_auto_publish_match(conn: Any, match_id: str) -> List[Dict[str, Any]]:
     """Checks Stage 3 lock and live milestones for one match and publishes any pending cards."""
+    if str(match_id or "").startswith("m_replay_"):
+        return []
     cfg = get_facebook_config()
     if not cfg["auto_publish_enabled"]:
         return []
@@ -707,6 +775,23 @@ async def check_and_auto_publish_match(conn: Any, match_id: str) -> List[Dict[st
     state = str(match.get("state") or "")
     c = _extract_match_ctx(match, venue)
     captions = build_captions(c, len(deliveries))
+
+    # Guard against historical spam flood on restart: only auto-publish recently scheduled COMPLETED matches
+    if state == "COMPLETED":
+        sched_raw = match.get("scheduled_start")
+        if sched_raw:
+            try:
+                sched_dt = datetime.fromisoformat(str(sched_raw).replace("Z", "+00:00"))
+                if sched_dt.tzinfo is None:
+                    sched_dt = sched_dt.replace(tzinfo=timezone.utc)
+                age_hours = (datetime.now(timezone.utc) - sched_dt).total_seconds() / 3600.0
+                max_age_hours = 168.0 if c["fmt"] == "TEST" else 36.0
+                if age_hours > max_age_hours:
+                    return []
+            except Exception:
+                return []
+        else:
+            return []
 
     events_to_publish: List[Tuple[str, str, Callable[[], bytes], str]] = []
 
@@ -762,7 +847,7 @@ async def check_and_auto_publish_match(conn: Any, match_id: str) -> List[Dict[st
 
     results: List[Dict[str, Any]] = []
     for event_key, card_type, render_fn, caption in events_to_publish:
-        if await _already_logged(conn, match_id, event_key):
+        if not await _try_claim_event(conn, match_id, event_key, card_type, caption):
             continue
         try:
             png_bytes = render_fn()
@@ -793,12 +878,18 @@ async def _fb_auto_publish_loop(get_db_fn: Callable[[], Any]) -> None:
                     try:
                         await ensure_facebook_log_table(conn)
                         async with conn.execute(
-                            "SELECT id FROM matches WHERE state IN ('XI_AND_TOSS_LOCKED', 'LIVE_BALL_BY_BALL', 'COMPLETED') "
-                            "OR (state = 'SQUAD_ANNOUNCED' AND stage3_frozen_json IS NOT NULL)"
+                            "SELECT id FROM matches "
+                            "WHERE id NOT LIKE 'm_replay_%' "
+                            "AND (state IN ('XI_AND_TOSS_LOCKED', 'LIVE_BALL_BY_BALL') "
+                            "     OR (state = 'COMPLETED' AND scheduled_start >= datetime('now', '-7 days')) "
+                            "     OR (state = 'SQUAD_ANNOUNCED' AND stage3_frozen_json IS NOT NULL))"
                         ) as cur:
                             rows = await cur.fetchall()
                         for r in rows:
-                            await check_and_auto_publish_match(conn, r[0])
+                            try:
+                                await check_and_auto_publish_match(conn, r[0])
+                            except Exception as m_exc:
+                                logger.warning(f"FB auto-publish skipped for {r[0]}: {m_exc}")
                     finally:
                         await conn.close()
         except asyncio.CancelledError:

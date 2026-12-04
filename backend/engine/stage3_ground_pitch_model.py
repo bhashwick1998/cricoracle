@@ -1097,6 +1097,8 @@ def compute_stage3_dual_first_innings_projections(
     code_b = normalize_team_code(team_b_id)
     toss_known = bool(toss_winner_id and toss_decision)
     toss_code = normalize_team_code(toss_winner_id) if toss_known else ""
+    toss_dec_bat = str(toss_decision or "").strip().lower() in ("bat", "batting", "bat first")
+    team_a_bats_first = ((toss_code == code_a) if toss_dec_bat else (toss_code != code_a)) if toss_known else None
     b_shift = int(round((float(boundary_multiplier) - 1.0) * _FMT_DEFAULTS[fmt_key]["b_shift"]))
 
     def _run_side(bat_id: str, bat_code: str, bowl_id: str, b_xi: List[Dict[str, Any]], bw_xi: List[Dict[str, Any]]) -> Dict[str, Any]:
@@ -1110,7 +1112,7 @@ def compute_stage3_dual_first_innings_projections(
             city=city,
             venue_id=venue_id,
             toss_bat_first_known=toss_known,
-            toss_winner_bats=(toss_code == bat_code) if toss_known else False,
+            toss_winner_bats=(toss_dec_bat and toss_code == bat_code) if toss_known else False,
             pitch_override=pitch_override,
             priors=priors,
             match_date=match_date,
@@ -1134,12 +1136,13 @@ def compute_stage3_dual_first_innings_projections(
 
     # Calibrated Stage 3 Pre-Match Win Probability aligned with the 6-signal score differential,
     # Playing XI / country pitch adaptability, and 7x5 duel simulator edges.
+    # NOTE: f_a["xi_bowl_adapt"] is Team B's bowling adaptability (when A bats); f_b["xi_bowl_adapt"] is Team A's.
     f_a, f_b = side_a["features"], side_b["features"]
     par_diff = float(side_a["projected_score"] - side_b["projected_score"])
     duel_edge = (float(f_a.get("duel_run_delta", 0.0)) - float(f_b.get("duel_run_delta", 0.0))) * 0.25
     adapt_edge = (
         (float(f_a.get("xi_bat_adapt", 55.0)) - float(f_b.get("xi_bat_adapt", 55.0))) * 0.20
-        + (float(f_a.get("xi_bowl_adapt", 55.0)) - float(f_b.get("xi_bowl_adapt", 55.0))) * 0.12
+        + (float(f_b.get("xi_bowl_adapt", 55.0)) - float(f_a.get("xi_bowl_adapt", 55.0))) * 0.12
         + (float(f_a.get("bat_country_adapt", 75.0)) - float(f_b.get("bat_country_adapt", 75.0))) * 0.28
         + (float(f_a.get("me_bat_rating", 0.0)) - float(f_b.get("me_bat_rating", 0.0))) * 0.18
         + (float(f_a.get("me_bowl_rating", 0.0)) - float(f_b.get("me_bowl_rating", 0.0))) * 0.14
@@ -1180,24 +1183,26 @@ def compute_stage3_dual_first_innings_projections(
         h_a = raw_h if code_a == pk_a else (1.0 - raw_h)
         def_b1 = 0.48 if fmt_key == "T20I" else (0.49 if fmt_key == "ODI" else 0.52)
         v_b1 = float(fmt_pr.get("venue_bat1_win_pct", {}).get(v_key, def_b1))
-        toss_bat_a = 1.0 if (not toss_known or toss_code == code_a) else -1.0
-        x_w = [
-            (elo_a - elo_b) / 100.0,
-            cl_diff / 100.0,
-            fa - fb,
-            ra - rb,
-            h_a - 0.5,
-            v_b1 - 0.5,
-            toss_bat_a * (v_b1 - 0.5),
-        ]
         wm_w = win_model["weights"]
         n_w = len(wm_w)
         wm_m = win_model.get("means", [0.0] * n_w)
         wm_s = win_model.get("stds", [1.0] * n_w)
-        logit_chron = float(win_model.get("intercept", 0.0)) + sum(
-            float(wm_w[idx]) * ((x_w[idx] - float(wm_m[idx])) / max(1e-4, float(wm_s[idx])))
-            for idx in range(min(len(x_w), n_w))
-        )
+
+        def _eval_chron_logit(e_diff: float, c_diff: float, f_diff: float, r_diff: float, h_diff: float, t_bat_sign: float) -> float:
+            x_vec = [e_diff, c_diff, f_diff, r_diff, h_diff, v_b1 - 0.5, t_bat_sign * (v_b1 - 0.5)]
+            return float(win_model.get("intercept", 0.0)) + sum(
+                float(wm_w[idx]) * ((x_vec[idx] - float(wm_m[idx])) / max(1e-4, float(wm_s[idx])))
+                for idx in range(min(len(x_vec), n_w))
+            )
+
+        if toss_known:
+            toss_bat_a = 1.0 if team_a_bats_first else -1.0
+            logit_chron = _eval_chron_logit((elo_a - elo_b) / 100.0, cl_diff / 100.0, fa - fb, ra - rb, h_a - 0.5, toss_bat_a)
+        else:
+            # Exact pre-toss symmetry: integrate over A bats first vs B bats first so A/B order introduces 0% bias.
+            l_ab = _eval_chron_logit((elo_a - elo_b) / 100.0, cl_diff / 100.0, fa - fb, ra - rb, h_a - 0.5, 1.0)
+            l_ba = _eval_chron_logit((elo_b - elo_a) / 100.0, -cl_diff / 100.0, fb - fa, rb - ra, 0.5 - h_a, 1.0)
+            logit_chron = 0.5 * (l_ab - l_ba)
         logit_chron = max(-3.5, min(3.5, logit_chron))
         w_6sig = 0.62 if fmt_key == "ODI" else (0.52 if fmt_key == "T20I" else 0.65)
         logit = max(-3.5, min(3.5, w_6sig * logit_6sig + (1.0 - w_6sig) * logit_chron))

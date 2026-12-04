@@ -375,16 +375,66 @@ class ScoreParameterOptimizer:
         baseline_train_eval = evaluate_parameter_set(prior_vec, train_matches)
         baseline_test_eval = evaluate_parameter_set(prior_vec, test_matches)
 
-        # Objective function operating on normalized [0, 1] parameter space z
+        # Vectorized arrays for fast L-BFGS-B optimization (avoids pure-Python OOM/timeouts on small CPUs)
+        early_thresh = 10 if fmt == "T20I" else (20 if fmt == "ODI" else 35)
+        set_thresh = 25 if fmt == "T20I" else (45 if fmt == "ODI" else 70)
+        spread_coeff = 3.8 if fmt == "T20I" else (4.6 if fmt == "ODI" else 6.2)
+
+        _max_ov = np.array([m["max_overs"] for m in train_matches], dtype=np.float64)
+        _cur_ov = np.array([m["snapshot_overs"] for m in train_matches], dtype=np.float64)
+        _cur_sc = np.array([m["current_score"] for m in train_matches], dtype=np.float64)
+        _cur_wk = np.array([m["current_wkts"] for m in train_matches], dtype=np.float64)
+        _v_par = np.array([m["venue_par"] for m in train_matches], dtype=np.float64)
+        _b_m = np.array([m["boundary_avg_m"] for m in train_matches], dtype=np.float64)
+        _ctrl = np.array([m["control_pct"] for m in train_matches], dtype=np.float64)
+        _bf = np.array([m["striker_balls_faced"] for m in train_matches], dtype=np.float64)
+        _fin = np.array([m["finishers_count"] for m in train_matches], dtype=np.float64)
+        _dew = np.array([m["dew_active"] for m in train_matches], dtype=np.float64)
+        _actual = np.array([m["actual_final_score"] for m in train_matches], dtype=np.float64)
+
+        _rem_ov = np.maximum(0.0, _max_ov - _cur_ov)
+        _active = (_rem_ov > 0.0) & (_cur_wk < 10.0)
+        _exp_rpo = _v_par / _max_ov
+        _obs_rpo = _cur_sc / np.maximum(1.0, _cur_ov)
+        _innov_ratio = (_obs_rpo - _exp_rpo) / np.maximum(1.0, _exp_rpo)
+        _progress = _cur_ov / _max_ov
+        _wkt_factor = (np.maximum(0.0, 10.0 - _cur_wk) / 10.0) ** 0.35
+        _b_delta = _b_m - 68.0
+        _dew_frac = (_rem_ov / _max_ov) * (_dew != 0)
+        _spread_1282 = 1.282 * np.sqrt(_rem_ov) * spread_coeff
+        _bf_early = (_bf >= early_thresh) & (_bf < set_thresh)
+        _bf_set = _bf >= set_thresh
+        _ctrl_hi = _ctrl >= 0.88
+        _ctrl_lo = _ctrl < 0.76
+        _fin_mask = (_fin >= 2) & (_progress >= 0.70)
+
         def obj_func_normalized(z):
             theta = denormalize_params(z, bounds)
-            return regularized_objective_loss(
-                theta=theta,
-                matches=train_matches,
-                prior_vec=prior_vec,
-                prior_stds=prior_stds,
-                lambda_reg=self.lambda_reg
-            )
+            if len(train_matches) == 0:
+                return 0.0
+            k_t = np.minimum(0.45, 0.10 + theta[5] * _progress)
+            drift_mult = np.clip(1.0 + k_t * _innov_ratio, 0.80, 1.25)
+            settled_mult = np.where(_bf_set, theta[1], np.where(_bf_early, theta[0], 0.92))
+            ctrl_mult = np.where(_ctrl_hi, theta[2], np.where(_ctrl_lo, theta[3], 1.0))
+            finisher_mult = np.where(_fin_mask, theta[4], 1.0)
+            geom_factor = np.clip(1.0 - _b_delta * theta[7], 0.90, 1.10)
+            dew_boost = theta[6] * _dew_frac
+            rem_rate = _exp_rpo * drift_mult * settled_mult * ctrl_mult * finisher_mult * _wkt_factor * geom_factor
+            exp_rem = (_rem_ov * rem_rate) + dew_boost
+            w_live = theta[8] + (1.0 - theta[8]) * _progress
+            target_sc = (_cur_sc + exp_rem) * w_live + _v_par * (1.0 - w_live)
+            pred_med = np.where(_active, np.round(target_sc, 1), _cur_sc)
+            q10 = np.where(_active, np.round(np.maximum(_cur_sc, pred_med - _spread_1282), 1), _cur_sc)
+            q90 = np.where(_active, np.round(pred_med + _spread_1282, 1), _cur_sc)
+
+            mae = float(np.mean(np.abs(_actual - pred_med)))
+            u10 = _actual - q10
+            p10_mean = float(np.mean(u10 * (0.10 - (u10 < 0.0))))
+            u90 = _actual - q90
+            p90_mean = float(np.mean(u90 * (0.90 - (u90 < 0.0))))
+            drift = (theta - prior_vec) / prior_stds
+            l2_penalty = float(np.sum(drift ** 2))
+            return float(mae + 0.20 * (p10_mean + p90_mean) + self.lambda_reg * l2_penalty)
 
         z0 = normalize_params(prior_vec, bounds)
         norm_bounds = [(0.0, 1.0)] * len(z0)
@@ -394,7 +444,7 @@ class ScoreParameterOptimizer:
             x0=z0,
             method="L-BFGS-B",
             bounds=norm_bounds,
-            options={"maxiter": 200, "ftol": 1e-6, "eps": 1e-3}
+            options={"maxiter": 120, "ftol": 1e-6, "eps": 1e-3}
         )
 
         optimized_vec = denormalize_params(res.x, bounds)

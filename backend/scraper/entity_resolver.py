@@ -164,45 +164,58 @@ class EntityResolver:
                 except Exception:
                     pass
 
-        # 1. Check exact alias table in DB if DB connection available
+        # 1. Check exact alias table in DB (prefer country/team match before global fallback)
         if self.db:
             try:
                 async with self.db.execute(
-                    "SELECT cricsheet_id FROM player_aliases WHERE LOWER(alias) = LOWER(?)",
-                    (clean_name,)
+                    """
+                    SELECT pa.cricsheet_id
+                    FROM player_aliases pa
+                    LEFT JOIN players p ON pa.cricsheet_id = p.id
+                    WHERE LOWER(pa.alias) = LOWER(?)
+                    ORDER BY CASE WHEN UPPER(COALESCE(p.team_id, '')) = UPPER(?) OR UPPER(COALESCE(pa.country, '')) = UPPER(?) THEN 0 ELSE 1 END
+                    LIMIT 1
+                    """,
+                    (clean_name, str(team_id or ""), str(team_id or "")),
                 ) as cursor:
                     alias_row = await cursor.fetchone()
                     if alias_row:
                         target_id = alias_row[0]
                         if all_players:
                             for p in all_players:
-                                if p["id"] == target_id:
+                                if p["id"] == target_id and (not team_id or str(p.get("team_id") or "").upper() == str(team_id).upper()):
                                     return p
                         async with self.db.execute("SELECT * FROM players WHERE id = ?", (target_id,)) as p_cur:
                             p_row = await p_cur.fetchone()
                             if p_row:
-                                return dict(p_row)
-            except Exception as e:
+                                p_d = dict(p_row)
+                                if not team_id or str(p_d.get("team_id") or "").upper() == str(team_id).upper():
+                                    return p_d
+            except Exception:
                 pass
 
-        # 2. Check exact matches & RapidFuzz among candidate players
+        # 2. Check exact matches & case-insensitive RapidFuzz among candidate players
         if all_players:
-            # Direct exact match
+            clean_low = clean_name.lower()
+            # Direct exact match (prefer same team first)
             for p in all_players:
-                if p["name"].lower() == clean_name.lower():
+                if str(p.get("name") or "").lower() == clean_low and str(p.get("team_id") or "").upper() == str(team_id or "").upper():
+                    return p
+            for p in all_players:
+                if str(p.get("name") or "").lower() == clean_low:
                     return p
 
-            # Rapidfuzz search among players for this team or global
-            team_players = [p for p in all_players if p.get("team_id") == team_id]
+            # Rapidfuzz search among players for this team or global (case-insensitive)
+            team_players = [p for p in all_players if str(p.get("team_id") or "").upper() == str(team_id or "").upper()]
             candidates = team_players if team_players else all_players
 
             best_match = None
             best_score = 0.0
 
             for p in candidates:
-                # Compare full name and initials
-                score1 = fuzz.token_set_ratio(clean_name, p["name"])
-                score2 = fuzz.token_sort_ratio(clean_name, p["name"])
+                p_low = str(p.get("name") or "").lower()
+                score1 = fuzz.token_set_ratio(clean_low, p_low)
+                score2 = fuzz.token_sort_ratio(clean_low, p_low)
                 score = max(score1, score2)
                 if score > best_score:
                     best_score = score
@@ -212,13 +225,13 @@ class EntityResolver:
                 return best_match
 
             # 2b. Global search if team-specific candidate search yielded no confident match (< 78.0)
-            # Prevents allocating a known international player (e.g. Tanzid Hasan) to an opposing team as uncapped
             if candidates is not all_players:
                 global_best = None
                 global_score = 0.0
                 for p in all_players:
-                    score1 = fuzz.token_set_ratio(clean_name, p["name"])
-                    score2 = fuzz.token_sort_ratio(clean_name, p["name"])
+                    p_low = str(p.get("name") or "").lower()
+                    score1 = fuzz.token_set_ratio(clean_low, p_low)
+                    score2 = fuzz.token_sort_ratio(clean_low, p_low)
                     score = max(score1, score2)
                     if score > global_score:
                         global_score = score

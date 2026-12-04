@@ -294,7 +294,7 @@ class CricbuzzScoreApi:
                                         cands = []
                                         seen_keys = set()
                                         status_low = (match_status or "").lower()
-                                        all_out_ctx = any(k in txt.lower() or k in status_low for k in ("all out", "all-out", "innings break", "won by", "innings and", "need "))
+                                        all_out_ctx = any(k in txt.lower() or k in status_low for k in ("all out", "all-out", "innings break", "won by", "innings and"))
                                         for m in raw_m:
                                             tm, r, w, ov = m.groups()
                                             tm = tm.upper()
@@ -361,7 +361,7 @@ class CricbuzzScoreApi:
                                     cl = " ".join(div.get("class", []))
                                     if "flex justify-between" in cl:
                                         t = div.text.strip()
-                                        m = re.match(r"^([A-Za-z\s]+?)\s*(\d+)\s*\(([\d]+)\)$", t)
+                                        m = re.match(r"^([A-Za-z\s\.\'\-\*]+?)\s*(\d+)\s*\(([\d]+)\)$", t)
                                         if m:
                                             b_name, b_runs, b_balls = m.groups()
                                             b_name = b_name.replace("*", "").strip()
@@ -381,7 +381,7 @@ class CricbuzzScoreApi:
                             if bowler.get("name") == "Unknown":
                                 for div in soup.find_all("div"):
                                     t = div.text.strip()
-                                    m = re.search(r"([A-Za-z\s]+?)\s*(\d+)-(\d+)-(\d+)-(\d+)", t)
+                                    m = re.search(r"([A-Za-z\s\.\'\-\*]+?)\s*(\d+(?:\.\d)?)-(\d+)-(\d+)-(\d+)", t)
                                     if m:
                                         b_name = m.group(1).replace("*", "").strip()
                                         if len(b_name) > 3 and not any(b["name"] in b_name for b in batsmen):
@@ -632,7 +632,7 @@ class CricbuzzScoreApi:
         if not score_str:
             return res
 
-        m = re.search(r"([A-Za-z]+)?\s*(\d+)(?:\s*[/-]\s*(\d+))?\s*(?:all\s*out)?\s*(?:\(\s*(?:(\d+)(?:\.(\d+))?)\s*\))?", score_str, re.IGNORECASE)
+        m = re.search(r"([A-Za-z]+)?\s*(\d+)(?:\s*[/-]\s*(\d+))?(?:d|dec)?\s*(?:all\s*out)?\s*(?:\(\s*(?:(\d+)(?:\.(\d+))?)\s*(?:ov|ovs)?\s*\))?", score_str, re.IGNORECASE)
         if m:
             tm, runs, wkts, ov, balls = m.groups()
             res["team"] = tm.strip() if tm else None

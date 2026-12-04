@@ -252,13 +252,17 @@ class ReplaySimulator:
                             wickets=cur_wickets,
                             overs=cur_overs,
                             balls=cur_balls,
-                            target=target_val if not is_test else None,
+                            target=target_val if (not is_test or inn == 4) else None,
                             striker={"balls_faced": 20, "batting_hand": "right"},
                             non_striker={"balls_faced": 10, "batting_hand": "right"},
                             bowler={"bowling_style": "RF"},
                             team_a_batting=batting_a,
                             p0_pre_match=p0_ref,
                             previous_p_team_a=s4_p_a,
+                            dugout_players=[],
+                            bowlers_list=[],
+                            team_a=str(match.get("team_a_id") or "TMA"),
+                            team_b=str(match.get("team_b_id") or "TMB"),
                             previous_p_draw=s4_p_draw if is_test else None,
                             pitch_spin_ratio=float(venue.get("spin_wicket_ratio") or 0.35),
                             match_format=match.get("format", "TEST"),
@@ -457,18 +461,13 @@ class ReplaySimulator:
             inn = match.get("current_innings", 1)
             team_a_batting = team_a_bats_first if inn == 1 else (not team_a_bats_first)
 
-            balls += 1
-            if balls >= 6:
-                overs += 1
-                balls = 0
-
             striker_id = match.get("current_striker_id") or "j_dasilva_wi"
             non_striker_id = match.get("current_non_striker_id") or "k_wickham_wi"
             bowler_id = match.get("current_bowler_id") or "t_ahmed_ban"
 
         is_test = match.get("format") == "TEST"
         is_odi = match.get("format") == "ODI"
-        max_overs = 50 if is_odi else 20
+        max_overs = 450 if is_test else (50 if is_odi else 20)
 
         # Outcome probabilities
         if is_test:
@@ -479,7 +478,7 @@ class ReplaySimulator:
                 (2, 0, False, "two", "Tucked off the pads behind square, comfortable couple taken."),
                 (4, 0, False, "four", "GLORIOUS COVER DRIVE! Leans right into the pitch of the ball and strokes it for FOUR!"),
                 (0, 0, True, "caught", "OUT! GONE! Edged and caught in the slip cordon!"),
-                (1, 1, False, "wide", "Sprayed down leg, called a wide by the umpire."),
+                (0, 1, False, "wide", "Sprayed down leg, called a wide by the umpire."),
             ]
             weights = [0.46, 0.26, 0.15, 0.04, 0.05, 0.025, 0.015]
         elif is_odi:
@@ -490,7 +489,7 @@ class ReplaySimulator:
                 (4, 0, False, "four", "CRUNCHED! One bounce over the ropes for FOUR!"),
                 (6, 0, False, "six", "DISPATCHED! Clears long-on with effortless timing for SIX!"),
                 (0, 0, True, "bowled", "OUT! Clean bowled through the gate!"),
-                (1, 1, False, "wide", "Fired down the leg side, called wide."),
+                (0, 1, False, "wide", "Fired down the leg side, called wide."),
             ]
             weights = [0.48, 0.32, 0.06, 0.07, 0.03, 0.025, 0.015]
         else:
@@ -501,12 +500,18 @@ class ReplaySimulator:
                 (4, 0, False, "four", "CRUNCHED! One bounce over the ropes for FOUR!"),
                 (6, 0, False, "six", "DISPATCHED! Huge maximum sailing deep into the stands! SIX!"),
                 (0, 0, True, "bowled", "OUT! Castle knocked back! Clean bowled through the gate!"),
-                (1, 1, False, "wide", "Fired down the leg side, called a wide."),
+                (0, 1, False, "wide", "Fired down the leg side, called a wide."),
             ]
             weights = [0.34, 0.35, 0.08, 0.12, 0.05, 0.04, 0.02]
 
         if not is_queued_replay:
             runs_b, extras, is_wkt, w_type, commentary = random.choices(outcomes, weights=weights, k=1)[0]
+            # Wides do not count as legal deliveries
+            if w_type != "wide":
+                balls += 1
+                if balls >= 6:
+                    overs += 1
+                    balls = 0
             new_score = score + runs_b + extras
             new_wickets = min(10, wickets + (1 if is_wkt else 0))
 

@@ -27,6 +27,12 @@ function buildCacheHeaders(apiPath: string, req: NextRequest, status: number): R
   if (
     status !== 200 ||
     req.method !== "GET" ||
+    apiPath.startsWith("/api/admin/") ||
+    apiPath === "/api/admin" ||
+    apiPath.startsWith("/api/cron/") ||
+    req.headers.has("x-admin-auth") ||
+    req.headers.has("x-cron-secret") ||
+    req.headers.has("authorization") ||
     apiPath.startsWith("/api/system/") ||
     apiPath === "/api/health" ||
     req.nextUrl.searchParams.get("force")?.toLowerCase() === "true"
@@ -73,6 +79,13 @@ async function proxyRequest(
   if (contentType && req.method !== "GET" && req.method !== "HEAD") {
     upstreamHeaders["Content-Type"] = contentType;
   }
+  // Forward auth + conditional-request headers so admin endpoints and ETag revalidation work.
+  for (const name of ["x-admin-auth", "x-cron-secret", "authorization", "if-none-match"]) {
+    const value = req.headers.get(name);
+    if (value) {
+      upstreamHeaders[name] = value;
+    }
+  }
 
   const init: RequestInit = {
     method: req.method,
@@ -96,11 +109,12 @@ async function proxyRequest(
       responseHeaders["Content-Type"] = resContentType;
     }
     const etag = upstreamRes.headers.get("etag");
-    if (etag && upstreamRes.status === 200 && req.method === "GET") {
+    if (etag && (upstreamRes.status === 200 || upstreamRes.status === 304) && req.method === "GET") {
       responseHeaders["ETag"] = etag;
     }
 
-    return new NextResponse(body, {
+    const isNullBodyStatus = [101, 204, 205, 304].includes(upstreamRes.status);
+    return new NextResponse(isNullBodyStatus ? null : body, {
       status: upstreamRes.status,
       headers: responseHeaders,
     });

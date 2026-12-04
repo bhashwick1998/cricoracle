@@ -310,8 +310,12 @@ async function shareSquareCardToFacebook(
         return;
       }
     }
-  } catch {
-    // Fallback to PNG download + Facebook Sharer dialog
+  } catch (err: any) {
+    // Do NOT trigger download + popup fallback if the user intentionally cancelled the native share sheet
+    if (err?.name === "AbortError") {
+      return;
+    }
+    // Fallback to PNG download + Facebook Sharer dialog for unsupported browsers
   }
   downloadSquarePng(filename, drawFn);
   const fbUrl = `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(shareUrl)}&quote=${encodeURIComponent(caption)}`;
@@ -401,9 +405,10 @@ export default function AdminFacebookStudioPage() {
     };
   }, [isAdmin, refreshTick]);
 
-  const handleLogin = (e: React.FormEvent) => {
+  const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (loginAdmin(adminUser, adminPass)) {
+    const ok = await loginAdmin(adminUser, adminPass);
+    if (ok) {
       setLoginError(null);
       setAdminUser("");
       setAdminPass("");
@@ -594,15 +599,18 @@ export default function AdminFacebookStudioPage() {
             const dewBadge = match.dew_intelligence?.status_badge || "DRY CONDITIONS";
             const dewPct = Number(match.dew_intelligence?.chase_equity_boost_pct ?? (match.dew_factor || 0.35) * 8.5).toFixed(1);
             const p0A = Number(match.p0_pre_match ?? match.p_team_a ?? 50);
-            const p0B = Math.round((100 - (match.format === "TEST" ? Number(match.p_draw ?? 0) : 0) - p0A) * 10) / 10;
+            const p0DrawRaw = match.format === "TEST" ? Number((match as any).stage3_frozen?.p0_draw ?? match.p_draw ?? 0) : 0;
+            const p0Draw = match.format === "TEST" ? Math.min(Math.max(0, 100 - p0A), Math.max(0, p0DrawRaw)) : 0;
+            const p0B = Math.max(0, Math.round((100 - p0Draw - p0A) * 10) / 10);
             const curInn = Number(match.current_innings || 1);
             let resolvedInn1Team = match.innings_1_team_id;
             if (!resolvedInn1Team && match.toss_winner_id && match.toss_decision) {
               const td = String(match.toss_decision).toLowerCase();
+              const tossBat = td === "bat" || td === "batting";
               resolvedInn1Team =
                 match.toss_winner_id === match.team_a_id
-                  ? td === "bat" ? match.team_a_id : match.team_b_id
-                  : td === "bat" ? match.team_b_id : match.team_a_id;
+                  ? tossBat ? match.team_a_id : match.team_b_id
+                  : tossBat ? match.team_b_id : match.team_a_id;
             }
             const inn1IsB = (resolvedInn1Team || match.team_a_id) === match.team_b_id;
             const inn1Short = inn1IsB ? metaB.short : metaA.short;
@@ -643,10 +651,11 @@ export default function AdminFacebookStudioPage() {
             const bat1Bias = Math.round(Number(rawBat1) * 100);
             const chaseBias = 100 - bat1Bias;
             const dewMultVal = Number(match.dew_intelligence?.dew_factor_calibrated ?? match.dew_factor ?? venue?.dew_factor ?? 0.35);
-            const adaptA = Number(match.team_a_country_pitch_adaptability || 88.7);
-            const adaptB = Number(match.team_b_country_pitch_adaptability || 97.3);
+            const adaptA = Number(match.team_a_country_pitch_adaptability || 75.0);
+            const adaptB = Number(match.team_b_country_pitch_adaptability || 75.0);
             const adaptA12m = Math.round(Number(match.team_a_country_pitch_adaptability_details?.recent_1yr_score ?? adaptA));
             const adaptB12m = Math.round(Number(match.team_b_country_pitch_adaptability_details?.recent_1yr_score ?? adaptB));
+            const isMatchLive = match.state === "LIVE_BALL_BY_BALL" || match.state === "COMPLETED";
 
             const scoreSummary =
               match.current_innings === 2 && match.innings_1_score != null
@@ -691,10 +700,11 @@ export default function AdminFacebookStudioPage() {
                 ctx.fillText(locText, w - 56, 82, 480);
                 ctx.textAlign = "left";
 
-                // Pill badges row
+                // Pill badges row (clamped to remaining right margin so pills never overflow card border)
                 const drawPill = (x: number, y: number, text: string, bgHex: string, borderHex: string, textHex: string) => {
                   ctx.font = "bold 18px monospace";
-                  const tw = Math.min(ctx.measureText(text).width + 24, w - 112);
+                  const maxAvail = Math.max(60, w - 56 - x);
+                  const tw = Math.min(ctx.measureText(text).width + 24, maxAvail);
                   ctx.fillStyle = bgHex;
                   roundRect(ctx, x, y, tw, 36, 12);
                   ctx.fill();
@@ -702,14 +712,16 @@ export default function AdminFacebookStudioPage() {
                   ctx.lineWidth = 1.5;
                   ctx.stroke();
                   ctx.fillStyle = textHex;
-                  ctx.fillText(text, x + 12, y + 24, tw - 24);
+                  ctx.fillText(text, x + 12, y + 24, Math.max(24, tw - 24));
                   return x + tw + 10;
                 };
                 let px = 56;
-                px = drawPill(px, 104, "🔴 LIVE IN-PLAY", "rgba(225,29,72,0.28)", "#fb7185", "#fecdd3");
+                px = drawPill(px, 104, isMatchLive ? "🔴 LIVE IN-PLAY" : "🔮 PRE-MATCH LOCKED", isMatchLive ? "rgba(225,29,72,0.28)" : "rgba(16,185,129,0.25)", isMatchLive ? "#fb7185" : "#34d399", isMatchLive ? "#fecdd3" : "#a7f3d0");
                 px = drawPill(px, 104, String(match.format), "rgba(99,102,241,0.25)", "#818cf8", "#e0e7ff");
                 px = drawPill(px, 104, `⚡ PITCH: ${pitchType}`, "rgba(245,158,11,0.22)", "#fbbf24", "#fde68a");
-                drawPill(px, 104, `💧 ${dewBadge} (+${dewPct}%)`, "rgba(14,165,233,0.22)", "#38bdf8", "#bae6fd");
+                if (w - 56 - px >= 110) {
+                  drawPill(px, 104, `💧 ${dewBadge} (+${dewPct}%)`, "rgba(14,165,233,0.22)", "#38bdf8", "#bae6fd");
+                }
 
                 // Series Name
                 ctx.fillStyle = "#ffffff";
@@ -830,16 +842,24 @@ export default function AdminFacebookStudioPage() {
                 ctx.fillText(`WPA: ${Number(match.last_wpa_swing || 0) >= 0 ? "+" : ""}${Number(match.last_wpa_swing || 0).toFixed(1)}%`, w - 84, 706, 190);
                 ctx.textAlign = "left";
 
-                // Red/Yellow Win Prob Bar + Labels above bar
+                // Red/Draw/Yellow Win Prob Bar + Labels above bar
                 const barX = 84, barY = 768, barW = w - 168, barH = 26;
+                const liveDrawPct = match.format === "TEST" ? Math.max(0, Number(match.p_draw || 0)) : 0;
                 ctx.fillStyle = "#fca5a5";
                 ctx.font = "bold 20px monospace";
                 ctx.fillText(`${metaA.short} ${match.p_team_a}%`, barX, barY - 12, 240);
+                if (liveDrawPct > 0) {
+                  ctx.textAlign = "center";
+                  ctx.fillStyle = "#cbd5e1";
+                  ctx.fillText(`DRAW ${liveDrawPct}%`, barX + barW / 2, barY - 12, 200);
+                }
                 ctx.textAlign = "right";
                 ctx.fillStyle = "#fde047";
                 ctx.fillText(`${metaB.short} ${match.p_team_b}%`, barX + barW, barY - 12, 240);
                 ctx.textAlign = "left";
-                const splitW = Math.max(0, Math.min(barW, (Number(match.p_team_a) / 100) * barW));
+                const splitA = Math.max(0, Math.min(barW, (Number(match.p_team_a || 0) / 100) * barW));
+                const splitDraw = Math.max(0, Math.min(barW - splitA, (liveDrawPct / 100) * barW));
+                const splitB = Math.max(0, barW - splitA - splitDraw);
                 ctx.fillStyle = "#1e293b";
                 roundRect(ctx, barX, barY, barW, barH, 13);
                 ctx.fill();
@@ -847,9 +867,13 @@ export default function AdminFacebookStudioPage() {
                 roundRect(ctx, barX, barY, barW, barH, 13);
                 ctx.clip();
                 ctx.fillStyle = "#ef4444";
-                ctx.fillRect(barX, barY, splitW, barH);
+                ctx.fillRect(barX, barY, splitA, barH);
+                if (splitDraw > 0) {
+                  ctx.fillStyle = "#64748b";
+                  ctx.fillRect(barX + splitA, barY, splitDraw, barH);
+                }
                 ctx.fillStyle = "#facc15";
-                ctx.fillRect(barX + splitW, barY, barW - splitW, barH);
+                ctx.fillRect(barX + splitA + splitDraw, barY, splitB, barH);
                 ctx.restore();
 
                 // Venue Pitch Split + Footer
@@ -1173,7 +1197,7 @@ export default function AdminFacebookStudioPage() {
                 <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
                   {/* CARD 1: SQUARE LIVE MATCH FB POST CARD */}
                   <div className="flex flex-col gap-3">
-                    <div className="relative aspect-square rounded-3xl bg-gradient-to-br from-[#0b132b] via-[#111c3a] to-[#1e1035] border border-cyan-400/50 p-5 flex flex-col justify-between shadow-[0_0_32px_rgba(34,211,238,0.16)] overflow-hidden">
+                    <div className="relative min-h-[430px] rounded-3xl bg-gradient-to-br from-[#0b132b] via-[#111c3a] to-[#1e1035] border border-cyan-400/50 p-5 flex flex-col justify-between gap-3 shadow-[0_0_32px_rgba(34,211,238,0.16)] overflow-hidden">
                       <div className="absolute top-0 left-0 right-0 h-1.5 bg-gradient-to-r from-rose-500 via-amber-400 to-cyan-400" />
                       <div className="space-y-2 pt-1">
                         <div className="flex items-center justify-between gap-2 text-[10px] font-black uppercase tracking-wider">
@@ -1181,7 +1205,9 @@ export default function AdminFacebookStudioPage() {
                           <span className="text-slate-300">{match.venue_city || match.venue_name} • {dateStr}</span>
                         </div>
                         <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-mono font-bold">
-                          <span className="px-2 py-0.5 rounded-full bg-rose-600/30 text-rose-200 border border-rose-400/70">🔴 LIVE IN-PLAY</span>
+                          <span className={`px-2 py-0.5 rounded-full border ${isMatchLive ? "bg-rose-600/30 text-rose-200 border-rose-400/70" : "bg-emerald-600/25 text-emerald-200 border-emerald-400/70"}`}>
+                            {isMatchLive ? "🔴 LIVE IN-PLAY" : "🔮 PRE-MATCH XI LOCKED"}
+                          </span>
                           <span className="px-2 py-0.5 rounded bg-indigo-500/25 text-indigo-200 border border-indigo-400/60">{match.format}</span>
                           <span className="px-2 py-0.5 rounded bg-amber-500/20 text-amber-200 border border-amber-400/60">⚡ PITCH: {pitchType}</span>
                           <span className="px-2 py-0.5 rounded bg-sky-500/20 text-sky-200 border border-sky-400/60">💧 {dewBadge} (+{dewPct}%)</span>
@@ -1210,9 +1236,9 @@ export default function AdminFacebookStudioPage() {
                             <span className="text-white">{metaA.short} {p0A}% | {metaB.short} {p0B}% • Toss {match.delta_toss_shift || 0}%</span>
                           </div>
                           <div className="p-2 rounded-xl bg-rose-950/45 border border-rose-500/40">
-                            <span className="text-rose-300 font-bold block">Stage 4 • Live (In-Play)</span>
+                            <span className="text-rose-300 font-bold block">{isMatchLive ? "Stage 4 • Live (In-Play)" : "Stage 4 • Pre-Play Standby"}</span>
                             <span className="text-white block">{metaA.short} {match.p_team_a}% | {metaB.short} {match.p_team_b}%</span>
-                            {curInn === 1 && (
+                            {isMatchLive && curInn === 1 && (
                               <span className="text-yellow-300 font-bold block">{inn1Short} 1st Bat Proj: ~{liveFirstBatProj}</span>
                             )}
                           </div>
@@ -1228,6 +1254,7 @@ export default function AdminFacebookStudioPage() {
                       <div className="p-3 rounded-2xl bg-slate-950/85 border border-cyan-500/30 space-y-1.5 text-[11px] font-mono">
                         <div className="text-rose-300 font-bold font-sans text-xs">
                           {(() => {
+                            if (!isMatchLive) return "Playing XI & Venue Locked • Awaiting First Ball";
                             const rawSt = String(match.match_status_text || "").trim();
                             if (!rawSt || rawSt.toLowerCase() === scoreSummary.toLowerCase() || (needRuns === null && rawSt.includes(`${match.current_score}/${match.current_wickets}`))) {
                               return needRuns !== null ? `${batName} need ${needRuns} runs in ${ballsRem} balls` : `${batName} Batting • Innings ${match.current_innings || 1}`;
@@ -1237,23 +1264,31 @@ export default function AdminFacebookStudioPage() {
                         </div>
                         <div className="flex items-center justify-between text-white font-bold">
                           <span>
-                            {match.current_innings === 2 && match.innings_1_score != null
+                            {!isMatchLive
+                              ? `Stage 3 1st Inn Par: ${metaA.short} ~${s3A} | ${metaB.short} ~${s3B}`
+                              : match.current_innings === 2 && match.innings_1_score != null
                               ? `${inn1Short} ${match.innings_1_score}/${match.innings_1_wickets ?? 0} • ${batShort} ${match.current_score}/${match.current_wickets} (${match.current_overs}.${match.current_balls} ov)`
                               : `${batName}: ${match.current_score}/${match.current_wickets} (${match.current_overs}.${match.current_balls} ov)`}
                           </span>
                         </div>
                         <div className="flex items-center justify-between text-[10px] text-slate-300">
-                          <span>{bowlName} Bowling</span>
-                          <span>{match.target_runs ? `Target: ${match.target_runs} • Need ${needRuns} off ${ballsRem} balls • CRR: ${crr}` : `CRR: ${crr}`}</span>
+                          <span>{isMatchLive ? `${bowlName} Bowling` : "Toss & Pitch Ready"}</span>
+                          <span>{isMatchLive ? (match.target_runs ? `Target: ${match.target_runs} • Need ${needRuns} off ${ballsRem} balls • CRR: ${crr}` : `CRR: ${crr}`) : `Deck: ${pitchType.toUpperCase()}`}</span>
                           <span className="text-amber-300">WPA: {Number(match.last_wpa_swing || 0) >= 0 ? "+" : ""}{Number(match.last_wpa_swing || 0).toFixed(1)}%</span>
                         </div>
                         <div className="space-y-1 pt-0.5">
                           <div className="flex items-center justify-between text-[10px] font-mono font-black">
                             <span className="text-red-300">{metaA.short} {match.p_team_a}%</span>
+                            {match.format === "TEST" && Number(match.p_draw || 0) > 0 && (
+                              <span className="text-slate-300">DRAW {match.p_draw}%</span>
+                            )}
                             <span className="text-yellow-300">{metaB.short} {match.p_team_b}%</span>
                           </div>
                           <div className="w-full h-2.5 rounded-full bg-slate-800 overflow-hidden flex">
                             <div className="bg-gradient-to-r from-red-500 to-rose-400 h-full" style={{ width: `${match.p_team_a}%` }} />
+                            {match.format === "TEST" && Number(match.p_draw || 0) > 0 && (
+                              <div className="bg-slate-500 h-full" style={{ width: `${match.p_draw}%` }} />
+                            )}
                             <div className="bg-gradient-to-r from-amber-400 to-yellow-300 h-full" style={{ width: `${match.p_team_b}%` }} />
                           </div>
                         </div>

@@ -1,8 +1,11 @@
 import os
 import asyncio
+import logging
 import aiosqlite
 from pathlib import Path
 from contextlib import asynccontextmanager
+
+logger = logging.getLogger("cricoracle.db")
 
 DB_PATH = Path(__file__).parent.parent / "cricoracle.db"
 SCHEMA_PATH = Path(__file__).parent / "schema.sql"
@@ -121,6 +124,63 @@ async def init_db():
         await add_col("players", "cricsheet_id", "TEXT DEFAULT NULL")
         await add_col("players", "render_id", "TEXT DEFAULT NULL")
 
+        # Deduplicate legacy duplicate (match_id, player_id) rows before enforcing UNIQUE index
+        await conn.execute("""
+            DELETE FROM match_squads
+            WHERE id NOT IN (
+                SELECT id FROM (
+                    SELECT id,
+                           ROW_NUMBER() OVER (
+                               PARTITION BY match_id, player_id
+                               ORDER BY is_confirmed_xi DESC, COALESCE(balls_faced, 0) DESC, COALESCE(overs_bowled, 0) DESC, id DESC
+                           ) AS rn
+                    FROM match_squads
+                ) WHERE rn = 1
+            )
+        """)
+        await conn.execute("""
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_match_squads_match_player
+                ON match_squads(match_id, player_id)
+        """)
+
+        # Deduplicate legacy bloated player_aliases rows and prevent future duplicates
+        await conn.execute("""
+            DELETE FROM player_aliases
+            WHERE id NOT IN (
+                SELECT MIN(id) FROM player_aliases GROUP BY cricsheet_id, LOWER(alias)
+            )
+        """)
+        await conn.execute("""
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_player_aliases_unique
+                ON player_aliases(cricsheet_id, LOWER(alias))
+        """)
+
+        await conn.execute("""
+            CREATE TABLE IF NOT EXISTS model_learning_logs (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                match_id TEXT NOT NULL,
+                format TEXT NOT NULL,
+                team_a_id TEXT NOT NULL,
+                team_b_id TEXT NOT NULL,
+                winning_team_id TEXT,
+                p0_pred_a REAL NOT NULL,
+                actual_outcome_a REAL NOT NULL,
+                brier_score REAL NOT NULL,
+                log_loss REAL NOT NULL,
+                elo_shift_a REAL NOT NULL,
+                team_a_elo_before REAL NOT NULL,
+                team_a_elo_after REAL NOT NULL,
+                team_b_elo_before REAL NOT NULL,
+                team_b_elo_after REAL NOT NULL,
+                players_updated_count INTEGER DEFAULT 0,
+                venue_id TEXT,
+                venue_par_before REAL,
+                venue_par_after REAL,
+                learning_summary TEXT,
+                created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+            )
+        """)
+
         await conn.execute("""
             CREATE TABLE IF NOT EXISTS team_recent_results (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -168,10 +228,10 @@ async def init_db():
               )
         """)).fetchall()
         for mid_c, pa_raw, pb_raw, pd_raw, sd_raw, _, _ in corrupt_test_rows:
-            c_a = float(pa_raw or 50.0)
-            c_b = float(pb_raw or 50.0)
-            c_d = float(pd_raw or 0.0)
-            s_day = int(sd_raw or 1)
+            c_a = float(pa_raw) if pa_raw is not None else 50.0
+            c_b = float(pb_raw) if pb_raw is not None else 50.0
+            c_d = float(pd_raw) if pd_raw is not None else 0.0
+            s_day = int(sd_raw) if sd_raw is not None else 1
             # Early days cannot inherit 0.0 stub or the 39.4% Day-4 close draw placeholder
             if c_d <= 0.0 or (s_day <= 2 and abs(c_d - 39.4) < 0.2):
                 c_d = 18.2

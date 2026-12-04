@@ -219,12 +219,12 @@ def detect_live_restrictions_and_dls(match_data: Dict[str, Any]) -> Dict[str, An
         )
         dls_diff = int(s2) - int(dls_par)
 
-        # Check if match has concluded officially via DLS
-        # Case 1: Match explicitly announced as won by DLS method
-        # Case 2: >= 20 overs bowled in ODI, rain stopped play, and match cannot resume
-        is_completed_dls_text = any(k in combined_status for k in ["won by", "dls method", "india won by 4 runs"])
+        # Check if match has concluded officially via DLS (strictly require explicit DLS mention, never normal "won by")
+        is_completed_dls_text = any(k in combined_status for k in ["dls method", "(dls)", "(d/l)", "d/l method", "duckworth-lewis"]) and any(
+            k in combined_status for k in ["won by", "won the match", "match tied", "tied"]
+        )
         
-        if is_completed_dls_text or (min_overs_reached and is_rain_stopped and (overs_lost >= 15.0 or "match over" in combined_status or "match over" in combined_status or match_data.get("state") == "COMPLETED")):
+        if is_completed_dls_text or (min_overs_reached and is_rain_stopped and (overs_lost >= 15.0 or "match over" in combined_status or match_data.get("state") == "COMPLETED")):
             is_officially_concluded = True
             chasing_team_id = match_data.get("innings_2_team_id") or match_data.get("team_b_id")
             defending_team_id = match_data.get("innings_1_team_id") or match_data.get("team_a_id")
@@ -287,12 +287,15 @@ def calculate_winwiz_live_probability(
     fmt = str(match_data.get("format") or "ODI").upper()
     restrictions = detect_live_restrictions_and_dls(match_data)
 
-    # 1. If officially concluded by DLS or ICC rules, winner has 100% win equity
+    # 1. If officially concluded by DLS or ICC rules, winner has 100% win equity (tie -> 50/50)
     if restrictions["is_officially_concluded"]:
         win_id = restrictions["winning_team_id"]
         team_a_id = match_data.get("team_a_id")
-        p_a = 100.0 if win_id == team_a_id else 0.0
-        p_b = 100.0 - p_a
+        if win_id is None:
+            p_a, p_b = 50.0, 50.0
+        else:
+            p_a = 100.0 if win_id == team_a_id else 0.0
+            p_b = 100.0 - p_a
         return {
             "p_team_a": p_a,
             "p_team_b": p_b,
@@ -352,8 +355,21 @@ def calculate_winwiz_live_probability(
             pitch_label = "Flat Track (Placid batting deck, consistent bounce)"
 
         # Days / overs remaining
-        d_start = float(match_data.get("day_start_overs") or (67.2 if stumps_day == 2 else ((stumps_day - 1) * 90.0 if stumps_day > 2 else 0.0)))
-        ov_today = max(0.0, float(cur_ov) - d_start)
+        if match_data.get("day_start_overs") is not None:
+            ov_today = max(0.0, min(90.0, float(cur_ov) - float(match_data["day_start_overs"])))
+        elif stumps_day == 1:
+            ov_today = min(90.0, float(cur_ov))
+        elif cur_inn == 1:
+            ov_today = max(0.0, min(90.0, float(cur_ov) - (stumps_day - 1) * 90.0))
+        else:
+            prior_ov = (
+                float(match_data.get("innings_1_overs") or (s1 / 3.3 if s1 > 0 else 0.0))
+                + (float(match_data.get("innings_2_overs") or (s2 / 3.2 if s2 > 0 else 0.0)) if cur_inn >= 3 else 0.0)
+                + (float(match_data.get("innings_3_overs") or (s3 / 3.2 if s3 > 0 else 0.0)) if cur_inn >= 4 else 0.0)
+            )
+            tot_el = prior_ov + float(cur_ov)
+            prior_days_ov = (stumps_day - 1) * 90.0
+            ov_today = min(90.0, tot_el - prior_days_ov) if tot_el > prior_days_ov else min(90.0, float(cur_ov) % 90.0)
         rem_today = 0.0 if is_stumps else max(0.0, 90.0 - ov_today)
         days_left = max(0, 5 - stumps_day)
         overs_left = round(days_left * 90.0 + rem_today, 1)
@@ -403,9 +419,16 @@ def calculate_winwiz_live_probability(
             p_b = p_chase if chasing_is_team_b else p_defend
             p_a = round(decisive - p_b, 1)
         else:
-            p_a = float(match_data["p_team_a"]) if match_data.get("p_team_a") is not None else 50.0
-            p_b = float(match_data["p_team_b"]) if match_data.get("p_team_b") is not None else 50.0
-            p_draw = float(match_data["p_draw"]) if match_data.get("p_draw") is not None else 10.0
+            p_draw = round(max(0.0, min(95.0, float(match_data["p_draw"]) if match_data.get("p_draw") is not None else p_draw)), 1)
+            dec_rem = max(0.0, 100.0 - p_draw)
+            raw_a = float(match_data["p_team_a"]) if match_data.get("p_team_a") is not None else round(dec_rem * 0.5, 1)
+            raw_b = float(match_data["p_team_b"]) if match_data.get("p_team_b") is not None else round(dec_rem - raw_a, 1)
+            denom = raw_a + raw_b
+            if abs((raw_a + raw_b + p_draw) - 100.0) > 0.2:
+                p_a = round(dec_rem * (raw_a / denom), 1) if denom > 0 else round(dec_rem * 0.5, 1)
+                p_b = round(max(0.0, 100.0 - p_draw - p_a), 1)
+            else:
+                p_a, p_b = round(raw_a, 1), round(raw_b, 1)
 
         return {
             "p_team_a": p_a,
@@ -442,8 +465,8 @@ def calculate_winwiz_live_probability(
 
     # Bowler quota impact: under rain restrictions, top bowlers have limited overs
     max_quota = restrictions["bowler_quotas"]["max_quota_per_bowler"]
-    # If bowler quota is restricted (e.g. 7 overs in 35 ov match), death overs bowler fatigue is mitigated
-    quota_compression_factor = max(0.80, min(1.15, max_quota / 10.0))
+    std_quota = 4.0 if fmt in ("T20", "T20I") else 10.0
+    quota_compression_factor = max(0.80, min(1.15, max_quota / std_quota))
 
     # Surface hazard adjustment
     pitch_type = (live_pitch_type or "green").lower()
@@ -462,9 +485,9 @@ def calculate_winwiz_live_probability(
     dew_shift = (dew_f * (2.2 if fmt in ["T20", "T20I"] else 1.5)) if has_dew else 0.0
 
     if cur_inn == 2:
-        # Chase equity
+        # Chase equity (clamped exponent prevents OverflowError on high-RRR blowouts)
         z = (0.28 * diff) + (0.045 * r_rem_pct) - (0.42 * (rrr - crr) * quota_compression_factor) - (0.35 * (7 - wkts_left) * wicket_hazard_weight) + dew_shift
-        # If India is 113/7 (26 ov) chasing 135 (Par 109, diff = +4):
+        z = max(-20.0, min(20.0, z))
         p_chase = 1.0 / (1.0 + math.exp(-z))
         p_chasing_team = round(max(2.0, min(98.0, p_chase * 100.0)), 1)
         p_defending_team = round(100.0 - p_chasing_team, 1)
@@ -474,6 +497,7 @@ def calculate_winwiz_live_probability(
     else:
         # 1st innings par differential
         z = (0.08 * (crr - 5.5)) + (0.02 * r_rem_pct) - (0.15 * (10 - wkts_left) * wicket_hazard_weight)
+        z = max(-20.0, min(20.0, z))
         p_bat = round(max(15.0, min(85.0, (1.0 / (1.0 + math.exp(-z))) * 100.0)), 1)
         p_bowl = round(100.0 - p_bat, 1)
 

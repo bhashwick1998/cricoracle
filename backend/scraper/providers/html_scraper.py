@@ -113,12 +113,13 @@ class HtmlScraper:
                         elif "t20" in t_lower or "twenty20" in t_lower:
                             extracted["format"] = "T20I"
 
-                        # Extract teams from title (e.g. "IND vs AUS" or "India vs Australia")
-                        match_vs = re.search(r"([A-Za-z]+)\s+vs\s+([A-Za-z]+)", extracted["title"], re.IGNORECASE)
+                        # Extract multi-word teams from title (e.g. "New Zealand vs South Africa" -> "NZ", "SA")
+                        match_vs = re.search(r"([A-Za-z][A-Za-z\s]+?)\s+vs\.?\s+([A-Za-z][A-Za-z\s]+?)(?:\s*[,|\-–]|$)", extracted["title"], re.IGNORECASE)
                         if match_vs:
-                            t1, t2 = match_vs.group(1).upper()[:3], match_vs.group(2).upper()[:3]
-                            extracted["team_a"] = t1
-                            extracted["team_b"] = t2
+                            from .failover_scraper import normalize_team_code
+                            raw_t1, raw_t2 = match_vs.group(1).strip(), match_vs.group(2).strip()
+                            extracted["team_a"] = normalize_team_code(raw_t1) or raw_t1.upper()[:3]
+                            extracted["team_b"] = normalize_team_code(raw_t2) or raw_t2.upper()[:3]
 
                     # Check for Toss mentions
                     text = soup.get_text()

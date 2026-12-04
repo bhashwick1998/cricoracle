@@ -180,6 +180,38 @@ def _resolve_winning_team_from_text(
     return None, None
 
 
+def _resolve_chasing_team_id(match: Dict[str, Any], t_a_id: str, t_b_id: str, cur_inn: int) -> str:
+    """Resolves the active batting/chasing team reliably even when SQLite rows lack batting_team_id."""
+    explicit = match.get("batting_team_id")
+    if explicit in (t_a_id, t_b_id):
+        return explicit
+    inn_team = match.get(f"innings_{cur_inn}_team_id")
+    if inn_team in (t_a_id, t_b_id):
+        return inn_team
+    if cur_inn == 2:
+        inn1_team = match.get("innings_1_team_id")
+        if inn1_team == t_a_id:
+            return t_b_id
+        if inn1_team == t_b_id:
+            return t_a_id
+        toss_w = match.get("toss_winner_id")
+        toss_d = str(match.get("toss_decision") or "").strip().lower()
+        if toss_w in (t_a_id, t_b_id) and toss_d:
+            toss_bat = toss_d in ("bat", "batting", "bat first")
+            inn1_from_toss = toss_w if toss_bat else (t_b_id if toss_w == t_a_id else t_a_id)
+            return t_b_id if inn1_from_toss == t_a_id else t_a_id
+    elif cur_inn == 4:
+        inn3_team = match.get("innings_3_team_id")
+        if inn3_team == t_a_id:
+            return t_b_id
+        if inn3_team == t_b_id:
+            return t_a_id
+        inn2_team = match.get("innings_2_team_id")
+        if inn2_team in (t_a_id, t_b_id):
+            return inn2_team
+    return t_b_id
+
+
 def evaluate_match_completion(match: Dict[str, Any]) -> Dict[str, Any]:
     """
     Evaluates whether a match is officially completed according to official ICC rules.
@@ -201,12 +233,26 @@ def evaluate_match_completion(match: Dict[str, Any]) -> Dict[str, Any]:
     series_name = str(match.get("series_name") or "").lower()
     mid_low = str(match.get("id") or "").lower()
 
+    has_win_phrase = any(k in combined_status for k in ("won by", "won the match", "win by", "wins by", "take the game by", "takes the game by"))
+    is_abandoned_status = any(k in combined_status for k in ("abandoned", "no result", "called off")) and not has_win_phrase
     has_explicit_conclusion = any(k in combined_status for k in _CONCLUSION_PHRASES)
 
     # Guard -1: If match is already marked COMPLETED in state or status explicitly declares winner/result
     if state == "COMPLETED" or has_explicit_conclusion:
-        is_tie = "tied" in combined_status or "tie" in combined_status
-        is_draw = "drawn" in combined_status or "draw" in combined_status
+        if is_abandoned_status:
+            abandon_desc = match.get("result_description") or match.get("match_status_text") or match.get("last_event_description") or "Match Abandoned - No Result"
+            return {
+                "is_completed": True,
+                "result_description": abandon_desc,
+                "winning_team_id": None,
+                "winning_team_name": None,
+                "margin": "No Result",
+                "is_tie": False,
+                "is_draw": False,
+                "is_abandoned": True,
+            }
+        is_tie = bool(re.search(r"\b(?:tied|tie)\b", combined_status))
+        is_draw = bool(re.search(r"\b(?:drawn|draw)\b", combined_status))
         t_a_id = match.get("team_a_id", "Team A")
         t_b_id = match.get("team_b_id", "Team B")
         t_a_name = match.get("team_a_name") or match.get("team_a_short") or t_a_id
@@ -350,24 +396,18 @@ def evaluate_match_completion(match: Dict[str, Any]) -> Dict[str, Any]:
 
     # Check for explicit official completion keywords in status or event text
     if any(k in combined_status for k in ["won by", "won the match", "match tied", "match drawn", "dls method"]):
-        is_tie = "tied" in combined_status
-        is_draw = "drawn" in combined_status
-        # Resolve winning team accurately
+        is_tie = bool(re.search(r"\b(?:tied|tie)\b", combined_status))
+        is_draw = bool(re.search(r"\b(?:drawn|draw)\b", combined_status))
+        # Resolve winning team accurately using word boundaries
         win_id = None
         win_name = None
         if not (is_tie or is_draw):
-            if any(k in combined_status for k in [t_a_name.lower(), t_a_id.lower(), f"{t_a_id.lower()} won", f"{t_a_name.lower()} won", f"{t_a_name.lower()} win"]):
-                win_id = t_a_id
-                win_name = t_a_name
-            elif any(k in combined_status for k in [t_b_name.lower(), t_b_id.lower(), f"{t_b_id.lower()} won", f"{t_b_name.lower()} won", f"{t_b_name.lower()} win"]):
-                win_id = t_b_id
-                win_name = t_b_name
-            elif (float(match["p_team_a"]) if match.get("p_team_a") is not None else 0.0) > 50:
-                win_id = t_a_id
-                win_name = t_a_name
-            else:
-                win_id = t_b_id
-                win_name = t_b_name
+            win_id, win_name = _resolve_winning_team_from_text(combined_status, t_a_id, t_a_name, t_b_id, t_b_name)
+            if not win_id:
+                if (float(match["p_team_a"]) if match.get("p_team_a") is not None else 0.0) > 50:
+                    win_id, win_name = t_a_id, t_a_name
+                elif (float(match["p_team_b"]) if match.get("p_team_b") is not None else 0.0) > 50:
+                    win_id, win_name = t_b_id, t_b_name
 
         official_desc = match.get("match_status_text") if any(k in match_status for k in ["won by", "drawn", "tied", "called off", "dls method"]) else match.get("last_event_description")
         return {
@@ -386,8 +426,8 @@ def evaluate_match_completion(match: Dict[str, Any]) -> Dict[str, Any]:
         par_val = match.get("dls_par_score")
         if par_val is not None:
             diff = cur_score - int(par_val)
-            chasing_id = match.get("innings_2_team_id") or t_b_id
-            defending_id = match.get("innings_1_team_id") or t_a_id
+            chasing_id = _resolve_chasing_team_id(match, t_a_id, t_b_id, cur_inn)
+            defending_id = t_a_id if chasing_id == t_b_id else t_b_id
             chasing_name = t_b_name if chasing_id == t_b_id else t_a_name
             defending_name = t_a_name if defending_id == t_a_id else t_b_name
 
@@ -455,8 +495,8 @@ def evaluate_match_completion(match: Dict[str, Any]) -> Dict[str, Any]:
         # Match only ends in 2nd innings
         if cur_inn >= 2 and target_runs is not None:
             target = int(target_runs)
-            # Determine batting (chasing) team and bowling (defending) team
-            batting_team_id = match.get("batting_team_id") or t_b_id
+            # Determine batting (chasing) team and bowling (defending) team accurately
+            batting_team_id = _resolve_chasing_team_id(match, t_a_id, t_b_id, cur_inn)
             bowling_team_id = t_a_id if batting_team_id == t_b_id else t_b_id
             batting_team_name = t_b_name if batting_team_id == t_b_id else t_a_name
             bowling_team_name = t_a_name if bowling_team_id == t_a_id else t_b_name
@@ -573,9 +613,10 @@ def evaluate_match_completion(match: Dict[str, Any]) -> Dict[str, Any]:
 
                     # If 2nd innings reached target
                     if cur_inn >= 2 and target_runs is not None:
+                        _chasing_id_d = _resolve_chasing_team_id(match, t_a_id, t_b_id, cur_inn)
                         if cur_score >= int(target_runs):
                             w_left = max(0, 10 - cur_wkts)
-                            b_id = match.get("batting_team_id") or t_b_id
+                            b_id = _chasing_id_d
                             b_name = t_b_name if b_id == t_b_id else t_a_name
                             return {
                                 "is_completed": True,
@@ -587,7 +628,7 @@ def evaluate_match_completion(match: Dict[str, Any]) -> Dict[str, Any]:
                                 "is_draw": False
                             }
                         elif cur_wkts >= 10 or cur_overs >= scheduled_overs:
-                            d_id = t_a_id if (match.get("batting_team_id") or t_b_id) == t_b_id else t_b_id
+                            d_id = t_a_id if _chasing_id_d == t_b_id else t_b_id
                             d_name = t_a_name if d_id == t_a_id else t_b_name
                             d_runs = max(1, int(target_runs) - 1 - cur_score)
                             return {
@@ -601,7 +642,7 @@ def evaluate_match_completion(match: Dict[str, Any]) -> Dict[str, Any]:
                             }
                         elif cur_overs >= min_dls_overs and match.get("dls_par_score") is not None:
                             dls_diff = cur_score - int(match["dls_par_score"])
-                            b_id = match.get("batting_team_id") or t_b_id
+                            b_id = _chasing_id_d
                             d_id = t_a_id if b_id == t_b_id else t_b_id
                             if dls_diff > 0:
                                 return {
@@ -687,7 +728,7 @@ def evaluate_match_completion(match: Dict[str, Any]) -> Dict[str, Any]:
         # Case B: Test match concludes in 4th innings upon target reached or all out
         if cur_inn == 4 and target_runs is not None:
             target = int(target_runs)
-            batting_team_id = match.get("batting_team_id") or t_b_id
+            batting_team_id = _resolve_chasing_team_id(match, t_a_id, t_b_id, 4)
             bowling_team_id = t_a_id if batting_team_id == t_b_id else t_b_id
             batting_team_name = t_b_name if batting_team_id == t_b_id else t_a_name
             bowling_team_name = t_a_name if bowling_team_id == t_a_id else t_b_name

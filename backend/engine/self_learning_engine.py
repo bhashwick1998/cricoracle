@@ -10,6 +10,7 @@ Provides autonomous post-match online learning across 4 core feedback loops:
 """
 
 import math
+import re
 import logging
 from typing import Dict, Any, List, Optional
 from datetime import datetime
@@ -116,15 +117,28 @@ async def process_completed_match_learning(
                 "team_b_name": team_b.get("name"),
                 "state": "COMPLETED",
             })
+            if comp_eval.get("is_abandoned"):
+                return {
+                    "status": "skipped_abandoned",
+                    "match_id": match_id,
+                    "reason": "Abandoned / No Result match excluded from Elo and calibration updates",
+                }
             resolved_winner = comp_eval.get("winning_team_id")
             if not is_draw_or_tie:
                 desc_c = str(comp_eval.get("result_description") or "").lower()
-                is_draw_or_tie = any(k in desc_c for k in ("draw", "drawn", "tied", "tie"))
+                is_draw_or_tie = bool(comp_eval.get("is_tie") or comp_eval.get("is_draw") or re.search(r"\b(?:draw|drawn|tied|tie)\b", desc_c))
         except Exception:
             resolved_winner = None
 
-    ta_tokens = [tok.lower() for tok in (team_a_id, team_a.get("short_name"), team_a.get("name")) if tok]
-    tb_tokens = [tok.lower() for tok in (team_b_id, team_b.get("short_name"), team_b.get("name")) if tok]
+    if any(k in status_text for k in ("abandoned", "no result", "called off")) and not any(k in status_text for k in ("won by", "won the match")):
+        return {
+            "status": "skipped_abandoned",
+            "match_id": match_id,
+            "reason": "Abandoned / No Result match excluded from Elo and calibration updates",
+        }
+
+    ta_tokens = sorted({tok.lower() for tok in (team_a_id, team_a.get("short_name"), team_a.get("name")) if tok}, key=len, reverse=True)
+    tb_tokens = sorted({tok.lower() for tok in (team_b_id, team_b.get("short_name"), team_b.get("name")) if tok}, key=len, reverse=True)
     if not resolved_winner and not is_draw_or_tie:
         if match.get("p_team_a") == 100.0:
             resolved_winner = team_a_id
@@ -132,10 +146,21 @@ async def process_completed_match_learning(
             resolved_winner = team_b_id
         elif match.get("p_draw") == 100.0:
             is_draw_or_tie = True
-        elif any(tok in status_text for tok in ta_tokens) and "won" in status_text:
-            resolved_winner = team_a_id
-        elif any(tok in status_text for tok in tb_tokens) and "won" in status_text:
-            resolved_winner = team_b_id
+        elif "won" in status_text:
+            from .cricket_rules import _resolve_winning_team_from_text
+            w_txt_id, _ = _resolve_winning_team_from_text(
+                status_text,
+                team_a_id,
+                str(team_a.get("name") or team_a_id),
+                team_b_id,
+                str(team_b.get("name") or team_b_id),
+            )
+            if w_txt_id:
+                resolved_winner = w_txt_id
+            elif any(re.search(rf"\b{re.escape(tok)}\b", status_text) for tok in ta_tokens) and not any(re.search(rf"\b{re.escape(tok)}\b", status_text) for tok in tb_tokens):
+                resolved_winner = team_a_id
+            elif any(re.search(rf"\b{re.escape(tok)}\b", status_text) for tok in tb_tokens) and not any(re.search(rf"\b{re.escape(tok)}\b", status_text) for tok in ta_tokens):
+                resolved_winner = team_b_id
         elif target_val:
             team_a_batting = (match.get("innings_1_team_id") != team_a_id) if cur_inn == 2 else (match.get("innings_1_team_id") == team_a_id)
             if cur_score >= target_val:
@@ -171,9 +196,11 @@ async def process_completed_match_learning(
     k_factor = round(base_k * stake_multiplier, 2)
 
     venue_region = (venue.get("region_cluster") or "sena").lower()
-    venue_country = (venue.get("country") or "").lower()
-    team_a_is_host = (team_a.get("name", "").lower() in venue_country) or (venue_country in team_a.get("name", "").lower())
-    team_b_is_host = (team_b.get("name", "").lower() in venue_country) or (venue_country in team_b.get("name", "").lower())
+    venue_country = str(venue.get("country") or "").strip().lower()
+    ta_name_l = str(team_a.get("name") or "").strip().lower()
+    tb_name_l = str(team_b.get("name") or "").strip().lower()
+    team_a_is_host = bool(venue_country and ta_name_l and (ta_name_l in venue_country or venue_country in ta_name_l))
+    team_b_is_host = bool(venue_country and tb_name_l and (tb_name_l in venue_country or venue_country in tb_name_l))
 
     # Select condition-specific Elo rating
     def get_team_elo(tm, is_host):
@@ -231,8 +258,9 @@ async def process_completed_match_learning(
         bowl_stats = [dict(r) for r in await bowl_cur.fetchall()]
 
     players_updated = 0
+    is_t20_format = ("T20" in fmt)
 
-    # Update Batters
+    # Update Batters (only update t20_* rate columns for T20/T20I so ODI/TEST data never corrupts T20 priors)
     for b in bat_stats:
         p_id = b["striker_id"]
         async with db_conn.execute("SELECT * FROM players WHERE id = ?", (p_id,)) as p_c:
@@ -240,32 +268,32 @@ async def process_completed_match_learning(
             if p_row:
                 p = dict(p_row)
                 prev_bf = int(p.get("intl_balls_faced") or 100)
-                prev_sr = float(p.get("t20_batting_sr") or 125.0)
-                prev_avg = float(p.get("t20_batting_avg") or 25.0)
-
                 m_balls = b["balls"]
-                m_runs = b["runs"]
-                m_outs = max(0, b["dismissals"])
-
-                # Online Bayesian updating of career stats
                 new_bf = prev_bf + m_balls
-                prev_total_runs = (prev_sr / 100.0) * prev_bf
-                new_sr = round(((prev_total_runs + m_runs) / max(1, new_bf)) * 100.0, 2)
-
-                prev_est_outs = max(1.0, prev_total_runs / max(1.0, prev_avg))
-                new_avg = round((prev_total_runs + m_runs) / max(1.0, prev_est_outs + m_outs), 2)
-
-                await db_conn.execute("""
-                    UPDATE players SET
-                        intl_balls_faced = ?,
-                        t20_batting_sr = ?,
-                        t20_batting_avg = ?,
-                        is_debutant = 0
-                    WHERE id = ?
-                """, (new_bf, new_sr, new_avg, p_id))
+                if is_t20_format:
+                    prev_sr = float(p.get("t20_batting_sr") or 125.0)
+                    prev_avg = float(p.get("t20_batting_avg") or 25.0)
+                    m_runs = b["runs"]
+                    m_outs = max(0, b["dismissals"])
+                    prev_total_runs = (prev_sr / 100.0) * prev_bf
+                    new_sr = round(((prev_total_runs + m_runs) / max(1, new_bf)) * 100.0, 2)
+                    prev_est_outs = max(1.0, prev_total_runs / max(1.0, prev_avg))
+                    new_avg = round((prev_total_runs + m_runs) / max(1.0, prev_est_outs + m_outs), 2)
+                    await db_conn.execute("""
+                        UPDATE players SET
+                            intl_balls_faced = ?,
+                            t20_batting_sr = ?,
+                            t20_batting_avg = ?,
+                            is_debutant = 0
+                        WHERE id = ?
+                    """, (new_bf, new_sr, new_avg, p_id))
+                else:
+                    await db_conn.execute("""
+                        UPDATE players SET intl_balls_faced = ?, is_debutant = 0 WHERE id = ?
+                    """, (new_bf, p_id))
                 players_updated += 1
 
-    # Update Bowlers
+    # Update Bowlers (only update t20_* economy/SR columns for T20/T20I)
     for bw in bowl_stats:
         p_id = bw["bowler_id"]
         async with db_conn.execute("SELECT * FROM players WHERE id = ?", (p_id,)) as p_c:
@@ -273,28 +301,29 @@ async def process_completed_match_learning(
             if p_row:
                 p = dict(p_row)
                 prev_bb = int(p.get("intl_balls_bowled") or 100)
-                prev_econ = float(p.get("t20_economy") or 7.8)
-                prev_bsr = float(p.get("t20_bowling_sr") or 18.0)
-
                 m_balls = bw["balls"]
-                m_runs = bw["runs_conceded"]
-                m_wkts = bw["wickets_taken"]
-
                 new_bb = prev_bb + m_balls
-                prev_runs_conceded = (prev_econ / 6.0) * prev_bb
-                new_econ = round(((prev_runs_conceded + m_runs) / (new_bb / 6.0)), 2) if new_bb > 0 else prev_econ
-
-                prev_est_wkts = max(1.0, prev_bb / max(1.0, prev_bsr))
-                new_bsr = round(new_bb / max(1.0, prev_est_wkts + m_wkts), 2)
-
-                await db_conn.execute("""
-                    UPDATE players SET
-                        intl_balls_bowled = ?,
-                        t20_economy = ?,
-                        t20_bowling_sr = ?,
-                        is_debutant = 0
-                    WHERE id = ?
-                """, (new_bb, new_econ, new_bsr, p_id))
+                if is_t20_format:
+                    prev_econ = float(p.get("t20_economy") or 7.8)
+                    prev_bsr = float(p.get("t20_bowling_sr") or 18.0)
+                    m_runs = bw["runs_conceded"]
+                    m_wkts = bw["wickets_taken"]
+                    prev_runs_conceded = (prev_econ / 6.0) * prev_bb
+                    new_econ = round(((prev_runs_conceded + m_runs) / (new_bb / 6.0)), 2) if new_bb > 0 else prev_econ
+                    prev_est_wkts = max(1.0, prev_bb / max(1.0, prev_bsr))
+                    new_bsr = round(new_bb / max(1.0, prev_est_wkts + m_wkts), 2)
+                    await db_conn.execute("""
+                        UPDATE players SET
+                            intl_balls_bowled = ?,
+                            t20_economy = ?,
+                            t20_bowling_sr = ?,
+                            is_debutant = 0
+                        WHERE id = ?
+                    """, (new_bb, new_econ, new_bsr, p_id))
+                else:
+                    await db_conn.execute("""
+                        UPDATE players SET intl_balls_bowled = ?, is_debutant = 0 WHERE id = ?
+                    """, (new_bb, p_id))
                 players_updated += 1
 
     # --- FEEDBACK LOOP 4: Continuous Venue Intelligence Learning ---

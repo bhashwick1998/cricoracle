@@ -326,6 +326,10 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
   };
 
   const handleUpdateWeather = async (condition: string, rainProb: number, oversLost: number) => {
+    if (!isAdmin) {
+      setWeatherFeedback("Admin sign-in is required to apply live weather simulations.");
+      return;
+    }
     setWeatherSimLoading(true);
     setWeatherFeedback(null);
     try {
@@ -338,6 +342,10 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
           overs_lost: oversLost
         })
       });
+      if (res.status === 401) {
+        setWeatherFeedback("Admin authentication required to run weather simulations.");
+        return;
+      }
       const json = await res.json();
       if (json.status === "ok") {
         setWeatherFeedback(`Weather simulated: ${json.weather_report?.condition} (${oversLost} ov lost). Recalculated match probabilities!`);
@@ -417,7 +425,7 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
   };
 
   const fetchMatchDetail = async (silent = false, forceFull = false) => {
-    if (isFetchingRef.current) return;
+    if (isFetchingRef.current && !forceFull) return;
     if (wakeRetryRef.current.timer) {
       clearTimeout(wakeRetryRef.current.timer);
       wakeRetryRef.current.timer = null;
@@ -425,12 +433,13 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
     isFetchingRef.current = true;
     let shouldReloadFullAfterLive = false;
     let keepWakingWait = false;
+    let controller: AbortController | null = null;
 
     try {
       if (abortControllerRef.current) {
         abortControllerRef.current.abort();
       }
-      const controller = new AbortController();
+      controller = new AbortController();
       abortControllerRef.current = controller;
 
       const liveOnly = !forceFull && hasLoadedFullRef.current;
@@ -441,10 +450,12 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
       if (!res.ok && primaryUrl !== endpointPath) {
         res = await fetch(endpointPath, { signal: controller.signal });
       }
+      if (abortControllerRef.current !== controller) return;
       if (res.ok) {
         setWakingBackend(false);
         wakeRetryRef.current.attempts = 0;
         const json = await res.json();
+        if (abortControllerRef.current !== controller) return;
         const nextState = json?.match?.state || null;
 
         if (liveOnly) {
@@ -503,19 +514,25 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
         }
       }
     } finally {
-      isFetchingRef.current = false;
-      if (!keepWakingWait) {
-        setLoading(false);
-      }
-      if (shouldReloadFullAfterLive) {
-        fetchMatchDetail(true, true);
+      if (controller && abortControllerRef.current === controller) {
+        isFetchingRef.current = false;
+        if (!keepWakingWait) {
+          setLoading(false);
+        }
+        if (shouldReloadFullAfterLive) {
+          fetchMatchDetail(true, true);
+        }
       }
     }
   };
 
   useEffect(() => {
+    setLoading(true);
+    setData(null);
     hasLoadedFullRef.current = false;
+    hasInitializedTabsRef.current = false;
     loadedStateRef.current = null;
+    isFetchingRef.current = false;
     wakeRetryRef.current.disposed = false;
     wakeRetryRef.current.attempts = 0;
     fetchMatchDetail(false, true);
@@ -597,7 +614,11 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
       if (typeof document !== "undefined") {
         document.removeEventListener("visibilitychange", onVisibilityChange);
       }
-      if (abortControllerRef.current) abortControllerRef.current.abort();
+      if (abortControllerRef.current) {
+        abortControllerRef.current.abort();
+        abortControllerRef.current = null;
+      }
+      isFetchingRef.current = false;
       if (socket) socket.close();
     };
   }, [id]);
@@ -740,11 +761,12 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
   const isTest = match.format === "TEST";
   const pDrawVal = isTest ? Number(match.p_draw ?? 0.0) : 0.0;
   const p0PriorA = Number(match.p0_pre_match ?? (match.p_team_a ?? 50.0));
-  const p0PriorDraw = isTest ? 15.0 : 0.0;
-  const p0PriorB = Math.round((100.0 - p0PriorA - p0PriorDraw) * 10) / 10;
+  const rawP0Draw = isTest ? Number((match as any).stage3_frozen?.p0_draw ?? match.p_draw ?? 15.0) : 0.0;
+  const p0PriorDraw = isTest ? Math.min(Math.max(0.0, 100.0 - p0PriorA), Math.max(0.0, rawP0Draw)) : 0.0;
+  const p0PriorB = Math.max(0.0, Math.round((100.0 - p0PriorA - p0PriorDraw) * 10) / 10);
 
   const currentPA = Number(match.p_team_a ?? 50.0);
-  const currentPB = match.p_team_b !== undefined ? Number(match.p_team_b) : Math.round((100.0 - pDrawVal - currentPA) * 10) / 10;
+  const currentPB = match.p_team_b !== undefined ? Number(match.p_team_b) : Math.max(0.0, Math.round((100.0 - pDrawVal - currentPA) * 10) / 10);
 
   const wormData = deliveries.map((d: any, idx: number) => {
     let pTeamAVal = Number(d.p_team_a_after ?? match.p_team_a ?? 50.0);
@@ -756,7 +778,7 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
     if (isLegacyFraction) pTeamAVal = Math.round(pTeamAVal * 1000) / 10;
     else pTeamAVal = Math.round(pTeamAVal * 10) / 10;
 
-    const innPrefix = d.innings === 2 ? "Inn 2" : "Inn 1";
+    const innPrefix = `Inn ${Number(d.innings || 1)}`;
     const dDrawVal = isTest ? (d.p_draw !== undefined ? Number(d.p_draw) : pDrawVal) : 0.0;
 
     // Use backend-calibrated p_team_b_after or compute with strict non-negative clamping
@@ -1191,8 +1213,8 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
                       const inn2Team = inn1Team === metaA ? metaB : metaA;
                       return (
                         <span>
-                          {inn1Team.short} {match.innings_1_score}/{match.innings_1_wickets || 10} • {inn2Team.short} {match.innings_2_score}/{match.innings_2_wickets || 10}
-                          {match.format === "TEST" && (match as any).innings_3_score ? ` • ${inn1Team.short} ${(match as any).innings_3_score}/${(match as any).innings_3_wickets ?? 2}` : ""}
+                          {inn1Team.short} {match.innings_1_score}/{match.innings_1_wickets ?? 0} • {inn2Team.short} {match.innings_2_score}/{match.innings_2_wickets ?? 0}
+                          {match.format === "TEST" && (match as any).innings_3_score != null ? ` • ${inn1Team.short} ${(match as any).innings_3_score}/${(match as any).innings_3_wickets ?? 0}` : ""}
                         </span>
                       );
                     })() : (
@@ -1504,7 +1526,7 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
                   </span>
                 </div>
                 <div className="text-2xl font-black text-white font-mono-numbers">
-                  {match.p0_pre_match ?? match.p_team_a}% <span className="text-sm font-bold text-slate-400">vs {Math.round((100 - (match.p0_pre_match ?? match.p_team_a))*10)/10}%</span>
+                  {p0PriorA}% <span className="text-sm font-bold text-slate-400">vs {p0PriorB}%{isTest ? ` • ${p0PriorDraw}% Draw` : ""}</span>
                 </div>
                 <div className="text-xs text-slate-300 mt-2 font-sans leading-relaxed">
                   L2 Ridge 1st-Innings Model • 8-League T20 Franchise Priors &amp; Pure-Bowler Floors • Chronological MOV-Elo &amp; Venue RPO Diff • 7×5 Crease Duel Matrix ({match.format === "T20I" ? "4 ov max" : match.format === "ODI" ? "10 ov max" : "Test fatigue"}) • Toss Shift: Δ {match.delta_toss_shift ? (match.delta_toss_shift > 0 ? `+${match.delta_toss_shift}%` : `${match.delta_toss_shift}%`) : "0%"}
@@ -1519,17 +1541,21 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
               }`}>
                 <div className="flex items-center justify-between text-[11px] text-rose-400 font-black uppercase tracking-wider mb-2">
                   <span className="flex items-center gap-1.5">
-                    <span className="w-2 h-2 rounded-full bg-rose-500 animate-pulse" />
+                    <span className={`w-2 h-2 rounded-full ${match.state === "LIVE_BALL_BY_BALL" ? "bg-rose-500 animate-pulse" : "bg-slate-500"}`} />
                     Stage 4 • Live In-Play Engine
                   </span>
                   <span className={`text-[10px] px-2 py-0.5 rounded border font-mono ${
-                    match.is_stumps ? "bg-indigo-950 text-indigo-300 border-indigo-800" : "bg-rose-950 text-rose-300 border-rose-800"
+                    match.is_stumps
+                      ? "bg-indigo-950 text-indigo-300 border-indigo-800"
+                      : match.state === "LIVE_BALL_BY_BALL"
+                      ? "bg-rose-950 text-rose-300 border-rose-800"
+                      : "bg-slate-900 text-slate-400 border-slate-700"
                   }`}>
-                    {match.is_stumps ? "Stumps Frozen" : match.state === "COMPLETED" ? "Concluded" : "Ball-by-Ball Live"}
+                    {match.is_stumps ? "Stumps Frozen" : match.state === "COMPLETED" ? "Concluded" : match.state === "LIVE_BALL_BY_BALL" ? "Ball-by-Ball Live" : "Awaiting First Ball"}
                   </span>
                 </div>
                 <div className="text-2xl font-black text-white font-mono-numbers">
-                  {match.p_team_a}% <span className="text-sm font-bold text-slate-400">vs {match.p_team_b}%{match.format === "TEST" ? ` • ${match.p_draw}% Draw` : ""}</span>
+                  {currentPA}% <span className="text-sm font-bold text-slate-400">vs {currentPB}%{isTest ? ` • ${pDrawVal}% Draw` : ""}</span>
                 </div>
                 <div className="text-xs text-slate-300 mt-2 font-sans leading-relaxed">
                   Micro Multinomial In-Play Telemetry • Live Resource Tanks (Bat: {match.batting_tank_pct ?? 100}% | Bowl: {match.bowling_tank_pct ?? 100}%) • DLS Dynamic Sensitivity • Cricbuzz Commentary Sync
@@ -2019,9 +2045,13 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
                       )}
                     </div>
                     <span className="text-xs font-mono text-slate-400 whitespace-nowrap">
-                      {match.format !== "TEST" && match.current_innings === 2 ? (
-                        <span>Target: {match.target_runs || 0} • Need {Math.max(0, (match.target_runs || 0) - match.current_score)} off {Math.max(0, (match.format === "T20I" ? 120 : 300) - (Number(match.current_overs) * 6 + Number(match.current_balls)))} balls • CRR: {(Number(match.current_score) / Math.max(1, Number(match.current_overs) + Number(match.current_balls) / 6)).toFixed(2)}</span>
-                      ) : (
+                      {match.format !== "TEST" && match.current_innings === 2 ? (() => {
+                        const ovDec = Number(match.current_overs || 0) + Number(match.current_balls || 0) / 6;
+                        const crrStr = ovDec > 0 ? (Number(match.current_score || 0) / ovDec).toFixed(2) : "0.00";
+                        return (
+                          <span>Target: {match.target_runs || 0} • Need {Math.max(0, (match.target_runs || 0) - match.current_score)} off {Math.max(0, (match.format === "T20I" ? 120 : 300) - (Number(match.current_overs) * 6 + Number(match.current_balls)))} balls • CRR: {crrStr}</span>
+                        );
+                      })() : (
                         <span>Probable Range: {score_projections.current_playing_team_projection.projected_range}</span>
                       )}
                     </span>
@@ -3823,7 +3853,7 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
               {/* Live Worm Chart */}
               <div className="lg:col-span-2 p-6 rounded-3xl glass-card border border-slate-800 flex flex-col justify-between bg-[#0a0f1e]/90">
-                <div className="flex items-center justify-between mb-4">
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
                   <div>
                     <h3 className="text-sm font-bold text-white flex items-center gap-2">
                       <Activity className="w-4 h-4 text-cyan-400" />
@@ -3833,7 +3863,7 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
                       Pre-Match Prior P₀ = {match.p0_pre_match ?? match.p_team_a}% • Real-time WPA swings per delivery
                     </p>
                   </div>
-                  <div className="flex items-center gap-2.5 text-xs font-mono-numbers">
+                  <div className="flex flex-wrap items-center gap-2 text-xs font-mono-numbers">
                     <span className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-red-950/80 border border-red-700 text-red-300 font-black shadow-sm">
                       <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse"></span>
                       {metaA.short} {match.p_team_a}%
@@ -3854,8 +3884,8 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
                   </div>
                 </div>
 
-                {/* Organized Current Scores & 1st-Batting Projected Score Strip */}
-                {(() => {
+                {/* Organized Current Scores & 1st-Batting Projected Score Strip (only once match is live/completed) */}
+                {(match.state === "LIVE_BALL_BY_BALL" || match.state === "COMPLETED") && (() => {
                   const batShort = (match as any).batting_team_id === match.team_b_id ? metaB.short : metaA.short;
                   const inn1Id = (match as any).innings_1_team_id || match.team_a_id;
                   const inn1IsB = inn1Id === match.team_b_id;
@@ -3867,7 +3897,7 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
                     ? (score_projections?.four_stage_progression?.stage_4_live?.active_team_projected_final ?? match.par_score_projected ?? s3FirstBatPar)
                     : s3FirstBatPar;
                   return (
-                    <div className="mb-3 grid grid-cols-3 gap-1.5 sm:gap-2 text-[11px] sm:text-xs font-mono-numbers">
+                    <div className="mb-3 grid grid-cols-1 sm:grid-cols-3 gap-1.5 sm:gap-2 text-[11px] sm:text-xs font-mono-numbers">
                       <div className="px-2 py-1.5 sm:px-3 sm:py-2 rounded-xl bg-slate-900/80 border border-slate-800 flex flex-col sm:flex-row sm:items-center sm:justify-between min-w-0">
                         <span className="text-[9px] sm:text-[10px] uppercase font-sans font-bold text-slate-400 truncate">Current Score</span>
                         <span className="font-black text-white truncate">
@@ -4126,12 +4156,12 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px] font-mono">
                     {[
-                      { axis: "Power vs Spearhead", sVal: Math.min(99, Math.round(Number(active_striker?.powerplay_batting_rating || 78))), bVal: Math.min(99, Math.round(Number(active_bowler?.powerplay_bowling_rating || 82))) },
-                      { axis: "Phase Clutch Rating", sVal: Math.min(99, Math.round(Number(active_striker?.death_batting_rating || 74))), bVal: Math.min(99, Math.round(Number(active_bowler?.death_bowling_rating || 76))) },
-                      { axis: "Pitch Deck Adaptability", sVal: Math.min(99, Math.round(Number(active_striker?.pitch_fit ? (active_striker.pitch_fit > 1.5 ? active_striker.pitch_fit : active_striker.pitch_fit * 100) : 82))), bVal: Math.min(99, Math.round(Number(active_bowler?.pitch_fit ? (active_bowler.pitch_fit > 1.5 ? active_bowler.pitch_fit : active_bowler.pitch_fit * 100) : 84))) },
-                      { axis: "Pace / Spin Suitability", sVal: Math.min(99, Math.round(Number(active_striker?.pace_sr ? active_striker.pace_sr * 0.58 : 80))), bVal: Math.min(99, Math.round(Number((9.5 - Number(active_bowler?.overall_econ || 7.5)) * 12 + 50))) },
-                      { axis: "Settledness vs Wicket Threat", sVal: Math.min(99, Math.round(Number(active_striker?.balls_faced || 12) * 2.2 + 45)), bVal: Math.min(99, Math.round(Number(active_bowler?.bowling_sr ? (30.0 - active_bowler.bowling_sr) * 2.5 + 50 : 78))) },
-                      { axis: "Boundary Hazard vs Dot Pressure", sVal: Math.min(99, Math.round(Number(next_ball_distribution?.four || 0.16) * 350)), bVal: Math.min(99, Math.round(Number(next_ball_distribution?.dot || 0.44) * 100)) }
+                      { axis: "Power vs Spearhead", sVal: Math.max(0, Math.min(99, Math.round(Number(active_striker?.powerplay_batting_rating || 78)))), bVal: Math.max(0, Math.min(99, Math.round(Number(active_bowler?.powerplay_bowling_rating || 82)))) },
+                      { axis: "Phase Clutch Rating", sVal: Math.max(0, Math.min(99, Math.round(Number(active_striker?.death_batting_rating || 74)))), bVal: Math.max(0, Math.min(99, Math.round(Number(active_bowler?.death_bowling_rating || 76)))) },
+                      { axis: "Pitch Deck Adaptability", sVal: Math.max(0, Math.min(99, Math.round(Number(active_striker?.pitch_fit ? (active_striker.pitch_fit > 1.5 ? active_striker.pitch_fit : active_striker.pitch_fit * 100) : 82)))), bVal: Math.max(0, Math.min(99, Math.round(Number(active_bowler?.pitch_fit ? (active_bowler.pitch_fit > 1.5 ? active_bowler.pitch_fit : active_bowler.pitch_fit * 100) : 84)))) },
+                      { axis: "Pace / Spin Suitability", sVal: Math.max(0, Math.min(99, Math.round(Number(active_striker?.pace_sr ? active_striker.pace_sr * 0.58 : 80)))), bVal: Math.max(0, Math.min(99, Math.round(Number((9.5 - Number(active_bowler?.overall_econ || 7.5)) * 12 + 50)))) },
+                      { axis: "Settledness vs Wicket Threat", sVal: Math.max(0, Math.min(99, Math.round(Number(active_striker?.balls_faced || 12) * 2.2 + 45))), bVal: Math.max(0, Math.min(99, Math.round(Number(active_bowler?.bowling_sr ? (30.0 - active_bowler.bowling_sr) * 2.5 + 50 : 78)))) },
+                      { axis: "Boundary Hazard vs Dot Pressure", sVal: Math.max(0, Math.min(99, Math.round(Number(next_ball_distribution?.four || 0.16) * 350))), bVal: Math.max(0, Math.min(99, Math.round(Number(next_ball_distribution?.dot || 0.44) * 100))) }
                     ].map((item, idx) => (
                       <div key={idx} className="p-2 rounded-xl bg-slate-950/80 border border-slate-800/80 space-y-1">
                         <div className="flex justify-between text-[10px]">
@@ -4148,32 +4178,41 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
                     ))}
                   </div>
 
-                  {/* Pre-Rain DLS Par Target Indicator */}
-                  {match.current_innings === 2 && match.target_runs && (
-                    <div className="mt-3 p-2.5 rounded-xl bg-blue-950/60 border border-blue-800/80 flex items-center justify-between text-xs font-mono">
-                      <div className="flex items-center gap-2">
-                        <CloudRain className="w-4 h-4 text-cyan-400 animate-bounce" />
-                        <div>
-                          <span className="text-[10px] uppercase font-bold text-cyan-300 block font-sans">
-                            Pre-Rain DLS Par Target Indicator
-                          </span>
-                          <span className="text-xs text-white">
-                            Current: <strong>{match.current_score}/{match.current_wickets}</strong> ({match.current_overs} ov) • Par: <strong>{Math.round(match.target_runs * Math.min(1.0, (match.current_overs / (match.format === 'ODI' ? 50 : 20))))}</strong> runs
-                          </span>
+                  {/* Authentic DLS Par (when computed by backend) or Chase Run-Rate Pace Reference */}
+                  {match.format !== "TEST" && match.current_innings === 2 && match.target_runs && (() => {
+                    const realDlsPar = (match as any).dls_par_score ?? score_projections?.current_playing_team_projection?.dls_par_score ?? null;
+                    const maxOvRef = match.format === "ODI" ? 50 : 20;
+                    const curOvDec = Number(match.current_overs || 0) + Number(match.current_balls || 0) / 6;
+                    const refPar = realDlsPar != null
+                      ? Math.round(Number(realDlsPar))
+                      : Math.round(Number(match.target_runs) * Math.min(1.0, curOvDec / maxOvRef));
+                    const parDiff = Number(match.current_score || 0) - refPar;
+                    return (
+                      <div className="mt-3 p-2.5 rounded-xl bg-blue-950/60 border border-blue-800/80 flex flex-wrap items-center justify-between gap-2 text-xs font-mono">
+                        <div className="flex items-center gap-2">
+                          <CloudRain className="w-4 h-4 text-cyan-400" />
+                          <div>
+                            <span className="text-[10px] uppercase font-bold text-cyan-300 block font-sans">
+                              {realDlsPar != null ? "Official DLS Par Target Indicator" : "Linear Chase Pace Reference (Non-DLS)"}
+                            </span>
+                            <span className="text-xs text-white">
+                              Current: <strong>{match.current_score}/{match.current_wickets}</strong> ({match.current_overs}.{match.current_balls || 0} ov) • {realDlsPar != null ? "DLS Par" : "Pace Ref"}: <strong>{refPar}</strong> runs
+                            </span>
+                          </div>
                         </div>
+                        <span className={`px-2.5 py-1 rounded-lg text-[10px] font-black border uppercase ${
+                          parDiff >= 0
+                            ? "bg-emerald-950 text-emerald-300 border-emerald-800"
+                            : "bg-rose-950 text-rose-300 border-rose-800"
+                        }`}>
+                          {parDiff >= 0
+                            ? `Ahead by +${parDiff} runs`
+                            : `Behind by ${Math.abs(parDiff)} runs`
+                          }
+                        </span>
                       </div>
-                      <span className={`px-2.5 py-1 rounded-lg text-[10px] font-black border uppercase ${
-                        (match.current_score - Math.round(match.target_runs * Math.min(1.0, (match.current_overs / (match.format === 'ODI' ? 50 : 20))))) >= 0
-                          ? "bg-emerald-950 text-emerald-300 border-emerald-800"
-                          : "bg-rose-950 text-rose-300 border-rose-800"
-                      }`}>
-                        {(match.current_score - Math.round(match.target_runs * Math.min(1.0, (match.current_overs / (match.format === 'ODI' ? 50 : 20))))) >= 0
-                          ? `Ahead by +${match.current_score - Math.round(match.target_runs * Math.min(1.0, (match.current_overs / (match.format === 'ODI' ? 50 : 20))))} runs`
-                          : `Behind by ${Math.abs(match.current_score - Math.round(match.target_runs * Math.min(1.0, (match.current_overs / (match.format === 'ODI' ? 50 : 20)))))} runs`
-                        }
-                      </span>
-                    </div>
-                  )}
+                    );
+                  })()}
                 </div>
               </div>
 
@@ -4670,7 +4709,7 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
                             }`}
                           >
                             <span>{inn1Team.flag}</span>
-                            <span>{inn1Team.short} 1st Inn (Closed {s1}/{(match as any).innings_1_wickets || 10})</span>
+                            <span>{inn1Team.short} 1st Inn (Closed {s1}/{(match as any).innings_1_wickets ?? 10}{(match as any).innings_1_declared ? "d" : ""})</span>
                             <span className="text-[9px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700 font-mono">
                               {s1}r
                             </span>
@@ -4685,9 +4724,9 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
                             }`}
                           >
                             <span>{inn2Team.flag}</span>
-                            <span>{inn2Team.short} 1st Inn (Closed {s2}/{(match as any).innings_2_wickets || 9}d)</span>
+                            <span>{inn2Team.short} 1st Inn (Closed {s2}/{(match as any).innings_2_wickets ?? 10}{(match as any).innings_2_declared ? "d" : ""})</span>
                             <span className="text-[9px] px-1.5 py-0.5 rounded bg-amber-950 text-amber-200 border border-amber-700 font-mono">
-                              {s2}r • Led by {s2 - s1}r
+                              {s2}r • {s2 >= s1 ? `Led by ${s2 - s1}r` : `Trailed by ${s1 - s2}r`}
                             </span>
                           </button>
 
@@ -5517,23 +5556,31 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
               );
               const isStumpsClose = Boolean((match as any).is_stumps) || (match.match_status_text || "").toLowerCase().includes("stumps");
               const nextDayNum = Math.min(5, radarDay + 1);
-              const daysRemaining = isStumpsClose ? Math.max(0, 5 - radarDay) : Math.max(0, 5 - radarDay);
-              const oversRemMatch = isStumpsClose 
-                ? daysRemaining * 90 
-                : Math.max(0, 90 - ((match.current_overs || 0) % 90)) + (Math.max(0, 4 - radarDay) * 90);
+              const daysRemaining = Math.max(0, 5 - radarDay);
+              const backendTotalRem = (match as any).total_match_overs_remaining;
+              const oversRemMatch = backendTotalRem != null && Number(backendTotalRem) >= 0
+                ? Math.round(Number(backendTotalRem))
+                : isStumpsClose
+                ? daysRemaining * 90
+                : Math.max(0, 90 - ((Number(match.current_overs) || 0) % 90)) + (daysRemaining * 90);
               const daysLabel = isStumpsClose
-                ? (radarDay === 4 ? "Day 5" : radarDay === 3 ? "Days 4, 5" : `Days ${radarDay + 1} - 5`)
+                ? (radarDay === 4 ? "Day 5" : radarDay === 3 ? "Days 4, 5" : `Days ${Math.min(5, radarDay + 1)} - 5`)
                 : (radarDay === 4 ? "Across Day 4, 5" : `Across Days ${radarDay} - 5`);
               
               const activeDrawProb = Number(match.p_draw ?? 39.4);
               const decisionProb = (100 - activeDrawProb).toFixed(1);
 
               const wktsToTake = match.current_innings === 3 
-                ? Math.max(1, 10 - (match.current_wickets || 2))
-                : (match.current_innings === 4 ? Math.max(1, 10 - (match.current_wickets || 0)) : 10);
+                ? Math.max(1, 10 - Number(match.current_wickets ?? 0))
+                : (match.current_innings === 4 ? Math.max(1, 10 - Number(match.current_wickets ?? 0)) : 10);
               const rpoPerWkt = (oversRemMatch / wktsToTake).toFixed(1);
+              const batTeamRadar = (match as any).batting_team_id === match.team_b_id ? metaB : metaA;
+              const s1Radar = Number((match as any).innings_1_score || 0);
+              const s2Radar = Number((match as any).innings_2_score || 0);
+              const s3Radar = Number(match.current_score || 0);
+              const inn3LeadDiff = (s1Radar + s3Radar) - s2Radar;
               const trailLeadText = match.current_innings === 3
-                ? `${wktsToTake} wickets required to dismiss New Zealand (currently trailing by 233 runs)`
+                ? `${wktsToTake} wickets required to dismiss ${batTeamRadar.name} (${inn3LeadDiff >= 0 ? `currently leading by ${inn3LeadDiff} runs` : `currently trailing by ${Math.abs(inn3LeadDiff)} runs`})`
                 : `${wktsToTake} wickets required between both sides`;
 
               // Calibrated 5-day draw risk progression based on current day
@@ -5551,9 +5598,25 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
                 }
               });
 
+              const radarTempC =
+                weather_report?.weather_metrics?.temperature_c ??
+                weather_report?.temperature_c ??
+                weather_report?.temp_c ??
+                (match as any).temperature_c;
+              const radarHumidity =
+                weather_report?.weather_metrics?.humidity_pct ??
+                weather_report?.humidity_pct ??
+                weather_report?.humidity ??
+                (match as any).humidity_pct;
+              const radarDewVal =
+                dew_intel?.dew_factor_calibrated ??
+                dew_intel?.dew_factor ??
+                weather_report?.weather_metrics?.dew_factor ??
+                (match as any).dew_factor;
+
               return (
                 <div className="p-6 rounded-3xl glass-card border border-indigo-900/60 bg-[#0a0f1e]/90 shadow-2xl space-y-4">
-                  <div className="flex items-center justify-between">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
                       <h4 className="text-sm font-black text-white flex items-center gap-2">
                         <Umbrella className="w-4 h-4 text-indigo-400" />
@@ -5574,10 +5637,10 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
                         Day {radarDay} {isStumpsClose ? "(Stumps • Close of Play)" : "(Current Session)"}
                       </span>
                       <span className="text-lg font-bold text-white mt-1 block">
-                        {weather_report?.temp_c ? `${weather_report.temp_c}°C` : "21.5°C"} • {weather_report?.humidity ? `${weather_report.humidity}% RH` : "62% RH"}
+                        {radarTempC != null ? `${Number(radarTempC).toFixed(1)}°C` : "21.5°C"} • {radarHumidity != null ? `${Math.round(Number(radarHumidity))}% RH` : "62% RH"}
                       </span>
                       <span className="text-[10px] text-emerald-400 font-sans mt-0.5 block">
-                        Dew Factor: {dew_intel?.dew_factor ? Number(dew_intel.dew_factor).toFixed(2) : "0.05"} (Negligible)
+                        Dew Factor: {radarDewVal != null ? Number(radarDewVal).toFixed(2) : "0.05"} ({Number(radarDewVal || 0) >= 0.3 ? "Active" : "Low"})
                       </span>
                     </div>
 
@@ -5832,18 +5895,19 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
               </div>
             )}
 
-            {/* LIVE WEATHER SIMULATOR CONTROL PANEL */}
+            {/* LIVE WEATHER SIMULATOR CONTROL PANEL (Admin-Only — mutates match weather via authenticated POST) */}
+            {isAdmin && (
             <div className="p-6 rounded-3xl glass-card border border-slate-800 bg-[#0a0f1e]/90 shadow-2xl">
               <div className="flex items-center justify-between mb-4">
                 <div>
                   <h4 className="text-sm font-black text-white flex items-center gap-2">
                     <Sliders className="w-4 h-4 text-cyan-400" />
-                    Live Weather Scenario Simulator
+                    Live Weather Scenario Simulator (Admin)
                   </h4>
                   <p className="text-xs text-slate-400 mt-0.5">
                     {match.format === "TEST"
-                      ? "Simulate rain delays, cloud cover spikes, and overs reductions to witness live DLS and Draw probability recalculations in real-time."
-                      : "Simulate rain delays, cloud cover spikes, and overs reductions to witness live DLS target and win equity recalculations in real-time (Draws are impossible in limited-overs)."}
+                      ? "Simulate rain delays, cloud cover spikes, and overs reductions to recalculate Test Draw probability in real time."
+                      : "Simulate rain delays, cloud cover spikes, and overs reductions to recalculate live DLS targets and win equity in real time (Draws are impossible in limited-overs)."}
                   </p>
                 </div>
                 {weatherSimLoading && (
@@ -5855,7 +5919,7 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
 
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 <button
-                  onClick={() => handleUpdateWeather("CLEAR", 10.0, match.format === "ODI" && (match.innings_1_score === 134 || match.current_score === 113) ? 3.0 : 0.0)}
+                  onClick={() => handleUpdateWeather("CLEAR", 10.0, 0.0)}
                   disabled={weatherSimLoading}
                   className="p-3 rounded-2xl bg-slate-900/90 hover:bg-emerald-950/60 border border-slate-800 hover:border-emerald-600 text-left transition group"
                 >
@@ -5863,7 +5927,7 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
                     ☀️ Clear Skies
                   </span>
                   <span className="text-[10px] text-slate-400 block mt-1">
-                    {match.format === "ODI" && (match.innings_1_score === 134 || match.current_score === 113) ? "47-Over Match • Live Chase Par (109)" : "0 Overs Lost • 10% Rain Prob"}
+                    0 Overs Lost • 10% Rain Prob
                   </span>
                 </button>
 
@@ -5876,12 +5940,12 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
                     🌦️ Passing Drizzle
                   </span>
                   <span className="text-[10px] text-slate-400 block mt-1">
-                    3 Overs Lost • 65% Rain Prob (DLS Lead +4)
+                    3 Overs Lost • 65% Rain Prob
                   </span>
                 </button>
 
                 <button
-                  onClick={() => handleUpdateWeather("HEAVY_RAIN_STOPPAGE", 90.0, match.format === "ODI" && (match.innings_1_score === 134 || match.current_score === 113) ? 3.0 : 8.0)}
+                  onClick={() => handleUpdateWeather("HEAVY_RAIN_STOPPAGE", 90.0, 8.0)}
                   disabled={weatherSimLoading}
                   className="p-3 rounded-2xl bg-slate-900/90 hover:bg-rose-950/60 border border-slate-800 hover:border-rose-600 text-left transition group"
                 >
@@ -5889,12 +5953,12 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
                     🌧️ Rain Delay
                   </span>
                   <span className="text-[10px] text-slate-400 block mt-1">
-                    {match.format === "TEST" ? "8 Overs Lost • Draw Expansion" : "Covers On • 2nd Rain Delay (Par 109)"}
+                    {match.format === "TEST" ? "8 Overs Lost • Draw Expansion" : "Covers On • 8 Overs Lost (DLS Active)"}
                   </span>
                 </button>
 
                 <button
-                  onClick={() => handleUpdateWeather("HEAVY_RAIN_STOPPAGE", 95.0, match.format === "ODI" && (match.innings_1_score === 134 || match.current_score === 113) ? 3.0 : 15.0)}
+                  onClick={() => handleUpdateWeather("HEAVY_RAIN_STOPPAGE", 95.0, 15.0)}
                   disabled={weatherSimLoading}
                   className="p-3 rounded-2xl bg-slate-900/90 hover:bg-purple-950/60 border border-slate-800 hover:border-purple-600 text-left transition group"
                 >
@@ -5904,13 +5968,12 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
                   <span className="text-[10px] text-slate-400 block mt-1">
                     {match.format === "TEST"
                       ? "15 Overs Lost • Significant Draw Boost"
-                      : ((match.current_overs || 0) >= 20 || (match.innings_2_overs || 0) >= 20)
-                        ? "Official DLS Result (≥20 ov Concluded - Won by 4 runs)"
-                        : "15 Overs Lost • DLS Shortened"}
+                      : "15 Overs Lost • Heavy DLS Reduction"}
                   </span>
                 </button>
               </div>
             </div>
+            )}
           </div>
         )}
         {activeTab === "pitch" && (
@@ -6874,7 +6937,7 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
                     <option value="">-- Choose Squad / Playing XI Player --</option>
                     {(selectedSquadTab === "team_a" ? team_a_squad : team_b_squad)
                       .map((p: any) => (
-                        <option key={p.id || p.player_id} value={p.id || p.player_id}>
+                        <option key={String(p.player_id || p.id)} value={String(p.player_id || p.id)}>
                           {p.name} ({p.is_confirmed_xi === 1 ? "Playing XI" : "Bench"} • {p.role?.replace(/_/g, " ")} • {p.bowling_style || "N/A"})
                         </option>
                       ))}
@@ -6930,7 +6993,7 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
                   autoConcussionPreview ||
                   concussionCandidates[0];
                 const replacedPlayer = (selectedSquadTab === "team_a" ? team_a_squad : team_b_squad).find(
-                  (p: any) => String(p.id || p.player_id) === String(selectedInjuredPlayerId)
+                  (p: any) => String(p.player_id || p.id) === String(selectedInjuredPlayerId)
                 );
                 const prev = activePreview?.projection_preview;
                 return activePreview && prev ? (
@@ -6989,7 +7052,7 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
                 <div className="mt-4 pt-3 border-t border-slate-800 space-y-3">
                   <div className="flex items-center justify-between text-xs">
                     <span className="font-bold text-white">
-                      Ranked Squad &amp; Bench Comparisons for {(selectedSquadTab === "team_a" ? team_a_squad : team_b_squad).find((p: any) => (p.id || p.player_id) === selectedInjuredPlayerId)?.name}:
+                      Ranked Squad &amp; Bench Comparisons for {(selectedSquadTab === "team_a" ? team_a_squad : team_b_squad).find((p: any) => String(p.player_id || p.id) === String(selectedInjuredPlayerId))?.name}:
                     </span>
                     <span className="text-slate-400 text-[11px]">
                       Threshold for Referee Approval: <strong className="text-emerald-400 font-mono">≥ 72.0% Similarity</strong>
@@ -7053,7 +7116,7 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
                               onClick={(e) => {
                                 e.stopPropagation();
                                 const tId = (selectedSquadTab === "team_a" ? match.team_a_id : match.team_b_id);
-                                handleExecuteConcussionSub(tId, selectedInjuredPlayerId, cand.candidate_id);
+                                handleExecuteConcussionSub(tId, selectedInjuredPlayerId, String(cand.candidate_id));
                               }}
                               disabled={concussionSubmitting}
                               className={`w-full py-1.5 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 shadow ${
@@ -7740,7 +7803,7 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
 
                 <div className="flex items-center gap-2">
                   <a
-                    href="http://127.0.0.1:8000/docs"
+                    href={apiUrl("/docs")}
                     target="_blank"
                     rel="noreferrer"
                     className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white text-xs font-bold transition flex items-center gap-1.5 border border-slate-700"

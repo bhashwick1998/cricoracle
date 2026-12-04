@@ -67,6 +67,9 @@ CREATE TABLE IF NOT EXISTS player_aliases (
     FOREIGN KEY(cricsheet_id) REFERENCES players(id)
 );
 
+CREATE UNIQUE INDEX IF NOT EXISTS idx_player_aliases_unique
+    ON player_aliases(cricsheet_id, LOWER(alias));
+
 CREATE TABLE IF NOT EXISTS matches (
     id TEXT PRIMARY KEY,
     series_name TEXT NOT NULL,
@@ -190,6 +193,33 @@ CREATE TABLE IF NOT EXISTS match_squads (
     pitch_fit_rating REAL DEFAULT 50.0,
     FOREIGN KEY(match_id) REFERENCES matches(id),
     FOREIGN KEY(player_id) REFERENCES players(id)
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_match_squads_match_player
+    ON match_squads(match_id, player_id);
+
+CREATE TABLE IF NOT EXISTS model_learning_logs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    match_id TEXT NOT NULL,
+    format TEXT NOT NULL,
+    team_a_id TEXT NOT NULL,
+    team_b_id TEXT NOT NULL,
+    winning_team_id TEXT,
+    p0_pred_a REAL NOT NULL,
+    actual_outcome_a REAL NOT NULL,
+    brier_score REAL NOT NULL,
+    log_loss REAL NOT NULL,
+    elo_shift_a REAL NOT NULL,
+    team_a_elo_before REAL NOT NULL,
+    team_a_elo_after REAL NOT NULL,
+    team_b_elo_before REAL NOT NULL,
+    team_b_elo_after REAL NOT NULL,
+    players_updated_count INTEGER DEFAULT 0,
+    venue_id TEXT,
+    venue_par_before REAL,
+    venue_par_after REAL,
+    learning_summary TEXT,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP
 );
 
 CREATE TABLE IF NOT EXISTS match_deliveries (

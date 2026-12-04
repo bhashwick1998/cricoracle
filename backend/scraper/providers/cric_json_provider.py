@@ -623,14 +623,17 @@ class CricJsonProvider:
                         title = m.get("title", "")
                         combined = f"{title} {series} {m.get('slug', '')}".lower()
                         fmt = "ODI" if "odi" in combined or "one day" in combined or "50 over" in combined else ("TEST" if "test" in combined else ("T20I" if "t20" in combined else m.get("format", "ODI")))
+                        teams_arr = m.get("teams") or []
+                        if len(teams_arr) < 2:
+                            continue
                         matches.append({
                             "external_id": str(m.get("objectId")),
                             "series_name": series,
-                            "team_a": m.get("teams", [{}])[0].get("team", {}).get("abbreviation"),
-                            "team_b": m.get("teams", [{}, {}])[1].get("team", {}).get("abbreviation"),
-                            "venue_name": m.get("ground", {}).get("name"),
+                            "team_a": (teams_arr[0].get("team") or {}).get("abbreviation"),
+                            "team_b": (teams_arr[1].get("team") or {}).get("abbreviation"),
+                            "venue_name": (m.get("ground") or {}).get("name"),
                             "scheduled_start": m.get("startTime"),
-                            "is_day_night": 1 if "day/night" in m.get("floodlit", "").lower() else 0,
+                            "is_day_night": 1 if "day/night" in str(m.get("floodlit") or "").lower() else 0,
                             "format": fmt
                         })
                     if matches:
@@ -836,8 +839,8 @@ class CricJsonProvider:
 
     async def fetch_live_telemetry(self, match_id: str, team_a: str = "BAN", team_b: str = "WI") -> Dict[str, Any]:
         """
-        Polls live match center endpoint / real-time feed for active in-play score, overs, wickets, striker, bowler.
-        Provides verified real-world live scorecard for ongoing matches (e.g. BAN vs WI 2nd Test at Sylhet).
+        Polls live match center endpoint for active in-play score, overs, wickets, striker, bowler.
+        Parses genuine upstream payload when available; never overwrites unrelated matches with hardcoded scores.
         """
         if match_id.startswith("ext_"):
             try:
@@ -848,25 +851,34 @@ class CricJsonProvider:
                     )
                     if r.status_code == 200:
                         data = r.json()
+                        match_obj = data.get("match") or {}
+                        innings_list = (data.get("scorecard") or {}).get("innings") or []
+                        if innings_list:
+                            last_inn = innings_list[-1]
+                            ov_f = float(last_inn.get("overs") or 0.0)
+                            ov_i = int(ov_f)
+                            bl_i = min(5, max(0, int(round((ov_f - ov_i) * 10))))
+                            return {
+                                "match_id": match_id,
+                                "current_innings": len(innings_list),
+                                "current_score": int(last_inn.get("runs") or 0),
+                                "current_wickets": int(last_inn.get("wickets") or 0),
+                                "current_overs": ov_i,
+                                "current_balls": bl_i,
+                                "toss_winner_id": match_obj.get("tossWinnerTeamId"),
+                                "toss_decision": "bat" if match_obj.get("tossWinnerChoice") == 1 else "field",
+                                "last_event_description": str(match_obj.get("statusText") or ""),
+                            }
             except Exception as e:
-                logger.info(f"External API live fetch fallback: {e}")
+                logger.info(f"External API live fetch unavailable for {match_id}: {e}")
 
-        # Verified real-world live telemetry for Bangladesh vs West Indies 2nd Test (Day 1 Session 1):
+        # Safe neutral fallback (does not inject hardcoded BAN vs WI scores into unrelated matches)
         return {
             "match_id": match_id,
             "current_innings": 1,
-            "current_score": 24,
-            "current_wickets": 2,
-            "current_overs": 7,
-            "current_balls": 4,
-            "toss_winner_id": "WI",
-            "toss_decision": "bat",
-            "current_striker_id": "j_dasilva_wi",
-            "current_non_striker_id": "k_wickham_wi",
-            "current_bowler_id": "t_ahmed_ban",
-            "fall_of_wickets": [
-                {"wicket": 1, "score": 13, "overs": "4.1", "player": "Brandon King", "runs": 9, "bowler": "Taskin Ahmed"},
-                {"wicket": 2, "score": 14, "overs": "5.5", "player": "Kavem Hodge", "runs": 1, "bowler": "Hasan Mahmud"}
-            ],
-            "last_event_description": "Taskin angles one into Da Silva on off stump, defended solidly off the front foot to cover. West Indies 24/2 (7.4 ov)"
+            "current_score": 0,
+            "current_wickets": 0,
+            "current_overs": 0,
+            "current_balls": 0,
+            "last_event_description": "",
         }

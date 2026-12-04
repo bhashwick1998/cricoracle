@@ -106,8 +106,7 @@ def is_senior_mens_international(title_or_meta: Any) -> bool:
         r"\bireland a\b", r"\bzimbabwe a\b", r"\bbangladesh a\b", r"\bafghanistan a\b",
         r"\binda\b", r"\bpaka\b", r"\bsla\b", r"\bbana\b", r"\bafga\b", r"\birea\b", r"\bzima\b",
         r"\bunofficial\b", r"\brising[\s\-_]*stars?\b", r"\bemerging[\s\-_]*(teams?|players?|asia)?\b",
-        r"\bacc\b", r"\basia[\s\-_]*cup[\s\-_]*rising\b", r"\brising\b", r"\bgroup\s+[a-z0-9]\b",
-        r"\b7th\s+match\b", r"\b8th\s+match\b", r"\b9th\s+match\b",
+        r"\basia[\s\-_]*cup[\s\-_]*rising\b", r"\brising\b",
         r"\bbbl\b", r"\bipl\b", r"\bpsl\b", r"\bcpl\b", r"\bsmat\b", r"\branji\b",
         r"\bplunket\b", r"\bt10\b", r"\bclub\b", r"\btour match\b", r"\bwarm-up\b",
         r"\bdivision\b", r"\bshield\b", r"\bcsa\b", r"\bthree-day\b", r"\bfour-day\b",
@@ -396,9 +395,17 @@ class FailoverScraper:
             for f in fixtures:
                 c1 = normalize_team_code(f.get("t1SName") or f.get("team1"))
                 c2 = normalize_team_code(f.get("t2SName") or f.get("team2"))
-                if c1 and c2 and {c1, c2} == t_pair:
-                    matched_fixture = f
-                    break
+                if not (c1 and c2 and {c1, c2} == t_pair):
+                    continue
+                if not is_senior_mens_international({
+                    "title": f"{f.get('team1', '')} vs {f.get('team2', '')}",
+                    "series_name": f.get("seriesName") or f.get("series") or f.get("link") or "",
+                    "team_a": c1,
+                    "team_b": c2,
+                }):
+                    continue
+                matched_fixture = f
+                break
 
             if not matched_fixture:
                 return None
@@ -436,6 +443,7 @@ class FailoverScraper:
                                 "name": sv3.get("player_full_name1") or sv3.get("pname1", "Striker"),
                                 "runs": sv3.get("run1", 0),
                                 "balls": sv3.get("ball1", 0),
+                                "score": f"{sv3.get('run1', 0)}({sv3.get('ball1', 0)})",
                                 "fours": sv3.get("four1", 0),
                                 "sixes": sv3.get("six1", 0),
                                 "sr": sv3.get("sr1", 0.0)
@@ -444,6 +452,7 @@ class FailoverScraper:
                                 "name": sv3.get("player_full_name2") or sv3.get("pname2", "Non-Striker"),
                                 "runs": sv3.get("run2", 0),
                                 "balls": sv3.get("ball2", 0),
+                                "score": f"{sv3.get('run2', 0)}({sv3.get('ball2', 0)})",
                                 "fours": sv3.get("four2", 0),
                                 "sixes": sv3.get("six2", 0),
                                 "sr": sv3.get("sr2", 0.0)
@@ -460,10 +469,12 @@ class FailoverScraper:
                                 raw_c = ball_feeds[0].get("c", "")
                                 latest_commentary = re.sub(r"&[lg];[^&]+&[lg];", "", raw_c).strip()
 
-                            sc1 = sv3.get("score1", "")
-                            ov1 = sv3.get("over1", "")
-                            sc2 = sv3.get("score2", "")
-                            ov2 = sv3.get("over2", "")
+                            sc1 = str(sv3.get("score1") or "").strip()
+                            ov1 = str(sv3.get("over1") or "").strip()
+                            sc2 = str(sv3.get("score2") or "").strip()
+                            ov2 = str(sv3.get("over2") or "").strip()
+                            if not sc1 and not sc2:
+                                return None
                             current_score = f"{sc2} ({ov2})" if sc2 else f"{sc1} ({ov1})"
 
                             return {
@@ -525,13 +536,13 @@ class FailoverScraper:
                         ov = None
             return {"runs": r, "wickets": w, "overs": ov}
 
-        # Case 1: Cricinfo RSS format:
+        # Case 1: Cricinfo RSS / standard scorecard format:
         # "South Africa 557/10 v Bangladesh 100/5 & 400/10"
-        # or "Pakistan 325/10 v Sri Lanka 74/3 & 98/10"
-        if " v " in clean:
-            parts = clean.split(" v ", 1)
-            side1_txt = parts[0].strip()
-            side2_txt = parts[1].strip()
+        # or "IND 350 & 220/6d vs AUS 300 & 145/4"
+        m_sep = re.search(r"\s+(?:vs\.?|v)\s+", clean, re.IGNORECASE)
+        if m_sep:
+            side1_txt = clean[:m_sep.start()].strip()
+            side2_txt = clean[m_sep.end():].strip()
 
             s1_team = None
             s2_team = None
@@ -563,13 +574,27 @@ class FailoverScraper:
 
             all_innings = []
 
-            # Check if side 2 has 2 scores (e.g. side 2 batted in Innings 1 & 3: "IND 720/9d v NZ 60/1 & 368")
-            if len(side2_tokens) >= 2:
-                t_act = parse_single_token(side2_tokens[0], is_completed_innings=False)
-                t_prev = parse_single_token(side2_tokens[1], is_completed_innings=True)
+            def _split_chronological_pair(toks):
+                # Standard scorecards list 1st innings first ("BAN 91 & 184"), while inverted feeds put live first ("NZ 60/1 & 368").
+                first_in_prog = ("/" in toks[0]) and ("/" not in toks[1]) and not any(d in toks[0].lower() for d in ("d", "dec"))
+                if first_in_prog:
+                    return parse_single_token(toks[1], is_completed_innings=True), parse_single_token(toks[0], is_completed_innings=False)
+                return parse_single_token(toks[0], is_completed_innings=True), parse_single_token(toks[1], is_completed_innings=False)
+
+            if len(side1_tokens) >= 2 and len(side2_tokens) >= 2:
+                # 4-innings Test match: both sides have 1st and 2nd innings scores
+                s1_first, s1_second = _split_chronological_pair(side1_tokens)
+                s2_first, s2_second = _split_chronological_pair(side2_tokens)
+                all_innings.extend([
+                    {"team": s1_team, "runs": s1_first["runs"], "wickets": s1_first["wickets"], "overs": s1_first["overs"], "innings_index": 1},
+                    {"team": s2_team, "runs": s2_first["runs"], "wickets": s2_first["wickets"], "overs": s2_first["overs"], "innings_index": 2},
+                    {"team": s1_team, "runs": s1_second["runs"], "wickets": s1_second["wickets"], "overs": s1_second["overs"], "innings_index": 3, "is_follow_on": False},
+                    {"team": s2_team, "runs": s2_second["runs"], "wickets": s2_second["wickets"], "overs": s2_second["overs"], "innings_index": 4, "is_follow_on": False},
+                ])
+            elif len(side2_tokens) >= 2:
+                t_prev, t_act = _split_chronological_pair(side2_tokens)
                 inn1_data = parse_single_token(side1_tokens[0], is_completed_innings=True)
 
-                # Under natural Test sequence: side 2 batted 1st (t_prev), side 1 batted 2nd (inn1_data), side 2 batted 3rd (t_act)
                 all_innings.append({
                     "team": s2_team,
                     "runs": t_prev["runs"],
@@ -593,9 +618,7 @@ class FailoverScraper:
                     "is_follow_on": False
                 })
             elif len(side1_tokens) >= 2:
-                # Normal alternation: Team 1 batted in Innings 1 & 3
-                t_act = parse_single_token(side1_tokens[0], is_completed_innings=False)
-                t_prev = parse_single_token(side1_tokens[1], is_completed_innings=True)
+                t_prev, t_act = _split_chronological_pair(side1_tokens)
                 inn2_data = parse_single_token(side2_tokens[0], is_completed_innings=True)
 
                 all_innings.append({
@@ -686,12 +709,28 @@ class FailoverScraper:
         inn1 = all_innings[0]
         inn2 = all_innings[1] if len(all_innings) > 1 else None
         inn3 = all_innings[2] if len(all_innings) > 2 else None
+        inn4 = all_innings[3] if len(all_innings) > 3 else None
 
         status_text = ""
         is_stumps = False
         stumps_day = 1
 
-        if inn3:
+        if inn4 and inn3 and inn2:
+            # 4th innings chase in a Test match
+            team_1st_bat = inn1["team"]
+            team_2nd_bat = inn2["team"]
+            t1_tot = inn1["runs"] + (inn3["runs"] if inn3["team"] == team_1st_bat else 0)
+            t2_tot = inn2["runs"] + (inn3["runs"] if inn3["team"] == team_2nd_bat else 0)
+            target_4th = (t1_tot - t2_tot + 1) if inn4["team"] == team_2nd_bat else (t2_tot - t1_tot + 1)
+            runs_needed = max(0, target_4th - inn4["runs"])
+            status_trail = f"{inn4['team']} need {runs_needed} runs (Target {target_4th})"
+            active_inn = inn4
+            active_team = inn4["team"]
+            m_day = re.search(r"day\s*([1-5])", raw_text, re.I)
+            stumps_day = int(m_day.group(1)) if m_day else 5
+            is_stumps = bool(re.search(r"\bstumps\b|\bstump\b|close of play", raw_text, re.I))
+            status_text = f"Day {stumps_day}: Stumps - {status_trail}" if is_stumps else f"Day {stumps_day}: {status_trail}"
+        elif inn3:
             is_follow_on = inn3.get("is_follow_on") or (inn3["team"] == inn2["team"] if inn2 else False)
             if is_follow_on and inn2:
                 deficit = inn1["runs"] - (inn2["runs"] + inn3["runs"])
@@ -933,7 +972,12 @@ class FailoverScraper:
                         bat_sc = t2_sc
                         bat_team = c2
                     elif any(k in st_low for k in ["need", "lead by", "trail by", "target"]):
-                        if (c1.lower() in st_low or (c1 == "IND" and "india" in st_low) or (c1 == "AUS" and "australia" in st_low)):
+                        _c1_toks = [c1.lower()] + [nm for nm, cd in TEAM_NAME_TO_CODE.items() if cd == c1]
+                        _c2_toks = [c2.lower()] + [nm for nm, cd in TEAM_NAME_TO_CODE.items() if cd == c2]
+                        _st_probe = st_low.replace("west indies", "west_indies")
+                        _c1_hit = any(re.search(rf"\b{re.escape(t)}\b", _st_probe if t == "ind" else st_low) for t in _c1_toks)
+                        _c2_hit = any(re.search(rf"\b{re.escape(t)}\b", _st_probe if t == "ind" else st_low) for t in _c2_toks)
+                        if _c1_hit and not _c2_hit:
                             bat_sc = t1_sc
                             bat_team = c1
                         else:
@@ -1104,13 +1148,21 @@ class FailoverScraper:
             if squad_res.get("status") == "success" and squad_res.get("teams"):
                 t_data = squad_res["teams"]
                 if len(t_data) >= 2:
+                    t0, t1 = t_data[0], t_data[1]
+                    c0 = normalize_team_code(t0.get("team_name"))
+                    if c0 and c0 == normalize_team_code(team_b):
+                        t0, t1 = t1, t0
+                    xi_a_ca = t0.get("playing_xi") or t0.get("players", [])[:11]
+                    xi_b_ca = t1.get("playing_xi") or t1.get("players", [])[:11]
+                    bench_a_ca = t0.get("bench_reserves") if "bench_reserves" in t0 else t0.get("players", [])[11:]
+                    bench_b_ca = t1.get("bench_reserves") if "bench_reserves" in t1 else t1.get("players", [])[11:]
                     return {
                         "status": "success",
                         "provider_used": "cricapi_squad",
-                        "team_a_xi": t_data[0].get("players", [])[:11],
-                        "team_b_xi": t_data[1].get("players", [])[:11],
-                        "team_a_bench": t_data[0].get("players", [])[11:],
-                        "team_b_bench": t_data[1].get("players", [])[11:],
+                        "team_a_xi": xi_a_ca,
+                        "team_b_xi": xi_b_ca,
+                        "team_a_bench": bench_a_ca,
+                        "team_b_bench": bench_b_ca,
                     }
 
         # 2. Check Cricbuzz squads

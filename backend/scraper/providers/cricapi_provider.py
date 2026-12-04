@@ -299,7 +299,7 @@ class CricApiSquadProvider:
                     })
 
             # 5. Fallback for Live Matches: If match_squad returned empty, check scorecard for confirmed 11
-            if not parsed_teams:
+            if not parsed_teams and self._check_and_increment_quota():
                 sc_url = f"https://api.cricapi.com/v1/match_scorecard?apikey={active_k}&id={cricapi_match_id}"
                 sc_resp = requests.get(sc_url, headers=self.headers, timeout=12)
                 if sc_resp.status_code == 200:
@@ -649,15 +649,14 @@ class CricApiSquadProvider:
                 else:
                     overs, balls = int(ov_str), 0
 
-            # Extract score part (e.g. '91/10', '91', '220/9')
+            # Extract score part (e.g. '91/10', '720/9d', '450/8dec', '91', '220/9')
             parts = s_clean.split()
             score_part = parts[0]
-            if "/" in score_part:
-                r_s, w_s = score_part.split("/")
-                runs, wickets = int(r_s), int(w_s)
-            elif "-" in score_part:
-                r_s, w_s = score_part.split("-")
-                runs, wickets = int(r_s), int(w_s)
+            m_rw = re.match(r"^(\d+)\s*[/-]\s*(\d+)(?:d|dec|\*)?$", score_part, re.IGNORECASE)
+            if m_rw:
+                runs, wickets = int(m_rw.group(1)), int(m_rw.group(2))
+                if score_part.lower().endswith(("d", "dec")):
+                    is_declared = True
             else:
                 m_dig = re.match(r"^(\d+)", score_part)
                 runs = int(m_dig.group(1)) if m_dig else 0
@@ -753,17 +752,54 @@ class CricApiSquadProvider:
                         or has_live_kw
                     )
                     if is_live:
-                        t1_is_done = bool(raw_t2s or ms == "result" or "innings break" in st_low or "won by" in st_low or "need " in st_low)
-                        t2_is_done = bool(ms == "result" or "won by" in st_low)
+                        # Determine batting/done flags accurately even when Team 2 batted first
+                        _t1_decl = bool(re.search(r"\d+[/-]\d+(?:d|dec)\b|\bdec\b", raw_t1s.lower()))
+                        _t2_decl = bool(re.search(r"\d+[/-]\d+(?:d|dec)\b|\bdec\b", raw_t2s.lower()))
+                        _t1_raw_p = self.parse_score_string(raw_t1s, is_completed=False, is_declared=_t1_decl)
+                        _t2_raw_p = self.parse_score_string(raw_t2s, is_completed=False, is_declared=_t2_decl)
+                        _mt_u = str(m.get("matchType") or "").upper()
+                        _fmt_cap = 50.0 if "ODI" in _mt_u else (20.0 if "T20" in _mt_u else 999.0)
+                        _t1_o = float(_t1_raw_p["overs"]) + float(_t1_raw_p["balls"]) / 6.0
+                        _t2_o = float(_t2_raw_p["overs"]) + float(_t2_raw_p["balls"]) / 6.0
+
+                        _t1_toks = [c1.lower(), re.sub(r"\s*\[.*?\]", "", str(m.get("t1") or "")).strip().lower()]
+                        _t2_toks = [c2.lower(), re.sub(r"\s*\[.*?\]", "", str(m.get("t2") or "")).strip().lower()]
+                        _t1_in_st = any(tok and re.search(rf"\b{re.escape(tok)}\b", st_low) for tok in _t1_toks)
+                        _t2_in_st = any(tok and re.search(rf"\b{re.escape(tok)}\b", st_low) for tok in _t2_toks)
+
+                        if ms == "result" or "won by" in st_low:
+                            t1_is_done, t2_is_done = bool(raw_t1s), bool(raw_t2s)
+                        elif "innings break" in st_low:
+                            t1_is_done = bool(raw_t1s) and not bool(raw_t2s)
+                            t2_is_done = bool(raw_t2s) and not bool(raw_t1s)
+                        elif any(k in st_low for k in ("need ", "trail by", "lead by")) and (_t1_in_st ^ _t2_in_st):
+                            # The team mentioned in "X need Y" / "X trail by Y" is the ACTIVE batting side
+                            t1_is_done = bool(_t2_in_st and raw_t1s)
+                            t2_is_done = bool(_t1_in_st and raw_t2s)
+                        elif raw_t1s and raw_t2s:
+                            _t1_looks_done = (_t1_raw_p["wickets"] >= 10) or _t1_decl or (_t1_o >= _fmt_cap)
+                            _t2_looks_done = (_t2_raw_p["wickets"] >= 10) or _t2_decl or (_t2_o >= _fmt_cap)
+                            if _t2_looks_done and not _t1_looks_done:
+                                t1_is_done, t2_is_done = False, True
+                            elif _t1_looks_done and not _t2_looks_done:
+                                t1_is_done, t2_is_done = True, False
+                            else:
+                                # Compare overs: a side with no "/" and full/higher overs finished first
+                                t1_is_done = (_t1_o >= _t2_o)
+                                t2_is_done = not t1_is_done
+                        else:
+                            t1_is_done = bool(raw_t1s and not raw_t2s and ("need " in st_low or "innings break" in st_low))
+                            t2_is_done = bool(raw_t2s and not raw_t1s and ("need " in st_low or "innings break" in st_low))
+
                         t1_score = self.parse_score_string(
                             m.get("t1s", ""),
                             is_completed=t1_is_done,
-                            is_declared=("dec" in raw_t1s.lower()),
+                            is_declared=_t1_decl,
                         )
                         t2_score = self.parse_score_string(
                             m.get("t2s", ""),
                             is_completed=t2_is_done,
-                            is_declared=("dec" in raw_t2s.lower()),
+                            is_declared=_t2_decl,
                         )
                         live_matches.append({
                             "cricapi_id": m.get("id"),
@@ -1041,21 +1077,40 @@ class CricApiSquadProvider:
                     continue
                 db_m = exact_dict
 
-            # 2. Prefer canonical existing non-completed DB fixture for same team pair and format
-            async with conn.execute("""
-                SELECT * FROM matches
-                WHERE ((team_a_id = ? AND team_b_id = ?) OR (team_a_id = ? AND team_b_id = ?))
-                  AND state != 'COMPLETED'
-                  AND id NOT LIKE 'm_replay_%'
-                  AND UPPER(format) = ?
-                ORDER BY CASE WHEN id NOT LIKE 'm_cricapi_%' THEN 0 ELSE 1 END,
-                         CASE WHEN state = 'LIVE_BALL_BY_BALL' THEN 0 ELSE 1 END,
-                         scheduled_start ASC
-                LIMIT 1
-            """, (c1, c2, c2, c1, fmt)) as cur:
-                canon_row = await cur.fetchone()
-                if canon_row:
-                    db_m = dict(canon_row)
+            # 2. Only fall back to canonical existing non-completed DB fixture if exact ID did not match
+            if not db_m:
+                async with conn.execute("""
+                    SELECT * FROM matches
+                    WHERE ((team_a_id = ? AND team_b_id = ?) OR (team_a_id = ? AND team_b_id = ?))
+                      AND state != 'COMPLETED'
+                      AND id NOT LIKE 'm_replay_%'
+                      AND UPPER(format) = ?
+                    ORDER BY CASE WHEN id NOT LIKE 'm_cricapi_%' THEN 0 ELSE 1 END,
+                             CASE WHEN state = 'LIVE_BALL_BY_BALL' THEN 0 ELSE 1 END,
+                             scheduled_start ASC
+                """, (c1, c2, c2, c1, fmt)) as cur:
+                    cand_rows = [dict(r) for r in await cur.fetchall()]
+                max_day_diff = 6.5 if fmt == "TEST" else 2.5
+                dt_api = None
+                if m.get("date_time_gmt"):
+                    try:
+                        dt_api = datetime.fromisoformat(str(m["date_time_gmt"]).replace("Z", "+00:00"))
+                        if dt_api.tzinfo is None:
+                            dt_api = dt_api.replace(tzinfo=timezone.utc)
+                    except Exception:
+                        dt_api = None
+                for cand in cand_rows:
+                    if dt_api is not None and cand.get("scheduled_start"):
+                        try:
+                            dt_db = datetime.fromisoformat(str(cand["scheduled_start"]).replace("Z", "+00:00"))
+                            if dt_db.tzinfo is None:
+                                dt_db = dt_db.replace(tzinfo=timezone.utc)
+                            if abs((dt_api - dt_db).total_seconds()) / 86400.0 > max_day_diff:
+                                continue
+                        except Exception:
+                            pass
+                    db_m = cand
+                    break
 
             # 3. Auto-insert brand-new live match from CricAPI so it is shown live
             if not db_m and not is_finished:
@@ -1270,8 +1325,17 @@ class CricApiSquadProvider:
                             }
                             c1_names += TEAM_LONG.get(c1, [])
                             c2_names += TEAM_LONG.get(c2, [])
-                            c1_in_status = any(k in st_low for k in c1_names)
-                            c2_in_status = any(k in st_low for k in c2_names)
+                            _st_clean_wi = st_low.replace("west indies", "west_indies")
+                            def _team_in_status(names_list):
+                                for k in names_list:
+                                    if not k:
+                                        continue
+                                    probe = _st_clean_wi if k == "ind" else st_low
+                                    if re.search(rf"\b{re.escape(k)}\b", probe):
+                                        return True
+                                return False
+                            c1_in_status = _team_in_status(c1_names)
+                            c2_in_status = _team_in_status(c2_names)
 
                             if c1_in_status and not c2_in_status:
                                 # c1 is the team mentioned → c1 is active (chasing/leading)
@@ -1324,11 +1388,14 @@ class CricApiSquadProvider:
                     s_day = int(day_m.group(1)) if day_m else int(db_m.get("stumps_day") or 1)
                     s_lbl = f"🌙 STUMPS • DAY {s_day}" if is_stumps else None
 
-                    # Prepare 1st & 2nd innings values
+                    # Prepare 1st & 2nd innings values (preserving fractional balls e.g. 16.4)
                     i1_team = inn_1_team or db_m.get("innings_1_team_id")
                     i1_runs = inn_1_sc.get("runs") if inn_1_sc else db_m.get("innings_1_score")
                     i1_wkts = inn_1_sc.get("wickets") if inn_1_sc else db_m.get("innings_1_wickets")
-                    i1_ovs = inn_1_sc.get("overs") if inn_1_sc else db_m.get("innings_1_overs")
+                    i1_ovs = (
+                        round(float(inn_1_sc.get("overs") or 0) + float(inn_1_sc.get("balls") or 0) / 10.0, 1)
+                        if inn_1_sc else db_m.get("innings_1_overs")
+                    )
 
                     # In Test cricket or completed limited-overs 1st innings (all-out omitted like "108 (16.5)"),
                     # if Innings 1 has finished and Innings 2 is underway, Innings 1 is ALL OUT (10) unless declared!
@@ -1353,7 +1420,10 @@ class CricApiSquadProvider:
                         i2_team = inn_2_team or db_m.get("innings_2_team_id")
                         i2_runs = inn_2_sc.get("runs") if inn_2_sc else db_m.get("innings_2_score")
                         i2_wkts = inn_2_sc.get("wickets") if inn_2_sc else db_m.get("innings_2_wickets")
-                        i2_ovs = inn_2_sc.get("overs") if inn_2_sc else db_m.get("innings_2_overs")
+                        i2_ovs = (
+                            round(float(inn_2_sc.get("overs") or 0) + float(inn_2_sc.get("balls") or 0) / 10.0, 1)
+                            if inn_2_sc else db_m.get("innings_2_overs")
+                        )
 
                     # Apply verified venue, toss & format from match_info_meta when available
                     mi_vid = match_info_meta.get("venue_id")
@@ -1368,8 +1438,20 @@ class CricApiSquadProvider:
                     mi_tc_norm = "bat" if "bat" in mi_tc_raw else ("bowl" if ("bowl" in mi_tc_raw or "field" in mi_tc_raw) else None)
 
                     # Parse DLS, revised overs, rain delay, and bowler restrictions via CricApiMatchParser
+                    _parser_payload = {
+                        **m,
+                        "id": raw_cid or mid,
+                        "status": status_text,
+                        "matchType": fmt or db_m.get("format"),
+                        "r": runs,
+                        "w": wkts,
+                        "o": round(float(ovs) + float(balls) / 10.0, 1),
+                        "score": [
+                            {"r": int(runs), "w": int(wkts), "o": round(float(ovs) + float(balls) / 10.0, 1)}
+                        ],
+                    }
                     ctx: MatchStateContext = parse_cricapi_match_state(
-                        data=m,
+                        data=_parser_payload,
                         match_id=mid,
                         match_format=fmt or db_m.get("format")
                     )
@@ -1595,7 +1677,7 @@ class CricApiSquadProvider:
                                             real_dugout.append(sd)
                                         elif sd.get("team_id") == bowl_code:
                                             role_l = str(sd.get("role") or "").lower()
-                                            if "bowl" in role_l or "all" in role_l or float(sd.get("overs_bowled") or 0) > 0:
+                                            if any(k in role_l for k in ("bowl", "all", "pacer", "spinner", "seam", "fast")) or float(sd.get("overs_bowled") or 0) > 0:
                                                 real_bowlers.append(sd)
                             except Exception:
                                 pass
@@ -1677,6 +1759,8 @@ class CricApiSquadProvider:
                                 previous_p_team_a=float(db_m["p_team_a"]) if db_m.get("p_team_a") is not None else 50.0,
                                 dugout_players=eff_dugout,
                                 bowlers_list=eff_bowlers,
+                                team_a=t_a,
+                                team_b=t_b,
                                 pitch_spin_ratio=float(db_m.get("spin_wicket_ratio") or 0.40),
                                 match_format=match_format,
                                 live_pitch_type=detected_pitch,
@@ -1818,13 +1902,57 @@ class CricApiSquadProvider:
                     active_pairs.add((c1, c2))
                     active_pairs.add((c2, c1))
 
-            finished_by_pair: Dict[tuple, Dict[str, Any]] = {}
+            finished_list: List[Dict[str, Any]] = []
             for fm in getattr(self, "_cached_finished_scores", []) or []:
                 fc1 = TOP_20_MAP.get(fm.get("team_a_code", ""))
                 fc2 = TOP_20_MAP.get(fm.get("team_b_code", ""))
                 if fc1 and fc2:
-                    finished_by_pair[(fc1, fc2)] = fm
-                    finished_by_pair[(fc2, fc1)] = fm
+                    finished_list.append({**fm, "_fc1": fc1, "_fc2": fc2})
+
+            def _match_finished_entry(row_d: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+                rid = str(row_d.get("id") or "")
+                ra, rb = row_d.get("team_a_id"), row_d.get("team_b_id")
+                rfmt = str(row_d.get("format") or "").upper()
+                # Extract embedded CricAPI ID prefix if present (m_cricapi_<a_id>_<b_id>_<cid[:16]>)
+                rid_cid_part = None
+                if rid.startswith("m_cricapi_"):
+                    parts_r = rid.split("_", 4)
+                    if len(parts_r) == 5:
+                        rid_cid_part = parts_r[4].lower()
+                dt_row = None
+                if row_d.get("scheduled_start"):
+                    try:
+                        dt_row = datetime.fromisoformat(str(row_d["scheduled_start"]).replace("Z", "+00:00"))
+                        if dt_row.tzinfo is None:
+                            dt_row = dt_row.replace(tzinfo=timezone.utc)
+                    except Exception:
+                        dt_row = None
+                max_d = 6.5 if rfmt == "TEST" else 2.0
+                for fm in finished_list:
+                    if {fm["_fc1"], fm["_fc2"]} != {ra, rb}:
+                        continue
+                    fm_cid = str(fm.get("cricapi_id") or "").lower()
+                    if rid_cid_part:
+                        # Strict ID prefix match prevents Match 1 from killing Match 2 in the same series
+                        if fm_cid and fm_cid.startswith(rid_cid_part[:12]):
+                            return fm
+                        continue
+                    fm_mt = str(fm.get("match_type") or "").upper()
+                    if fm_mt and rfmt:
+                        fm_norm = "TEST" if "TEST" in fm_mt else ("ODI" if "ODI" in fm_mt else "T20I")
+                        if fm_norm != rfmt:
+                            continue
+                    if dt_row is not None and fm.get("date_time_gmt"):
+                        try:
+                            dt_fm = datetime.fromisoformat(str(fm["date_time_gmt"]).replace("Z", "+00:00"))
+                            if dt_fm.tzinfo is None:
+                                dt_fm = dt_fm.replace(tzinfo=timezone.utc)
+                            if abs((dt_fm - dt_row).total_seconds()) / 86400.0 > max_d:
+                                continue
+                        except Exception:
+                            pass
+                    return fm
+                return None
 
             async with conn.execute("""
                 SELECT m.*, ta.name AS team_a_name, tb.name AS team_b_name
@@ -1849,7 +1977,7 @@ class CricApiSquadProvider:
                         self._missing_live_poll_counts.pop(r_id, None)
                         continue
                     if (r_a, r_b) not in active_pairs:
-                        fin = finished_by_pair.get((r_a, r_b))
+                        fin = _match_finished_entry(row_dict)
                         if fin and fin.get("status_text"):
                             row_dict["match_status_text"] = fin["status_text"]
                         comp = evaluate_match_completion(row_dict)

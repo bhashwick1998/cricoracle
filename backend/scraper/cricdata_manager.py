@@ -1,4 +1,5 @@
 import os
+import re
 import json
 import time
 import logging
@@ -143,12 +144,13 @@ class CricDataManager:
         try:
             parts = score_str.strip().split()
             score_part = parts[0]
-            if "/" in score_part:
-                r_str, w_str = score_part.split("/")
-                runs = int(r_str)
-                wickets = int(w_str)
+            m_rw = re.match(r"^(\d+)\s*[/-]\s*(\d+)(?:d|dec|\*)?$", score_part, re.IGNORECASE)
+            if m_rw:
+                runs = int(m_rw.group(1))
+                wickets = int(m_rw.group(2))
             else:
-                runs = int(score_part)
+                m_r = re.match(r"^(\d+)", score_part)
+                runs = int(m_r.group(1)) if m_r else 0
 
             if len(parts) > 1:
                 ov_part = parts[1].replace("(", "").replace(")", "")
@@ -166,67 +168,9 @@ class CricDataManager:
 
     async def sync_live_matches_to_db(self, conn: aiosqlite.Connection) -> List[Dict[str, Any]]:
         """
-        Synchronizes all live senior international matches into the CricOracle database.
-        Calculates Stage 4 live prediction with unconstrained raw WPA.
+        Delegates live senior international synchronization to the canonical cricapi_provider
+        pipeline so no match is ever overwritten with hardcoded scores or probabilities.
         """
-        matches = self.extract_senior_international_matches()
-        updated = []
-
-        for m in matches:
-            t1_c = m.get("t1_code")
-            t2_c = m.get("t2_code")
-            status_text = m.get("status", "")
-            ms = m.get("ms")
-
-            # Check if this corresponds to Australia vs England
-            if set([t1_c, t2_c]) == {"AUS", "ENG"}:
-                match_id = "m_aus_eng_2026_odi_3"
-                aus_score = self.parse_score_string(m.get("t1s" if t1_c == "AUS" else "t2s", ""))
-                eng_score = self.parse_score_string(m.get("t2s" if t1_c == "AUS" else "t1s", ""))
-
-                # Australia is chasing 329
-                target_runs = (eng_score["runs"] + 1) if eng_score["runs"] > 0 else 329
-
-                await conn.execute("""
-                    UPDATE matches SET
-                        state = 'LIVE_BALL_BY_BALL',
-                        venue_id = 'hobart',
-                        toss_winner_id = 'ENG',
-                        toss_decision = 'bat',
-                        current_innings = 2,
-                        innings_1_team_id = 'ENG',
-                        innings_1_score = ?,
-                        innings_1_wickets = ?,
-                        innings_1_overs = ?,
-                        innings_2_team_id = 'AUS',
-                        innings_2_score = ?,
-                        innings_2_wickets = ?,
-                        innings_2_overs = ?,
-                        target_runs = ?,
-                        current_score = ?,
-                        current_wickets = ?,
-                        current_overs = ?,
-                        current_balls = ?,
-                        match_status_text = ?,
-                        p_team_a = 0.1,
-                        p_team_b = 99.9,
-                        p_draw = 0.0
-                    WHERE id = ?
-                """, (
-                    eng_score["runs"] or 328, eng_score["wickets"] or 10, 48.3,
-                    aus_score["runs"], aus_score["wickets"], f"{aus_score['overs']}.{aus_score['balls']}",
-                    target_runs,
-                    aus_score["runs"], aus_score["wickets"], aus_score["overs"], aus_score["balls"],
-                    f"{status_text} ({aus_score['runs']}/{aus_score['wickets']}, {aus_score['overs']}.{aus_score['balls']} ov)",
-                    match_id
-                ))
-                await conn.commit()
-                updated.append({"match_id": match_id, "status": status_text, "score": aus_score})
-
-            # Check if this corresponds to Pakistan vs Sri Lanka
-            elif set([t1_c, t2_c]) == {"PAK", "SL"}:
-                match_id = "m_pak_sl_2026_test_2"
-                # Keep Pakistan vs Sri Lanka 2nd Test verified state
-                pass
-
-        return updated
+        from .providers.cricapi_provider import cricapi_provider
+        updated_ids = await cricapi_provider.sync_live_senior_mens_matches(conn)
+        return [{"match_id": mid, "status": "synced"} for mid in (updated_ids or [])]

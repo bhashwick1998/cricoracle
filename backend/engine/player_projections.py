@@ -96,8 +96,13 @@ def compute_player_runs_and_wickets_projections(
         max_bowler_overs = max(2.0, 4.0 - (weather_overs_lost / 5.0) if is_live else 4.0)
 
     # Venue par scaling
-    venue_par = _safe_float(venue_profile.get("avg_first_innings_score_t20" if fmt == "T20I" else ("avg_first_innings_score_odi" if fmt == "ODI" else 265)), 170.0)
-    fmt_standard_par = 175.0 if fmt == "T20I" else (285.0 if fmt == "ODI" else 265.0)
+    if fmt in ("T20", "T20I"):
+        venue_par = _safe_float(venue_profile.get("avg_first_innings_score_t20"), 170.0)
+    elif fmt == "ODI":
+        venue_par = _safe_float(venue_profile.get("avg_first_innings_score_odi"), 270.0)
+    else:
+        venue_par = _safe_float(venue_profile.get("avg_first_innings_score_test"), 265.0)
+    fmt_standard_par = 175.0 if fmt in ("T20", "T20I") else (285.0 if fmt == "ODI" else 265.0)
     venue_scale = max(0.85, min(1.20, venue_par / fmt_standard_par))
 
     # Stage metadata
@@ -399,20 +404,29 @@ def compute_player_runs_and_wickets_projections(
                     status = "DID_NOT_BOWL"
                     tactical_target = "Did not bowl in innings"
             elif overs_bowled > 0 or actual_wkts > 0:
-                # Bowler actively operating in this live match
-                remaining_overs = max(1.0, max_quota - overs_bowled) if is_occasional else max(2.0, max_quota - overs_bowled)
+                # Convert cricket overs notation (e.g. 0.1 = 1 ball = 0.1667 ov) to true decimal overs
+                ov_whole = int(overs_bowled)
+                ov_balls = min(5, max(0, int(round((overs_bowled - ov_whole) * 10))))
+                dec_overs_bowled = ov_whole + (ov_balls / 6.0)
+                # Bowler actively operating in this live match (never invent phantom overs past max_quota)
+                remaining_overs = max(0.0, max_quota - dec_overs_bowled)
                 hazard_per_over = (0.075 if fmt == "TEST" else (0.12 if fmt == "ODI" else 0.18)) * deck_mult
                 if is_occasional:
                     hazard_per_over *= 0.35
                 remaining_wkts = remaining_overs * hazard_per_over
                 expected_wkts = round(actual_wkts + remaining_wkts, 1)
 
-                actual_econ = (runs_conceded / overs_bowled) if overs_bowled > 0 else bw_econ
-                expected_econ = round(actual_econ * 0.70 + (bw_econ + econ_delta) * 0.30, 2)
+                prior_econ = bw_econ + econ_delta
+                if dec_overs_bowled > 0:
+                    raw_actual_econ = runs_conceded / dec_overs_bowled
+                    sample_w = min(0.70, (dec_overs_bowled / (dec_overs_bowled + 1.5)) * 0.70)
+                    expected_econ = round(raw_actual_econ * sample_w + prior_econ * (1.0 - sample_w), 2)
+                else:
+                    expected_econ = round(prior_econ, 2)
 
                 w_min = actual_wkts
-                w_max = max(actual_wkts + 1, int(expected_wkts + 1.5))
-                status = "IN_PLAY_ACTIVE_BOWLER"
+                w_max = max(actual_wkts, int(round(expected_wkts + (1.5 if remaining_overs > 0.5 else 0.0))))
+                status = "IN_PLAY_ACTIVE_BOWLER" if remaining_overs > 0.0 else "QUOTA_COMPLETED"
                 tactical_target = f"Bowling {overs_bowled} ov, {actual_wkts} wkts • Projected {expected_wkts} wkts total"
             else:
                 # Bowler has not bowled yet in active live match
@@ -798,8 +812,14 @@ def compute_player_runs_and_wickets_projections(
             lp = match_data.get("scenario_score_projections", {}).get("live_projection") or {}
             target_team_score = int(lp.get("live_projected_final_score") or match_data.get("par_score_projected") or 300)
         elif is_completed_innings:
-            inn_num = int(match_data.get("current_innings") or 1)
-            actual_inn_score = match_data.get(f"innings_{inn_num}_score") or match_data.get("current_score")
+            actual_inn_score = None
+            for idx_i in (4, 3, 2, 1):
+                if match_data.get(f"innings_{idx_i}_team_id") == team_id and match_data.get(f"innings_{idx_i}_score") is not None:
+                    actual_inn_score = match_data.get(f"innings_{idx_i}_score")
+                    break
+            if actual_inn_score is None:
+                inn_num = int(match_data.get("current_innings") or 1)
+                actual_inn_score = match_data.get(f"innings_{inn_num}_score") or match_data.get("innings_1_score") or match_data.get("current_score")
             target_team_score = int(actual_inn_score or 250)
         else:
             ssp = match_data.get("scenario_score_projections") or {}
@@ -906,7 +926,7 @@ def compute_player_runs_and_wickets_projections(
         # -------------------------------------------------------------
         # AUTHENTIC SCORECARDS FOR PAK vs SL 1st TEST (and dynamic fallback)
         # -------------------------------------------------------------
-        is_pak_sl_test = (match_data.get("id") == "m_pak_sl_2026_test_1" or ("pak" in str(match_data.get("team_a_id", "")).lower() and "sl" in str(match_data.get("team_b_id", "")).lower()))
+        is_pak_sl_test = (match_data.get("id") == "m_pak_sl_2026_test_1")
 
         if is_pak_sl_test:
             # 1. Pakistan 1st Innings (Completed: 434/9d in 118.4 ov)
@@ -1224,23 +1244,36 @@ def compute_player_runs_and_wickets_projections(
         if fmt == "TEST" and cur_inn == 3:
             inn3 = test_innings_projections.get("innings_3", {})
             inn2 = test_innings_projections.get("innings_2", {})
+            _ta_id = match_data.get("team_a_id")
+            inn3_tid = match_data.get("innings_3_team_id") or match_data.get("batting_team_id") or match_data.get("innings_1_team_id") or _ta_id
+            bat3_k = "team_a" if inn3_tid == _ta_id else "team_b"
+            bowl3_k = "team_b" if bat3_k == "team_a" else "team_a"
             if inn3:
-                res_dict["team_a"]["top_batter"] = inn3.get("top_batter")
-                res_dict["team_a"]["probable_highest_scoring_batter"] = inn3.get("top_batter")
-                res_dict["team_a"]["batters_projections"] = inn3.get("batters_projections", [])
-                res_dict["team_a"]["total_batting_projected_runs"] = inn3.get("total_batting_projected_runs")
-                res_dict["team_a"]["projected_extras"] = inn3.get("projected_extras")
-                res_dict["team_a"]["projected_team_total"] = inn3.get("projected_team_total")
-                
-                res_dict["team_b"]["top_bowler"] = inn3.get("top_bowler")
-                res_dict["team_b"]["probable_highest_wicket_bowler"] = inn3.get("top_bowler")
-                res_dict["team_b"]["bowlers_projections"] = inn3.get("bowlers_projections", [])
+                if inn3.get("top_batter"):
+                    res_dict[bat3_k]["top_batter"] = inn3.get("top_batter")
+                    res_dict[bat3_k]["probable_highest_scoring_batter"] = inn3.get("top_batter")
+                if inn3.get("batters_projections"):
+                    res_dict[bat3_k]["batters_projections"] = inn3.get("batters_projections", [])
+                if inn3.get("total_batting_projected_runs") is not None:
+                    res_dict[bat3_k]["total_batting_projected_runs"] = inn3.get("total_batting_projected_runs")
+                if inn3.get("projected_extras") is not None:
+                    res_dict[bat3_k]["projected_extras"] = inn3.get("projected_extras")
+                if inn3.get("projected_team_total") is not None:
+                    res_dict[bat3_k]["projected_team_total"] = inn3.get("projected_team_total")
+                if inn3.get("top_bowler"):
+                    res_dict[bowl3_k]["top_bowler"] = inn3.get("top_bowler")
+                    res_dict[bowl3_k]["probable_highest_wicket_bowler"] = inn3.get("top_bowler")
+                if inn3.get("bowlers_projections"):
+                    res_dict[bowl3_k]["bowlers_projections"] = inn3.get("bowlers_projections", [])
             if inn2:
-                res_dict["team_b"]["top_batter"] = inn2.get("top_batter")
-                res_dict["team_b"]["probable_highest_scoring_batter"] = inn2.get("top_batter")
-                res_dict["team_a"]["top_bowler"] = inn2.get("top_bowler")
-                res_dict["team_a"]["probable_highest_wicket_bowler"] = inn2.get("top_bowler")
-                res_dict["team_a"]["bowlers_projections"] = inn2.get("bowlers_projections", [])
+                if inn2.get("top_batter"):
+                    res_dict[bowl3_k]["top_batter"] = inn2.get("top_batter")
+                    res_dict[bowl3_k]["probable_highest_scoring_batter"] = inn2.get("top_batter")
+                if inn2.get("top_bowler"):
+                    res_dict[bat3_k]["top_bowler"] = inn2.get("top_bowler")
+                    res_dict[bat3_k]["probable_highest_wicket_bowler"] = inn2.get("top_bowler")
+                if inn2.get("bowlers_projections"):
+                    res_dict[bat3_k]["bowlers_projections"] = inn2.get("bowlers_projections", [])
     return res_dict
 
 DEFAULT_TEAM_ATTRIBUTES: Dict[str, Dict[str, float]] = {
@@ -2319,8 +2352,20 @@ def predict_live_innings_score_monte_carlo(
     # F: Striker Settledness, Partnership & Bowler In-Play Performance
     # G: Venue Geometry, Outfield, and Day/Night Dew Boost + Bayesian Venue Par Blend
     else:
-        overs_lost = float(weather_report.get("overs_lost", 0.0) if weather_report else 0.0)
-        max_balls = int((50.0 - overs_lost) * 6) if fmt == "ODI" else int((20.0 - overs_lost) * 6)
+        std_overs = 50.0 if fmt == "ODI" else 20.0
+        sched_ov_raw = match_data.get("scheduled_overs") if isinstance(match_data, dict) else None
+        overs_lost = float(
+            (weather_report.get("overs_lost") if isinstance(weather_report, dict) and weather_report.get("overs_lost") is not None else None)
+            or (match_data.get("overs_lost") if isinstance(match_data, dict) and match_data.get("overs_lost") is not None else 0.0)
+            or 0.0
+        )
+        if sched_ov_raw is not None and float(sched_ov_raw) > 0:
+            eff_sched_overs = float(sched_ov_raw)
+        elif overs_lost > 0:
+            eff_sched_overs = max(20.0 if fmt == "ODI" else 5.0, std_overs - overs_lost)
+        else:
+            eff_sched_overs = std_overs
+        max_balls = int(round(eff_sched_overs * 6))
         balls_left = max(0, max_balls - total_balls_bowled)
 
         if balls_left <= 0:
@@ -2372,13 +2417,14 @@ def predict_live_innings_score_monte_carlo(
         opp_bowl_factor = max(0.70, min(1.20, 1.0 + assoc_boost - assoc_suppress))
 
         if fmt == "ODI":
-            pp_balls = max(0, min(60 - total_balls_bowled, balls_left))
-            mid_balls = max(0, min(240 - max(60, total_balls_bowled), balls_left))
-            death_balls = max(0, min(300 - max(240, total_balls_bowled), balls_left))
+            pp_end_b = max(6, int(round(max_balls * 0.20)))
+            mid_end_b = max(pp_end_b + 6, int(round(max_balls * 0.80)))
         else:
-            pp_balls = max(0, min(36 - total_balls_bowled, balls_left))
-            mid_balls = max(0, min(90 - max(36, total_balls_bowled), balls_left))
-            death_balls = max(0, min(120 - max(90, total_balls_bowled), balls_left))
+            pp_end_b = max(6, int(round(max_balls * 0.30)))
+            mid_end_b = max(pp_end_b + 6, int(round(max_balls * 0.75)))
+        pp_balls = max(0, min(pp_end_b - total_balls_bowled, balls_left))
+        mid_balls = max(0, min(mid_end_b - max(pp_end_b, total_balls_bowled), balls_left))
+        death_balls = max(0, min(max_balls - max(mid_end_b, total_balls_bowled), balls_left))
 
         # Resolve Active Striker and Bowler Objects
         from .render_analytics_bridge import (
@@ -3090,8 +3136,14 @@ def compute_match_scenario_score_projections(
 
         if fmt == "TEST":
             # PredictViz-Grade Vectorized Monte Carlo Test Match Innings Projection
-            active_batting_squad = (team_b_squad if curr_innings == 2 else team_a_squad) or (team_a_squad or team_b_squad)
-            active_bowling_squad = (team_a_squad if curr_innings == 2 else team_b_squad) or (team_b_squad or team_a_squad)
+            active_test_bat_tid = (
+                match_data.get(f"innings_{curr_innings}_team_id")
+                or match_data.get("batting_team_id")
+                or (team_1st_bat if curr_innings in (1, 3) else team_2nd_bat)
+            )
+            active_is_a_test = (active_test_bat_tid == team_a_id)
+            active_batting_squad = (team_a_squad if active_is_a_test else team_b_squad) or (team_a_squad or team_b_squad)
+            active_bowling_squad = (team_b_squad if active_is_a_test else team_a_squad) or (team_b_squad or team_a_squad)
             mc_pred = predict_live_innings_score_monte_carlo(
                 fmt="TEST",
                 curr_score=curr_score,
@@ -3572,11 +3624,12 @@ def compute_match_scenario_score_projections(
                 draw_pct = round(draw_base, 1)
                 decisive_pct = 100.0 - draw_pct
 
-                # Batting equity anchored to Pre-Match Prior P0 and dynamic in-play resource swing
-                prior_bat = _safe_float(match_data.get("p0_pre_match"), 52.8)
+                # Batting equity anchored to Pre-Match Prior P0 (aligned to team_1st_bat) and dynamic in-play resource swing
+                raw_p0_a = _safe_float(match_data.get("p0_pre_match"), 50.0)
+                prior_bat = raw_p0_a if team_1st_bat == team_a_id else max(5.0, min(95.0, 100.0 - raw_p0_a))
                 par_baseline = _safe_float(match_data.get("par_score_projected") or (venue_profile.get("avg_first_innings_score_test") if venue_profile else None) or 395.0, 395.0)
                 batting_swing = (proj_final - par_baseline) * 0.18
-                p_win_1st_bat = round(min(decisive_pct - 5.0, max(10.0, prior_bat * (decisive_pct / 81.8) + batting_swing)), 1)
+                p_win_1st_bat = round(min(decisive_pct - 5.0, max(10.0, (prior_bat / 100.0) * decisive_pct + batting_swing)), 1)
                 p_win_2nd_bat = round(decisive_pct - p_win_1st_bat, 1)
 
                 p_a_calc = p_win_1st_bat if team_1st_bat == team_a_id else p_win_2nd_bat
@@ -3753,10 +3806,16 @@ def compute_match_scenario_score_projections(
 
                     chase_key = "p_team_b" if team_2nd_bat == team_b_id else "p_team_a"
                     chase_win_p = (float(match_data[chase_key]) if match_data.get(chase_key) is not None else 50.0) / 100.0
-                    proj_final = int(round(chase_win_p * effective_target + (1.0 - chase_win_p) * fall_short_total))
-                    proj_final = min(effective_target, max(curr_score, proj_final))
-                    proj_low = max(curr_score, int(proj_final - (8 if wkts_left <= 2 else 15)))
-                    proj_high = min(effective_target, int(proj_final + (8 if wkts_left <= 2 else 15)))
+                    if curr_score >= effective_target:
+                        proj_final = curr_score
+                        proj_low = curr_score
+                        proj_high = curr_score
+                    else:
+                        proj_final = int(round(chase_win_p * effective_target + (1.0 - chase_win_p) * fall_short_total))
+                        proj_final = min(effective_target, max(curr_score, proj_final))
+                        band_ch = 8 if wkts_left <= 2 else 15
+                        proj_low = min(proj_final, max(curr_score, int(proj_final - band_ch)))
+                        proj_high = max(proj_final, min(effective_target, int(proj_final + band_ch)))
 
                 live_status = f"2nd Innings Chase • Target: {effective_target} (Req RR: {round(rrr, 2)})"
 

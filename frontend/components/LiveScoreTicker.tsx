@@ -53,8 +53,9 @@ export default function LiveScoreTicker({
     );
   }
 
-  // Distinct matches only (never duplicate entries in live odds strip)
-  const displayMatches = matches;
+  // Duplicate strip when >=2 matches so the -50% CSS marquee loops seamlessly without clipping
+  const shouldScroll = matches.length >= 2;
+  const displayMatches = shouldScroll ? [...matches, ...matches] : matches;
 
   return (
     <div className="w-full bg-[#0a0f1d] border-b border-slate-800/80 overflow-hidden flex items-center py-2 select-none">
@@ -71,7 +72,7 @@ export default function LiveScoreTicker({
 
       {/* Scrolling / Aligned Strip */}
       <div className="flex-1 overflow-hidden relative">
-        <div className="flex animate-ticker pl-4 gap-3">
+        <div className={`flex ${shouldScroll ? "animate-ticker w-max" : "overflow-x-auto"} pl-4 gap-3`}>
         {displayMatches.map((m, idx) => {
           const metaA = getTeamMeta(m.team_a_short || m.team_a_id, m.team_a_name);
           const metaB = getTeamMeta(m.team_b_short || m.team_b_id, m.team_b_name);

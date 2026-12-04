@@ -38,6 +38,9 @@ def select_probable_xi(
     - Bowling quota: at least 5 viable bowlers
     """
     if len(squad) <= 11:
+        for p in squad:
+            adaptability = compute_player_5way_pitch_adaptability(p, match_format=match_format)
+            p["pitch_fit_rating"] = adaptability["pitch_adaptability"].get(pitch_archetype, 70.0)
         return squad
 
     # Score each player by composite heuristic

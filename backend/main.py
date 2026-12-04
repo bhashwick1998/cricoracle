@@ -20,6 +20,7 @@ for _env_k, _env_v in (
 
 import json
 import time
+import hmac
 import hashlib
 import logging
 import math
@@ -34,7 +35,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from pydantic import BaseModel
 
-from .database.db import get_db, init_db
+from .database.db import get_db, init_db, get_db_write_lock
 from .database.seed_data import seed_database
 from .scraper.ingestion_manager import IngestionManager
 from .engine.stage1_macro import calculate_stage1_macro
@@ -147,8 +148,8 @@ def compute_test_overs_and_follow_on(m: Dict[str, Any]) -> None:
         if cur_inn == 1:
             ov_today_balls = max(0, o2b(cur_ov_f) - o2b(day_1_ov))
         elif cur_inn == 2:
-            inn1_total = float(m.get("innings_1_overs") or 118.4)
-            inn1_today_balls = max(0, o2b(inn1_total) - o2b(day_1_ov))
+            inn1_total = float(m.get("innings_1_overs") or 0.0)
+            inn1_today_balls = max(0, o2b(inn1_total) - o2b(day_1_ov)) if inn1_total > 0 else 0
             inn2_today_balls = o2b(cur_ov_f)
             ov_today_balls = inn1_today_balls + inn2_today_balls
         else:
@@ -197,14 +198,20 @@ def compute_test_overs_and_follow_on(m: Dict[str, Any]) -> None:
 
     if cur_inn == 2:
         from .engine.cricket_rules import evaluate_test_follow_on
+        _inn1_tid = m.get("innings_1_team_id") or m.get("team_a_id")
+        _inn2_tid = m.get("innings_2_team_id") or (m.get("team_b_id") if _inn1_tid == m.get("team_a_id") else m.get("team_a_id"))
+        _name_by_tid = {
+            m.get("team_a_id"): m.get("team_a_name") or m.get("team_a_id") or "Team A",
+            m.get("team_b_id"): m.get("team_b_name") or m.get("team_b_id") or "Team B",
+        }
         fo_intel = evaluate_test_follow_on(
             inn_1_score=m.get("innings_1_score"),
             inn_2_score=m.get("current_score"),
             inn_2_wickets=m.get("current_wickets"),
-            inn_2_team_id=m.get("innings_2_team_id") or m.get("team_b_id"),
-            inn_1_team_id=m.get("innings_1_team_id") or m.get("team_a_id"),
-            inn_2_team_name=m.get("team_b_name") or "Team B",
-            inn_1_team_name=m.get("team_a_name") or "Team A",
+            inn_2_team_id=_inn2_tid,
+            inn_1_team_id=_inn1_tid,
+            inn_2_team_name=_name_by_tid.get(_inn2_tid, "Team B"),
+            inn_1_team_name=_name_by_tid.get(_inn1_tid, "Team A"),
             test_days=5
         )
         m["follow_on_intelligence"] = fo_intel
@@ -534,6 +541,21 @@ app.add_middleware(
 
 # Request Models
 ADMIN_AUTH_TOKEN = os.environ.get("CRICORACLE_ADMIN_TOKEN", "cbw:mayon1")
+CRON_SECRET_TOKEN = os.environ.get("CRICORACLE_CRON_SECRET", "").strip()
+
+
+def _extract_admin_token(x_admin_auth: Optional[str], authorization: Optional[str]) -> Optional[str]:
+    if x_admin_auth:
+        return x_admin_auth.strip()
+    if authorization:
+        return authorization.removeprefix("Bearer ").strip()
+    return None
+
+
+def _is_valid_admin_token(token: Optional[str]) -> bool:
+    if not token or not ADMIN_AUTH_TOKEN:
+        return False
+    return hmac.compare_digest(token, ADMIN_AUTH_TOKEN)
 
 
 def require_admin(
@@ -541,9 +563,31 @@ def require_admin(
     authorization: Optional[str] = Header(default=None),
 ) -> None:
     """Enforces admin-only access on mutating / data-feeding endpoints."""
-    token = x_admin_auth or (authorization.removeprefix("Bearer ").strip() if authorization else None)
-    if token != ADMIN_AUTH_TOKEN:
+    token = _extract_admin_token(x_admin_auth, authorization)
+    if not _is_valid_admin_token(token):
         raise HTTPException(status_code=401, detail="Admin authentication required")
+
+
+class AdminVerifyRequest(BaseModel):
+    username: Optional[str] = None
+    password: Optional[str] = None
+
+
+@app.post("/api/admin/verify")
+async def verify_admin_credentials(
+    req: Optional[AdminVerifyRequest] = Body(default=None),
+    x_admin_auth: Optional[str] = Header(default=None),
+    authorization: Optional[str] = Header(default=None),
+):
+    """Server-side credential verification so the frontend never embeds admin passwords in client JS."""
+    candidate = None
+    if req and req.username is not None and req.password is not None:
+        candidate = f"{req.username.strip()}:{req.password}"
+    else:
+        candidate = _extract_admin_token(x_admin_auth, authorization)
+    if not _is_valid_admin_token(candidate):
+        raise HTTPException(status_code=401, detail="Invalid admin credentials")
+    return {"ok": True, "status": "authenticated"}
 
 
 class StateTransitionRequest(BaseModel):
@@ -645,27 +689,49 @@ async def health_check():
     }
 
 
+_cron_sync_lock: Optional[asyncio.Lock] = None
+
+
 @app.api_route("/api/cron/sync-live", methods=["GET", "POST"])
-async def cron_sync_live_cricapi():
+async def cron_sync_live_cricapi(
+    x_cron_secret: Optional[str] = Header(default=None),
+    x_admin_auth: Optional[str] = Header(default=None),
+    authorization: Optional[str] = Header(default=None),
+):
     """
     Autonomous keep-alive + CricAPI background synchronization endpoint.
     Ensures live scores, Playing XIs, probabilities, and Stage 4 projections stay warm
     even when zero visitors are actively browsing the frontend.
     """
-    from .scraper.providers.cricapi_provider import cricapi_provider
-    last_fetch_t = float(getattr(cricapi_provider, "_cached_live_scores_time", 0.0) or 0.0)
-    if (time.time() - last_fetch_t) >= 45.0:
-        await asyncio.to_thread(cricapi_provider.fetch_live_senior_scores, force=True)
-    updated = await ingestion_manager.auto_discover_and_sync_live_matches()
-    if updated:
-        invalidate_match_response_cache(None)
-    live_scores = getattr(cricapi_provider, "_cached_live_scores", []) or []
-    return {
-        "status": "success",
-        "updated_matches": updated,
-        "live_cricapi_count": len(live_scores),
-        "timestamp": datetime.now(timezone.utc).isoformat(),
-    }
+    global _cron_sync_lock
+    if CRON_SECRET_TOKEN:
+        admin_tok = _extract_admin_token(x_admin_auth, authorization)
+        valid_cron = bool(x_cron_secret and hmac.compare_digest(x_cron_secret.strip(), CRON_SECRET_TOKEN))
+        if not valid_cron and not _is_valid_admin_token(admin_tok):
+            raise HTTPException(status_code=401, detail="Cron or admin authentication required")
+    if _cron_sync_lock is None:
+        _cron_sync_lock = asyncio.Lock()
+    if _cron_sync_lock.locked():
+        return {
+            "status": "skipped_in_progress",
+            "updated_matches": [],
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+        }
+    async with _cron_sync_lock:
+        from .scraper.providers.cricapi_provider import cricapi_provider
+        last_fetch_t = float(getattr(cricapi_provider, "_cached_live_scores_time", 0.0) or 0.0)
+        if (time.time() - last_fetch_t) >= 45.0:
+            await asyncio.to_thread(cricapi_provider.fetch_live_senior_scores, force=True)
+        updated = await ingestion_manager.auto_discover_and_sync_live_matches()
+        if updated:
+            invalidate_match_response_cache(None)
+        live_scores = getattr(cricapi_provider, "_cached_live_scores", []) or []
+        return {
+            "status": "success",
+            "updated_matches": updated,
+            "live_cricapi_count": len(live_scores),
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+        }
 
 @app.post("/api/admin/recalibrate-parameters", dependencies=[Depends(require_admin)])
 async def recalibrate_parameters():
@@ -1473,7 +1539,8 @@ async def get_matches(state: Optional[str] = None):
                 enriched_matches.append(m)
 
             if _dirty_stage3_freeze_commit:
-                await conn.commit()
+                async with get_db_write_lock():
+                    await conn.commit()
 
             # Strict ICC International Match Filter: Exclude all non-international, A-team, domestic & youth fixtures, and strictly purge completed matches
             enriched_matches = [m for m in enriched_matches if is_official_international_match(m) and m.get("state") != "COMPLETED"]
@@ -1646,19 +1713,20 @@ async def _persist_frozen_stage3_column(
         params = (float(p0_a_frozen), match_id)
     else:
         return False
-    try:
-        await conn.execute(sql, params)
-    except Exception as exc:
-        if "stage3_frozen_json" in str(exc):
-            try:
-                await conn.execute("ALTER TABLE matches ADD COLUMN stage3_frozen_json TEXT DEFAULT NULL")
-                await conn.execute(sql, params)
-            except Exception:
+    async with get_db_write_lock():
+        try:
+            await conn.execute(sql, params)
+        except Exception as exc:
+            if "stage3_frozen_json" in str(exc):
+                try:
+                    await conn.execute("ALTER TABLE matches ADD COLUMN stage3_frozen_json TEXT DEFAULT NULL")
+                    await conn.execute(sql, params)
+                except Exception:
+                    return False
+            else:
                 return False
-        else:
-            return False
-    if commit:
-        await conn.commit()
+        if commit:
+            await conn.commit()
     return True
 
 
@@ -1907,9 +1975,9 @@ async def get_match_detail(match_id: str, view: str = Query(default="full", patt
                    v.spin_wicket_ratio, v.pitch_type, v.avg_first_innings_score_t20, v.avg_first_innings_score_odi,
                    v.chase_win_pct, v.dew_factor, v.dimensions_avg_boundary_m
             FROM matches m
-            JOIN teams ta ON m.team_a_id = ta.id
-            JOIN teams tb ON m.team_b_id = tb.id
-            JOIN venues v ON m.venue_id = v.id
+            LEFT JOIN teams ta ON m.team_a_id = ta.id
+            LEFT JOIN teams tb ON m.team_b_id = tb.id
+            LEFT JOIN venues v ON m.venue_id = v.id
             WHERE m.id = ?
         """
         async with conn.execute(query, (match_id,)) as cursor:
@@ -1917,6 +1985,15 @@ async def get_match_detail(match_id: str, view: str = Query(default="full", patt
             if not m_row:
                 raise HTTPException(status_code=404, detail="Match not found")
             match_data = dict(m_row)
+            match_data["team_a_name"] = match_data.get("team_a_name") or match_data.get("team_a_id") or "Team A"
+            match_data["team_a_short"] = match_data.get("team_a_short") or match_data.get("team_a_id") or "TMA"
+            match_data["team_a_color"] = match_data.get("team_a_color") or "#10b981"
+            match_data["team_b_name"] = match_data.get("team_b_name") or match_data.get("team_b_id") or "Team B"
+            match_data["team_b_short"] = match_data.get("team_b_short") or match_data.get("team_b_id") or "TMB"
+            match_data["team_b_color"] = match_data.get("team_b_color") or "#3b82f6"
+            match_data["venue_name"] = match_data.get("venue_name") or match_data.get("venue_id") or "International Ground"
+            match_data["venue_city"] = match_data.get("venue_city") or ""
+            match_data["venue_country"] = match_data.get("venue_country") or ""
 
         # 3-day retention rule is enforced at list level in get_matches(). Direct lookups for existing DB records remain accessible.
         pass
@@ -2406,19 +2483,22 @@ async def get_match_detail(match_id: str, view: str = Query(default="full", patt
         hum_val = float((w_full or {}).get("humidity_pct") or match_data.get("humidity_pct") or 62.0)
         temp_val = float((w_full or {}).get("temperature_c") or match_data.get("temperature_c") or 26.5)
 
+        _ov_lost_w = float(match_data.get("overs_lost") or 0.0)
+        _fmt_cap_w = 50.0 if m_format == "ODI" else (20.0 if m_format in ("T20", "T20I") else None)
+        _sched_1st_ov = max(5.0, _fmt_cap_w - _ov_lost_w) if (_fmt_cap_w and _ov_lost_w > 0.0) else None
         weather_eval = detect_and_predict_weather_impact(
             match_format=m_format,
             venue_id=match_data.get("venue_id", ""),
             rain_probability_pct=float(match_data.get("rain_probability_pct") or 18.0),
             precipitation_mm_hr=float(match_data.get("precipitation_mm_hr") or 0.0),
             cloud_cover_pct=float(match_data.get("cloud_cover_pct") or 45.0),
-            overs_lost=float(match_data.get("overs_lost") or 0.0),
+            overs_lost=_ov_lost_w,
             is_live_interruption=(match_data.get("weather_condition") == "HEAVY_RAIN_STOPPAGE"),
             first_innings_score=s1,
             current_score=match_data.get("current_score"),
             current_wickets=match_data.get("current_wickets"),
             current_overs=cur_ov,
-            first_innings_scheduled_overs=47.0 if (s1 == 134 or float(match_data.get("overs_lost") or 0.0) == 3.0) else None,
+            first_innings_scheduled_overs=_sched_1st_ov,
             humidity_pct=hum_val,
             dew_factor=dew_fac,
             temperature_c=temp_val,
@@ -2481,6 +2561,8 @@ async def get_match_detail(match_id: str, view: str = Query(default="full", patt
             match_data["dual_first_innings_scenarios"] = stage3_intelligence.get("dual_first_innings_scenarios")
             match_data["p_team_a"] = stage3_intelligence["p_team_a"]
             match_data["p_team_b"] = stage3_intelligence["p_team_b"]
+            if m_format == "TEST" and stage3_intelligence.get("p_draw") is not None:
+                match_data["p_draw"] = stage3_intelligence["p_draw"]
             match_data["predictive_power_pct"] = stage3_intelligence["predictive_power_pct"]
             match_data["predictive_power_badge"] = stage3_intelligence["predictive_power_badge"]
             match_data["ground_pitch_archetype"] = stage3_intelligence["ground_pitch_archetype"]
@@ -2579,14 +2661,19 @@ async def get_match_detail(match_id: str, view: str = Query(default="full", patt
             }
 
             top_duels = []
-            for i in range(min(3, len(attrs_a))):
-                bat_at = attrs_a[i]
-                bw_at = attrs_b[min(i, len(attrs_b)-1)]
-                d_r = compute_duel_simulation(bat_at, bw_at, match_format=m_format)
-                d_r["batter_name"] = bat_at.get("name")
-                d_r["bowler_name"] = bw_at.get("name")
-                d_r["encounter_title"] = f"{bat_at.get('name')} vs {bw_at.get('name')}"
-                top_duels.append(d_r)
+            if attrs_a and attrs_b:
+                bowler_attrs_b = [
+                    a for a in attrs_b
+                    if str(a.get("role") or "").lower() in ("frontline_pacer", "frontline_spinner", "all_rounder", "bowler", "pacer", "spinner")
+                ] or attrs_b[max(0, len(attrs_b) - 4):]
+                for i in range(min(3, len(attrs_a))):
+                    bat_at = attrs_a[i]
+                    bw_at = bowler_attrs_b[min(i, len(bowler_attrs_b) - 1)]
+                    d_r = compute_duel_simulation(bat_at, bw_at, match_format=m_format)
+                    d_r["batter_name"] = bat_at.get("name")
+                    d_r["bowler_name"] = bw_at.get("name")
+                    d_r["encounter_title"] = f"{bat_at.get('name')} vs {bw_at.get('name')}"
+                    top_duels.append(d_r)
             match_data["duel_simulations"] = top_duels
 
         # 11x6 Archetype Matchup Tensor
@@ -2668,40 +2755,48 @@ async def get_match_detail(match_id: str, view: str = Query(default="full", patt
 
                 if cur_inn == 3:
                     inn4 = tip.get("innings_4", {})
+                    inn3_tid = match_data.get("innings_3_team_id") or match_data.get("batting_team_id") or match_data.get("innings_1_team_id") or match_data.get("team_a_id")
+                    inn3_is_a = (inn3_tid == match_data.get("team_a_id"))
+                    bat3_key = "team_a" if inn3_is_a else "team_b"
+                    bowl3_key = "team_b" if inn3_is_a else "team_a"
 
-                    top_bat_a = dict(inn3.get("top_batter", {}))
-                    top_bat_a["top_scorer_badge_prefix"] = "★ LIVE 3RD INNINGS TOP SCORER"
-                    s4["team_a_top_batter"] = top_bat_a
+                    top_bat_3 = dict(inn3.get("top_batter") or {})
+                    if top_bat_3:
+                        top_bat_3["top_scorer_badge_prefix"] = "★ LIVE 3RD INNINGS TOP SCORER"
+                        s4[f"{bat3_key}_top_batter"] = top_bat_3
 
-                    top_bowl_b = dict(inn3.get("top_bowler", {}))
-                    top_bowl_b["top_bowler_badge_prefix"] = "★ LIVE 3RD INNINGS CHIEF BOWLER"
-                    if not top_bowl_b.get("deck_adaptability_score"):
-                        top_bowl_b["deck_adaptability_score"] = top_bowl_b.get("pitch_adaptability_score") or 85.0
-                    s4["team_b_top_bowler"] = top_bowl_b
+                    top_bowl_3 = dict(inn3.get("top_bowler") or {})
+                    if top_bowl_3:
+                        top_bowl_3["top_bowler_badge_prefix"] = "★ LIVE 3RD INNINGS CHIEF BOWLER"
+                        if not top_bowl_3.get("deck_adaptability_score"):
+                            top_bowl_3["deck_adaptability_score"] = top_bowl_3.get("pitch_adaptability_score") or 85.0
+                        s4[f"{bowl3_key}_top_bowler"] = top_bowl_3
 
-                    # Future 4th Innings Performers (Sri Lanka Target Chase & Pakistan Defense)
-                    top_bat_b = dict(inn4.get("top_batter", {}))
-                    top_bat_b["top_scorer_badge_prefix"] = "★ 4TH INNINGS PROJECTED CHASE ANCHOR"
-                    s4["team_b_top_batter"] = top_bat_b
+                    # Future 4th Innings Performers
+                    top_bat_4 = dict(inn4.get("top_batter") or {})
+                    if top_bat_4:
+                        top_bat_4["top_scorer_badge_prefix"] = "★ 4TH INNINGS PROJECTED CHASE ANCHOR"
+                        s4[f"{bowl3_key}_top_batter"] = top_bat_4
 
-                    top_bowl_a = dict(inn4.get("top_bowler", {}))
-                    top_bowl_a["top_bowler_badge_prefix"] = "★ 4TH INNINGS PROJECTED CHIEF BOWLER"
-                    if not top_bowl_a.get("deck_adaptability_score"):
-                        top_bowl_a["deck_adaptability_score"] = top_bowl_a.get("pitch_adaptability_score") or 88.0
-                    s4["team_a_top_bowler"] = top_bowl_a
+                    top_bowl_4 = dict(inn4.get("top_bowler") or {})
+                    if top_bowl_4:
+                        top_bowl_4["top_bowler_badge_prefix"] = "★ 4TH INNINGS PROJECTED CHIEF BOWLER"
+                        if not top_bowl_4.get("deck_adaptability_score"):
+                            top_bowl_4["deck_adaptability_score"] = top_bowl_4.get("pitch_adaptability_score") or 88.0
+                        s4[f"{bat3_key}_top_bowler"] = top_bowl_4
 
-                    # Top 3 Batters & Bowlers (Innings 3 Active & Innings 4 Future Chase - No completed past innings)
-                    s4["team_a_top_3_batters"] = [dict(b) for b in inn3.get("top_3_batters", [])]
-                    s4["team_b_top_3_bowlers"] = [dict(bw) for bw in inn3.get("top_3_bowlers", [])]
-                    s4["team_b_top_3_batters"] = [dict(b) for b in inn4.get("top_3_batters", [])]
-                    s4["team_a_top_3_bowlers"] = [dict(bw) for bw in inn4.get("top_3_bowlers", [])]
+                    # Top 3 Batters & Bowlers (Innings 3 Active & Innings 4 Future Chase)
+                    s4[f"{bat3_key}_top_3_batters"] = [dict(b) for b in inn3.get("top_3_batters", [])]
+                    s4[f"{bowl3_key}_top_3_bowlers"] = [dict(bw) for bw in inn3.get("top_3_bowlers", [])]
+                    s4[f"{bowl3_key}_top_3_batters"] = [dict(b) for b in inn4.get("top_3_batters", [])]
+                    s4[f"{bat3_key}_top_3_bowlers"] = [dict(bw) for bw in inn4.get("top_3_bowlers", [])]
 
                     batters_3 = inn3.get("batters_projections", [])
-                    cont_a = next((b for b in batters_3 if b.get("name") != top_bat_a.get("name") and not b.get("is_out") and b.get("status") != "DISMISSED"), None)
-                    if cont_a:
-                        c_a = dict(cont_a)
-                        c_a["top_scorer_badge_prefix"] = "★ LIVE TOP RUN SCORER (IN-PLAY PIVOT)"
-                        s4["team_a_contingency_batter"] = c_a
+                    cont_3 = next((b for b in batters_3 if b.get("name") != top_bat_3.get("name") and not b.get("is_out") and b.get("status") != "DISMISSED"), None)
+                    if cont_3:
+                        c_3 = dict(cont_3)
+                        c_3["top_scorer_badge_prefix"] = "★ LIVE TOP RUN SCORER (IN-PLAY PIVOT)"
+                        s4[f"{bat3_key}_contingency_batter"] = c_3
                 else:
                     s4["team_a_top_batter"] = player_projections["team_a"]["top_batter"]
                     s4["team_a_top_bowler"] = player_projections["team_a"]["top_bowler"]
@@ -3161,14 +3256,41 @@ async def get_top_performers_accuracy():
     from .engine.top_performers_model import top_performers_model
     return top_performers_model.get_accuracy_report()
 
+_opt_benchmark_lock: Optional[asyncio.Lock] = None
+
+
 @app.get("/api/score-parameters/optimization-benchmark")
-async def get_score_parameter_optimization_benchmark(recalculate: bool = False):
+async def get_score_parameter_optimization_benchmark(
+    recalculate: bool = False,
+    x_admin_auth: Optional[str] = Header(default=None),
+    authorization: Optional[str] = Header(default=None),
+):
     """
     Returns the regularized parameter optimization benchmark across historical international matches (T20I, ODI, TEST).
-    Demonstrates out-of-time test MAE reduction without overfitting and exact 80% CI calibration.
+    Runs off the event loop with stampede locking and timeout protection; recalculate=true requires admin auth.
     """
-    from .ml.parameter_optimizer import get_cached_optimization_benchmark
-    return get_cached_optimization_benchmark(force_refresh=recalculate)
+    global _opt_benchmark_lock
+    if recalculate:
+        token = _extract_admin_token(x_admin_auth, authorization)
+        if not _is_valid_admin_token(token):
+            raise HTTPException(status_code=401, detail="Admin authentication required for recalculate=true")
+    from .ml import parameter_optimizer as _po
+    if not recalculate and _po._BENCHMARK_CACHE is not None:
+        return _po._BENCHMARK_CACHE
+    if _opt_benchmark_lock is None:
+        _opt_benchmark_lock = asyncio.Lock()
+    async with _opt_benchmark_lock:
+        if not recalculate and _po._BENCHMARK_CACHE is not None:
+            return _po._BENCHMARK_CACHE
+        try:
+            return await asyncio.wait_for(
+                asyncio.to_thread(_po.get_cached_optimization_benchmark, recalculate),
+                timeout=15.0,
+            )
+        except asyncio.TimeoutError:
+            if _po._BENCHMARK_CACHE is not None:
+                return _po._BENCHMARK_CACHE
+            raise HTTPException(status_code=503, detail="Optimization benchmark computation timed out; retry shortly")
 
 @app.post("/api/matches/{match_id}/state", dependencies=[Depends(require_admin)])
 async def transition_state(match_id: str, req: StateTransitionRequest):
@@ -3399,11 +3521,14 @@ async def apply_concussion_sub(match_id: str, req: ConcussionSubRequest):
             sim_res["similarity_pct"], sim_res["referee_status"], sim_res["rating_shift_delta"], req.reason
         ))
 
-        # Adjust win probability
+        # Adjust win probability (preserving TEST p_draw so p_a + p_b + p_draw == 100.0)
         team_is_a = (inj_p["team_id"] == match_data["team_a_id"])
         prob_shift = sim_res["rating_shift_delta"] * 0.4
-        new_p_a = round(min(98.0, max(2.0, match_data["p_team_a"] + (prob_shift if team_is_a else -prob_shift))), 1)
-        new_p_b = round(100.0 - new_p_a, 1)
+        p_draw_cur = float(match_data["p_draw"]) if (match_data.get("format") == "TEST" and match_data.get("p_draw") is not None) else 0.0
+        decisive_cap = max(2.0, round(100.0 - p_draw_cur, 1))
+        cur_p_a = float(match_data["p_team_a"]) if match_data.get("p_team_a") is not None else round(decisive_cap * 0.5, 1)
+        new_p_a = round(min(max(1.0, decisive_cap - 1.0), max(1.0, cur_p_a + (prob_shift if team_is_a else -prob_shift))), 1)
+        new_p_b = round(max(0.0, decisive_cap - new_p_a), 1)
 
         last_desc = f"ICC Concussion Sub: {sub_p['name']} replaced {inj_p['name']} ({sim_res['similarity_pct']}% Like-for-Like match)"
 
@@ -3418,7 +3543,7 @@ async def apply_concussion_sub(match_id: str, req: ConcussionSubRequest):
             "status": "ok",
             "message": last_desc,
             "substitution_details": sim_res,
-            "updated_probabilities": {"p_team_a": new_p_a, "p_team_b": new_p_b}
+            "updated_probabilities": {"p_team_a": new_p_a, "p_team_b": new_p_b, "p_draw": round(p_draw_cur, 1)}
         }
     finally:
         await conn.close()
@@ -3785,7 +3910,13 @@ async def api_get_venue_pqi(venue_id: str, format: str = "T20I", month: int = 11
             venue = dict(v_row)
 
         from .engine.cricpulse_master_engine import compute_pitch_quality_index, compute_seasonal_ground_profile
-        avg_score = float(venue.get("avg_first_innings_score_t20" if format.upper() == "T20I" else ("avg_first_innings_score_odi" if format.upper() == "ODI" else 285)) or 165.0)
+        fmt_u = format.upper()
+        if fmt_u in ("T20", "T20I"):
+            avg_score = float(venue.get("avg_first_innings_score_t20") or 165.0)
+        elif fmt_u == "ODI":
+            avg_score = float(venue.get("avg_first_innings_score_odi") or 270.0)
+        else:
+            avg_score = float(venue.get("avg_first_innings_score_test") or 310.0)
         pqi_res = compute_pitch_quality_index(avg_score, format)
         pqi_res["venue_name"] = venue.get("name")
         pqi_res["city"] = venue.get("city")
@@ -3816,19 +3947,21 @@ async def api_parse_cricket_narrative(payload: Dict[str, Any]):
     # Optional batter shock analysis
     player_name = payload.get("player_name")
     expected_runs = payload.get("expected_runs")
-    if player_name:
+    if isinstance(player_name, str) and player_name.strip():
         is_confirmed = None
         match_id_ctx = context.get("id") or context.get("match_id") or payload.get("match_id")
         if match_id_ctx:
             conn = await get_db()
             try:
-                p_last = player_name.strip().split()[-1]
+                p_clean = player_name.strip()
+                p_parts = p_clean.split()
+                p_last = p_parts[-1] if p_parts else p_clean
                 async with conn.execute("""
                     SELECT ms.is_confirmed_xi, ms.sub_status
                     FROM match_squads ms
                     JOIN players p ON ms.player_id = p.id
                     WHERE ms.match_id = ? AND (LOWER(p.name) = LOWER(?) OR LOWER(p.name) LIKE ? OR ms.player_id = ?)
-                """, (match_id_ctx, player_name.strip(), f"%{p_last}%", player_name.strip())) as c:
+                """, (match_id_ctx, p_clean, f"%{p_last}%", p_clean)) as c:
                     sq_row = await c.fetchone()
                     if sq_row:
                         is_confirmed = bool(sq_row["is_confirmed_xi"] == 1 and sq_row["sub_status"] != "BENCH_RESERVE")
@@ -3899,27 +4032,47 @@ async def trigger_model_learning(match_id: str):
 from .scraper.providers.cricapi_provider import cricapi_provider
 
 @app.get("/api/cricapi/fixtures")
-def get_cricapi_senior_fixtures(force: bool = False):
+def get_cricapi_senior_fixtures(
+    force: bool = False,
+    x_admin_auth: Optional[str] = Header(default=None),
+    authorization: Optional[str] = Header(default=None),
+):
     """
     Returns official senior international fixtures from CricketData.org API.
-    Cached with 4-hour TTL (conserves 100 hits/day quota).
+    Cached with 4-hour TTL (conserves 100 hits/day quota). force=true requires admin auth.
     """
+    if force and not _is_valid_admin_token(_extract_admin_token(x_admin_auth, authorization)):
+        raise HTTPException(status_code=401, detail="Admin authentication required for force=true")
     return cricapi_provider.sync_senior_international_fixtures(force=force)
 
 @app.get("/api/cricapi/match/{cricapi_id}/playing-xi")
-def get_cricapi_playing_xi(cricapi_id: str, force: bool = False):
+def get_cricapi_playing_xi(
+    cricapi_id: str,
+    force: bool = False,
+    x_admin_auth: Optional[str] = Header(default=None),
+    authorization: Optional[str] = Header(default=None),
+):
     """
     Fetches official confirmed Playing XI (11 players per team) via CricketData.org.
-    Cached once per match (0 hits on subsequent requests).
+    Cached once per match (0 hits on subsequent requests). force=true requires admin auth.
     """
+    if force and not _is_valid_admin_token(_extract_admin_token(x_admin_auth, authorization)):
+        raise HTTPException(status_code=401, detail="Admin authentication required for force=true")
     return cricapi_provider.fetch_playing_xi_for_match(cricapi_id, force_call=force)
 
 @app.get("/api/cricapi/live")
-def get_cricapi_live_scores(force: bool = False):
+def get_cricapi_live_scores(
+    force: bool = False,
+    x_admin_auth: Optional[str] = Header(default=None),
+    authorization: Optional[str] = Header(default=None),
+):
     """
     Fetches official senior international live scores from CricketData.org exclusively via CRICAPI_KEY_PAID.
     Cached with 60s active / 90s idle / 5m break TTL to fit comfortably inside the 2,000 hits/day paid quota.
+    force=true requires admin auth.
     """
+    if force and not _is_valid_admin_token(_extract_admin_token(x_admin_auth, authorization)):
+        raise HTTPException(status_code=401, detail="Admin authentication required for force=true")
     return cricapi_provider.fetch_live_senior_scores(force=force)
 
 @app.post("/api/cricapi/parse-match-state")

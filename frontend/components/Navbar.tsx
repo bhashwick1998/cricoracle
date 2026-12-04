@@ -42,9 +42,10 @@ export default function Navbar({
   const [adminPass, setAdminPass] = useState("");
   const [adminError, setAdminError] = useState<string | null>(null);
 
-  const handleAdminSubmit = (e: React.FormEvent) => {
+  const handleAdminSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (loginAdmin(adminUser, adminPass)) {
+    const ok = await loginAdmin(adminUser, adminPass);
+    if (ok) {
       setShowAdminModal(false);
       setAdminUser("");
       setAdminPass("");
@@ -244,17 +245,32 @@ export default function Navbar({
               <span className="w-1.5 h-1.5 rounded-full bg-slate-400" />
             </button>
             {isAdmin && (
-              <Link
-                href="/admin"
-                onClick={() => setMobileMenuOpen(false)}
-                className="w-full px-3 py-2.5 rounded-xl transition flex items-center justify-between text-xs font-semibold bg-amber-950/60 text-amber-300 border border-amber-700/60"
-              >
-                <div className="flex items-center gap-2">
-                  <ShieldCheck className="w-3.5 h-3.5 text-amber-400" />
-                  <span>Admin • FB Post Cards</span>
-                </div>
-                <span className="w-1.5 h-1.5 rounded-full bg-amber-400" />
-              </Link>
+              <>
+                <Link
+                  href="/admin"
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="w-full px-3 py-2.5 rounded-xl transition flex items-center justify-between text-xs font-semibold bg-amber-950/60 text-amber-300 border border-amber-700/60"
+                >
+                  <div className="flex items-center gap-2">
+                    <ShieldCheck className="w-3.5 h-3.5 text-amber-400" />
+                    <span>Admin • FB Post Cards</span>
+                  </div>
+                  <span className="w-1.5 h-1.5 rounded-full bg-amber-400" />
+                </Link>
+                <button
+                  onClick={() => {
+                    logoutAdmin();
+                    setMobileMenuOpen(false);
+                  }}
+                  className="w-full px-3 py-2.5 rounded-xl transition flex items-center justify-between text-xs font-semibold bg-rose-950/50 text-rose-300 border border-rose-800/60"
+                >
+                  <div className="flex items-center gap-2">
+                    <LogOut className="w-3.5 h-3.5 text-rose-400" />
+                    <span>Sign Out Admin</span>
+                  </div>
+                  <span className="w-1.5 h-1.5 rounded-full bg-rose-400" />
+                </button>
+              </>
             )}
           </div>
         )}

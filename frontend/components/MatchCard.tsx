@@ -357,7 +357,13 @@ export default function MatchCard({ match, onStateChange, onStepDelivery, sandbo
           const inn1Id = (match as any).innings_1_team_id || match.team_a_id;
           const inn1IsB = inn1Id === match.team_b_id;
           const firstBatShort = inn1IsB ? metaB.short : metaA.short;
-          const hasScore = match.state === "LIVE_BALL_BY_BALL" || match.state === "COMPLETED";
+          const hasScore =
+            (match.state === "LIVE_BALL_BY_BALL" || match.state === "COMPLETED") &&
+            (Number(match.current_score || 0) > 0 ||
+              Number(match.current_overs || 0) > 0 ||
+              Number(match.current_balls || 0) > 0 ||
+              Number(match.current_wickets || 0) > 0 ||
+              (match as any).innings_1_score != null);
           const liveFirstBatProj =
             (match as any).scenario_score_projections?.four_stage_progression?.stage_4_live?.active_team_projected_final ??
             match.par_score_projected;
@@ -755,7 +761,18 @@ export default function MatchCard({ match, onStateChange, onStepDelivery, sandbo
                 ) : isInningsBreak ? (
                   <div className="mt-1">
                     <div className="text-sm font-extrabold text-amber-300">
-                      Target: {match.target_runs} runs for {metaA.name}
+                      {(() => {
+                        const i1Id = (match as any).innings_1_team_id;
+                        const chaseMeta =
+                          i1Id === match.team_a_id
+                            ? metaB
+                            : i1Id === match.team_b_id
+                            ? metaA
+                            : (match as any).batting_team_id === match.team_b_id
+                            ? metaB
+                            : metaA;
+                        return `Target: ${match.target_runs} runs for ${chaseMeta.name}`;
+                      })()}
                     </div>
                     <div className="text-xs text-slate-300 font-mono-numbers mt-0.5">
                       {(() => {
@@ -1431,7 +1448,7 @@ export default function MatchCard({ match, onStateChange, onStepDelivery, sandbo
                 >
                   <span className="font-bold block text-xs">{metaA.short} Bowls 1st</span>
                   <span className="text-[10px] text-cyan-400 font-mono-numbers">
-                    +{(match.dew_factor * 4.5).toFixed(1)}% Chase Advantage
+                    +{(Number(match.dew_factor ?? 0) * 4.5).toFixed(1)}% Chase Advantage
                   </span>
                 </button>
 
