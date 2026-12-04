@@ -362,7 +362,7 @@ def evaluate_match_completion(match: Dict[str, Any]) -> Dict[str, Any]:
             elif any(k in combined_status for k in [t_b_name.lower(), t_b_id.lower(), f"{t_b_id.lower()} won", f"{t_b_name.lower()} won", f"{t_b_name.lower()} win"]):
                 win_id = t_b_id
                 win_name = t_b_name
-            elif match.get("p_team_a", 0) > 50:
+            elif (float(match["p_team_a"]) if match.get("p_team_a") is not None else 0.0) > 50:
                 win_id = t_a_id
                 win_name = t_a_name
             else:

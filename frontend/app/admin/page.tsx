@@ -72,6 +72,8 @@ interface AdminMatchRecord {
   innings_1_score?: number;
   innings_1_wickets?: number;
   batting_team_id?: string;
+  toss_winner_id?: string;
+  toss_decision?: string;
   target_runs?: number;
   match_status_text?: string;
   active_pitch_type?: string;
@@ -135,7 +137,7 @@ interface AdminMatchBundle {
 
 function buildWormSeries(match: AdminMatchRecord, deliveries: AdminDelivery[]) {
   const p0A = Number(match.p0_pre_match ?? match.p_team_a ?? 50);
-  const p0Draw = match.format === "TEST" ? Number(match.p_draw || 14) : 0;
+  const p0Draw = match.format === "TEST" ? Number(match.p_draw ?? 14) : 0;
   const p0B = Math.max(0, Math.round((100 - p0Draw - p0A) * 10) / 10);
   const pts = [
     {
@@ -588,16 +590,30 @@ export default function AdminFacebookStudioPage() {
             const metaB = getTeamMeta(match.team_b_short || match.team_b_id, match.team_b_name);
             const { dateStr } = formatDateTime(match.scheduled_start || "");
             const pitchType = String(match.active_pitch_type || match.ground_pitch_archetype || match.pitch_type || "flat");
-            const pitchDesc = match.pitch_display_name || `${pitchType.charAt(0).toUpperCase() + pitchType.slice(1)} Deck (Batting Paradise)`;
+            const pitchDesc = match.pitch_display_name || `${pitchType.charAt(0).toUpperCase() + pitchType.slice(1)} Deck`;
             const dewBadge = match.dew_intelligence?.status_badge || "DRY CONDITIONS";
             const dewPct = Number(match.dew_intelligence?.chase_equity_boost_pct ?? (match.dew_factor || 0.35) * 8.5).toFixed(1);
             const p0A = Number(match.p0_pre_match ?? match.p_team_a ?? 50);
-            const p0B = Math.round((100 - (match.format === "TEST" ? Number(match.p_draw || 0) : 0) - p0A) * 10) / 10;
-            const batShort = match.batting_team_id === match.team_b_id ? metaB.short : metaA.short;
-            const batName = match.batting_team_id === match.team_b_id ? metaB.name : metaA.name;
-            const bowlName = match.batting_team_id === match.team_b_id ? metaA.name : metaB.name;
-            const inn1IsB = (match.innings_1_team_id || match.team_a_id) === match.team_b_id;
+            const p0B = Math.round((100 - (match.format === "TEST" ? Number(match.p_draw ?? 0) : 0) - p0A) * 10) / 10;
+            const curInn = Number(match.current_innings || 1);
+            let resolvedInn1Team = match.innings_1_team_id;
+            if (!resolvedInn1Team && match.toss_winner_id && match.toss_decision) {
+              const td = String(match.toss_decision).toLowerCase();
+              resolvedInn1Team =
+                match.toss_winner_id === match.team_a_id
+                  ? td === "bat" ? match.team_a_id : match.team_b_id
+                  : td === "bat" ? match.team_b_id : match.team_a_id;
+            }
+            const inn1IsB = (resolvedInn1Team || match.team_a_id) === match.team_b_id;
             const inn1Short = inn1IsB ? metaB.short : metaA.short;
+            const batIsB = match.batting_team_id
+              ? match.batting_team_id === match.team_b_id
+              : curInn === 2
+              ? !inn1IsB
+              : inn1IsB;
+            const batShort = batIsB ? metaB.short : metaA.short;
+            const batName = batIsB ? metaB.name : metaA.name;
+            const bowlName = batIsB ? metaA.name : metaB.name;
             const s3Dual = score_projections?.four_stage_progression?.stage_3_xi_toss || score_projections?.stage_3_dual_first_innings;
             const s3A = s3Dual?.team_a_par ?? match.par_score_projected ?? 163;
             const s3B = s3Dual?.team_b_par ?? match.par_score_projected ?? 172;
@@ -636,8 +652,8 @@ export default function AdminFacebookStudioPage() {
               match.current_innings === 2 && match.innings_1_score != null
                 ? `${inn1Short} ${match.innings_1_score}/${match.innings_1_wickets ?? 0} • ${batShort} ${match.current_score}/${match.current_wickets} (${match.current_overs}.${match.current_balls} ov)`
                 : `${batShort} ${match.current_score}/${match.current_wickets} (${match.current_overs}.${match.current_balls} ov)`;
-            const liveProjSnippet = match.current_innings !== 2 ? ` • 🔮 ${inn1Short} 1st Bat Live Proj: ~${liveFirstBatProj} runs` : "";
-            const wormProjSnippet = match.current_innings !== 2 ? ` • ${inn1Short} 1st Bat Live Proj: ~${liveFirstBatProj} runs` : "";
+            const liveProjSnippet = curInn === 1 ? ` • 🔮 ${inn1Short} 1st Bat Live Proj: ~${liveFirstBatProj} runs` : "";
+            const wormProjSnippet = curInn === 1 ? ` • ${inn1Short} 1st Bat Live Proj: ~${liveFirstBatProj} runs` : "";
             const locMeta = match.venue_city || match.venue_name || "";
             const liveCaption = `🏏 CricOracle Win Predictor | ${match.series_name} (${match.format})\n${locMeta ? `📍 ${locMeta} (${dateStr}) • ` : ""}⚡ Pitch: ${pitchType.toUpperCase()} (${spinPct}% Spin / ${pacePct}% Pace)\n📊 Live Win Prob: ${metaA.name} ${match.p_team_a}% vs ${metaB.name} ${match.p_team_b}%${liveProjSnippet}\n🎯 ${scoreSummary}${needRuns !== null ? ` • Need ${needRuns} off ${ballsRem} balls (CRR ${crr})` : ` • CRR ${crr}`}\n🔮 Stage 3 Prior P₀: ${metaA.short} ${p0A}% / ${metaB.short} ${p0B}%\n🌐 https://cricoracle.site\n#Cricket #${metaA.short}vs${metaB.short} #CricOracle`;
             const stage3Caption = `🔮 CricOracle Win Predictor | Pre Match Win Probability (${match.format})\n🏏 ${match.series_name}${locMeta ? ` • 📍 ${locMeta}` : ""}\n📊 Stage 3 Pre-Play P₀: ${metaA.name} ${p0A}% vs ${metaB.name} ${p0B}%\n⚡ Pitch(Historical): ${pitchDesc} • Stage 3 1st Inn Par: ${metaA.short} ~${s3A} | ${metaB.short} ~${s3B}\n🌍 Country Adaptability to Pitch Type: ${metaA.short} ${adaptA}% vs ${metaB.short} ${adaptB}%\n🎲 Toss Bias: Bat 1st ${bat1Bias}% | Chase ${chaseBias}% | Dew Mult: ${dewMultVal.toFixed(2)}\n🌐 https://cricoracle.site\n#Cricket #PreMatch #${metaA.short}vs${metaB.short} #CricOracle`;
@@ -759,7 +775,7 @@ export default function AdminFacebookStudioPage() {
                 ctx.fillStyle = "#ffffff";
                 ctx.font = "bold 25px monospace";
                 ctx.fillText(`${metaA.short} ${match.p_team_a}% | ${metaB.short} ${match.p_team_b}%`, rx + 20, 370, halfW - 40);
-                if (match.current_innings !== 2) {
+                if (curInn === 1) {
                   ctx.fillStyle = "#fde047";
                   ctx.font = "bold 19px monospace";
                   ctx.fillText(`${inn1Short} 1st Bat Proj: ~${liveFirstBatProj}`, rx + 20, 404, halfW - 40);
@@ -811,7 +827,7 @@ export default function AdminFacebookStudioPage() {
                 ctx.fillText(match.target_runs ? `Target: ${match.target_runs} • Need ${needRuns} off ${ballsRem} • CRR: ${crr}` : `CRR: ${crr}`, w / 2, 706, 430);
                 ctx.textAlign = "right";
                 ctx.fillStyle = "#fcd34d";
-                ctx.fillText(`WPA: ${Number(match.last_wpa_swing || 0) >= 0 ? "+" : ""}${match.last_wpa_swing || 0}`, w - 84, 706, 190);
+                ctx.fillText(`WPA: ${Number(match.last_wpa_swing || 0) >= 0 ? "+" : ""}${Number(match.last_wpa_swing || 0).toFixed(1)}%`, w - 84, 706, 190);
                 ctx.textAlign = "left";
 
                 // Red/Yellow Win Prob Bar + Labels above bar
@@ -1059,7 +1075,7 @@ export default function AdminFacebookStudioPage() {
                 ctx.fillText(`${metaB.short} ${match.p_team_b}%`, w - 72, 138, 192);
 
                 ctx.textAlign = "center";
-                if (match.current_innings !== 2) {
+                if (curInn === 1) {
                   ctx.fillStyle = "#6ee7b7";
                   ctx.font = "bold 24px monospace";
                   ctx.fillText(`${inn1Short} 1st Bat Live Proj: ~${liveFirstBatProj} runs`, w / 2, 192, w - 112);
@@ -1196,7 +1212,7 @@ export default function AdminFacebookStudioPage() {
                           <div className="p-2 rounded-xl bg-rose-950/45 border border-rose-500/40">
                             <span className="text-rose-300 font-bold block">Stage 4 • Live (In-Play)</span>
                             <span className="text-white block">{metaA.short} {match.p_team_a}% | {metaB.short} {match.p_team_b}%</span>
-                            {match.current_innings !== 2 && (
+                            {curInn === 1 && (
                               <span className="text-yellow-300 font-bold block">{inn1Short} 1st Bat Proj: ~{liveFirstBatProj}</span>
                             )}
                           </div>
@@ -1229,7 +1245,7 @@ export default function AdminFacebookStudioPage() {
                         <div className="flex items-center justify-between text-[10px] text-slate-300">
                           <span>{bowlName} Bowling</span>
                           <span>{match.target_runs ? `Target: ${match.target_runs} • Need ${needRuns} off ${ballsRem} balls • CRR: ${crr}` : `CRR: ${crr}`}</span>
-                          <span className="text-amber-300">WPA: {Number(match.last_wpa_swing || 0) >= 0 ? "+" : ""}{match.last_wpa_swing || 0}</span>
+                          <span className="text-amber-300">WPA: {Number(match.last_wpa_swing || 0) >= 0 ? "+" : ""}{Number(match.last_wpa_swing || 0).toFixed(1)}%</span>
                         </div>
                         <div className="space-y-1 pt-0.5">
                           <div className="flex items-center justify-between text-[10px] font-mono font-black">
@@ -1445,7 +1461,7 @@ export default function AdminFacebookStudioPage() {
                             <span>{metaB.short} {match.p_team_b}%</span>
                           </span>
                         </div>
-                        {match.current_innings !== 2 ? (
+                        {curInn === 1 ? (
                           <div className="text-[10px] font-mono text-emerald-300 font-bold text-center">
                             {inn1Short} 1st Bat Live Proj: ~{liveFirstBatProj} runs
                           </div>

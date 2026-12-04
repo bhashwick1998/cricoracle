@@ -1298,7 +1298,7 @@ def compute_11x6_archetype_tensor(
     matrix = []
     biggest_adv = {"diff": 0.0, "description": "Evenly matched across all phases"}
 
-    spin_ratio = venue_profile.get("spin_wicket_ratio", 0.40)
+    spin_ratio = float(venue_profile["spin_wicket_ratio"]) if (venue_profile and venue_profile.get("spin_wicket_ratio") is not None) else 0.40
 
     for b in batters:
         b_pid = str(b.get("player_id") or b.get("id") or "")

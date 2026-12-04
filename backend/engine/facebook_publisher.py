@@ -502,7 +502,7 @@ def render_live_card_png(match: Dict[str, Any], venue: Optional[Dict[str, Any]] 
     d.rounded_rectangle([rx, 260, rx + half_w, 392], radius=18, fill="#4C0519", outline="#F43F5E", width=2)
     d.text((rx + 20, 282), "Stage 4 • Live (In-Play)", fill="#FDA4AF", font=f_sm)
     d.text((rx + 20, 320), _fit_text(d, f"{c['team_a_short']} {c['p_a']}% | {c['team_b_short']} {c['p_b']}%", f_md, half_w - 40), fill="#FFFFFF", font=f_md)
-    if c["cur_inn"] != 2:
+    if c["cur_inn"] == 1:
         d.text((rx + 20, 354), _fit_text(d, f"{c['inn1_short']} 1st Bat Proj: ~{c['live_first_bat_proj']}", f_sm, half_w - 40), fill="#FDE047", font=f_sm)
 
     d.text((84, 424), _fit_text(d, f"{c['team_a_short']} Adapt: {c['adapt_a']}%", f_sm, 260), fill="#CFFAFE", font=f_sm)
@@ -526,7 +526,7 @@ def render_live_card_png(match: Dict[str, Any], venue: Optional[Dict[str, Any]] 
     mid_stat = f"Target: {c['target_runs']} • Need {c['need_runs']} ({c['balls_rem']}b) • CRR: {c['crr']}" if c["target_runs"] else f"CRR: {c['crr']}"
     d.text((84, 654), _fit_text(d, f"{c['bowl_name']} Bowling", f_sm, 210), fill="#CBD5E1", font=f_sm)
     d.text((w // 2, 664), _fit_text(d, mid_stat, f_sm, 500), fill="#CBD5E1", font=f_sm, anchor="mm")
-    d.text((w - 84, 654), f"WPA: {c['last_wpa']:+.2f}", fill="#FCD34D", font=f_sm, anchor="ra")
+    d.text((w - 84, 654), f"WPA: {c['last_wpa']:+.1f}%", fill="#FCD34D", font=f_sm, anchor="ra")
 
     bar_x, bar_y, bar_w, bar_h = 84, 738, w - 168, 26
     d.text((bar_x, bar_y - 30), f"{c['team_a_short']} {c['p_a']}%", fill="#FCA5A5", font=f_sm)

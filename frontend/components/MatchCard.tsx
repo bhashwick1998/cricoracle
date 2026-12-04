@@ -1579,8 +1579,8 @@ export default function MatchCard({ match, onStateChange, onStepDelivery, sandbo
           </Link>
         </div>
 
-        {/* Developer Sandbox Controls (Hidden by default unless sandboxMode is toggled in Navbar) */}
-        {sandboxMode && (
+        {/* Developer Sandbox Controls (Hidden by default unless sandboxMode is toggled in Navbar; disabled on live CricAPI fixtures) */}
+        {sandboxMode && !match.id.startsWith("m_cricapi_") && (
           <div className="mt-3 pt-3 border-t border-slate-800 space-y-2">
             <div className="flex items-center justify-between text-[10px] font-black text-amber-400 uppercase tracking-wider">
               <span className="flex items-center gap-1">
@@ -1591,7 +1591,7 @@ export default function MatchCard({ match, onStateChange, onStepDelivery, sandbo
 
             <div className="grid grid-cols-2 gap-2 text-[10px] font-bold">
               <button
-                disabled={actionLoading}
+                disabled={actionLoading || match.state === "LIVE_BALL_BY_BALL" || match.state === "COMPLETED"}
                 onClick={() => handleStateClick("XI_AND_TOSS_LOCKED")}
                 className={`py-1.5 rounded-lg border transition ${
                   match.state === "XI_AND_TOSS_LOCKED"

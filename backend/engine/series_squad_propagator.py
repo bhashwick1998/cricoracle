@@ -164,7 +164,7 @@ async def propagate_series_squads_async(conn: aiosqlite.Connection) -> List[Dict
                 fit_diff = (a_fit - b_fit) * 0.15
 
                 # Adjust pre-match win %
-                p_macro = target_m.get("p1_macro") or 50.0
+                p_macro = float(target_m["p1_macro"]) if target_m.get("p1_macro") is not None else 50.0
                 p_squad_a = max(20.0, min(80.0, round(p_macro + fit_diff, 1)))
                 p_squad_b = round(100.0 - p_squad_a, 1)
 

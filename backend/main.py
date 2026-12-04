@@ -366,10 +366,15 @@ async def lifespan(app: FastAPI):
                 WHERE id = 'm_ban_sa_2026_test_1' OR series_name LIKE '%Centurion%' OR series_name LIKE '%SuperSport%'
             """)
 
-            # Purge any stale completed matches from database
-            await conn.execute("DELETE FROM match_deliveries WHERE match_id IN (SELECT id FROM matches WHERE state = 'COMPLETED')")
-            await conn.execute("DELETE FROM match_squads WHERE match_id IN (SELECT id FROM matches WHERE state = 'COMPLETED')")
-            await conn.execute("DELETE FROM matches WHERE state = 'COMPLETED'")
+            # Purge any stale completed matches and removed temporary replay fixtures from database
+            await conn.execute("DELETE FROM match_deliveries WHERE match_id IN (SELECT id FROM matches WHERE state = 'COMPLETED' OR id LIKE 'm_replay_%' OR id = 'm_nz_ind_2026_test_2')")
+            await conn.execute("DELETE FROM match_squads WHERE match_id IN (SELECT id FROM matches WHERE state = 'COMPLETED' OR id LIKE 'm_replay_%' OR id = 'm_nz_ind_2026_test_2')")
+            await conn.execute("DELETE FROM concussion_substitutions WHERE match_id IN (SELECT id FROM matches WHERE state = 'COMPLETED' OR id LIKE 'm_replay_%' OR id = 'm_nz_ind_2026_test_2')")
+            try:
+                await conn.execute("DELETE FROM facebook_publish_log WHERE match_id LIKE 'm_replay_%' OR match_id = 'm_nz_ind_2026_test_2'")
+            except Exception:
+                pass
+            await conn.execute("DELETE FROM matches WHERE state = 'COMPLETED' OR id LIKE 'm_replay_%' OR id = 'm_nz_ind_2026_test_2'")
             await conn.commit()
         finally:
             await conn.close()
@@ -419,10 +424,8 @@ async def lifespan(app: FastAPI):
             logger.error(f"Error during startup live match auto-discovery: {disc_err}")
 
     from .engine.render_cache_updater import start_background_cache_scheduler, stop_background_cache_scheduler
-    from .engine.replay_manager import start_replay_scheduler
     from .engine.facebook_publisher import start_facebook_auto_publisher, stop_facebook_auto_publisher
     start_background_cache_scheduler()
-    start_replay_scheduler(get_db, invalidate_match_response_cache, ws_manager)
     start_facebook_auto_publisher(get_db)
     asyncio.create_task(bg_initial_discovery())
     yield
@@ -952,12 +955,12 @@ async def get_matches(state: Optional[str] = None):
                             cmt_list.append(desc.strip())
 
                 live_pitch = pitch_classifier.classify_live_pitch(
-                    venue_id=m.get("venue_id", ""),
+                    venue_id=m.get("venue_id") or "",
                     match_format=m_fmt,
-                    current_overs=m.get("current_overs", 0),
-                    current_balls=m.get("current_balls", 0),
-                    current_score=m.get("current_score", 0),
-                    current_wickets=m.get("current_wickets", 0),
+                    current_overs=int(m.get("current_overs") or 0),
+                    current_balls=int(m.get("current_balls") or 0),
+                    current_score=int(m.get("current_score") or 0),
+                    current_wickets=int(m.get("current_wickets") or 0),
                     deliveries=m_delivs if m_delivs else None,
                     venue_profile=v_profile,
                     commentary_strings=cmt_list,
@@ -978,7 +981,7 @@ async def get_matches(state: Optional[str] = None):
                 m["team_b_country_pitch_adaptability"] = get_country_pitch_adaptability(m.get("team_b_id", ""), m_fmt, detected_pitch)
                 m["team_a_country_pitch_adaptability_details"] = get_country_pitch_adaptability_details(m.get("team_a_id", ""), detected_pitch, m_fmt)
                 m["team_b_country_pitch_adaptability_details"] = get_country_pitch_adaptability_details(m.get("team_b_id", ""), detected_pitch, m_fmt)
-                if m.get("format") == "TEST" and m.get("current_innings", 1) < 4:
+                if m.get("format") == "TEST" and int(m.get("current_innings") or 1) < 4:
                     m["target_runs"] = None
                 if m.get("format") == "TEST":
                     m["p_draw"] = float(m["p_draw"]) if m.get("p_draw") is not None else 0.0
@@ -1187,7 +1190,7 @@ async def get_matches(state: Optional[str] = None):
                     venue_id=m.get("venue_id") or "wankhede",
                     is_day_night=bool(m.get("is_day_night", 0)),
                     match_format=m_fmt,
-                    innings=m.get("current_innings", 1),
+                    innings=int(m.get("current_innings") or 1),
                     current_overs=cur_ov_m,
                     commentary_feed=[m.get("last_event_description", ""), m.get("pitch_report", "")],
                     weather_data=w_m,
@@ -2135,12 +2138,12 @@ async def get_match_detail(match_id: str, view: str = Query(default="full", patt
         # Multi-Approach Live Pitch Classification & In-Match NLP Drift (5 Archetypes + NLP)
         pitch_classifier = LivePitchClassifier()
         live_pitch_eval = pitch_classifier.classify_live_pitch(
-            venue_id=match_data.get("venue_id", "sylhet"),
+            venue_id=match_data.get("venue_id") or "sylhet",
             match_format=m_format,
-            current_overs=match_data.get("current_overs", 0),
-            current_balls=match_data.get("current_balls", 0),
-            current_score=match_data.get("current_score", 0),
-            current_wickets=match_data.get("current_wickets", 0),
+            current_overs=int(match_data.get("current_overs") or 0),
+            current_balls=int(match_data.get("current_balls") or 0),
+            current_score=int(match_data.get("current_score") or 0),
+            current_wickets=int(match_data.get("current_wickets") or 0),
             deliveries=deliv_rows,
             venue_profile=v_profile,
             commentary_strings=commentary_strings,
@@ -2300,7 +2303,7 @@ async def get_match_detail(match_id: str, view: str = Query(default="full", patt
         )
 
         # Ensure Test match 1st innings target is null
-        if match_data.get("format") == "TEST" and match_data.get("current_innings", 1) < 4:
+        if match_data.get("format") == "TEST" and int(match_data.get("current_innings") or 1) < 4:
             match_data["target_runs"] = None
 
         # Next ball outcome prediction (if match is live)
@@ -2389,7 +2392,7 @@ async def get_match_detail(match_id: str, view: str = Query(default="full", patt
             venue_id=match_data.get("venue_id", "wankhede"),
             is_day_night=bool(match_data.get("is_day_night", 0)),
             match_format=m_format,
-            innings=match_data.get("current_innings", 1),
+            innings=int(match_data.get("current_innings") or 1),
             current_overs=float(cur_ov or 0.0),
             commentary_feed=[match_data.get("last_event_description", ""), match_data.get("pitch_report", "")],
             weather_data=w_full,
@@ -2794,7 +2797,7 @@ async def get_match_detail(match_id: str, view: str = Query(default="full", patt
                 elif score_projections.get("scenario_team_2_bats_first"):
                     active_par = score_projections["scenario_team_2_bats_first"]["projected_1st_innings_score"]
                 else:
-                    active_par = match_data.get("par_score_projected", 180)
+                    active_par = float(match_data["par_score_projected"]) if match_data.get("par_score_projected") is not None else 180.0
 
                 match_data["par_score_projected"] = active_par
                 if not match_data.get("par_score_min"):
@@ -2802,7 +2805,7 @@ async def get_match_detail(match_id: str, view: str = Query(default="full", patt
                 if not match_data.get("par_score_max"):
                     match_data["par_score_max"] = int(active_par + (65 if m_format == "ODI" else 38))
 
-            if not match_data.get("p0_pre_match"):
+            if match_data.get("p0_pre_match") is None:
                 match_data["p0_pre_match"] = match_data["p_team_a"]
 
         # Official ICC Match Completion Evaluation
@@ -3468,7 +3471,7 @@ async def update_match_weather(match_id: str, req: WeatherUpdateRequest):
             dls_target = weather_eval["limited_overs_dls"]["dls_target_projection"]["revised_dls_target"]
             dls_par = weather_eval["limited_overs_dls"]["live_dls_par_score"]
 
-        p_draw_new = match_data.get("p_draw", 0.0)
+        p_draw_new = float(match_data["p_draw"]) if match_data.get("p_draw") is not None else 0.0
         if m_format == "TEST" and "test_weather_impact" in weather_eval:
             p_draw_new = weather_eval["test_weather_impact"]["projected_draw_pct"]
         elif m_format in ["ODI", "T20I"]:
@@ -3619,6 +3622,8 @@ async def reset_match_to_ball_one(match_id: str):
     """
     Rewinds match to Ball 1 of 1st innings so the user can stream delivery-by-delivery from the very start.
     """
+    if str(match_id).startswith("m_cricapi_"):
+        raise HTTPException(status_code=400, detail="Cannot reset live official CricAPI fixtures to ball one.")
     res = await ingestion_manager.reset_match_to_ball_one(match_id)
     invalidate_match_response_cache(match_id)
     await ws_manager.broadcast({"type": "MATCH_RESET", "match_id": match_id})

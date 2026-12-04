@@ -72,7 +72,7 @@ def calculate_stage1_macro(
     delta_elo = elo_a - elo_b
 
     # 4. Team-to-Pitch Spin/Pace Ratio Fit
-    spin_ratio = venue.get("spin_wicket_ratio", 0.40)
+    spin_ratio = float(venue["spin_wicket_ratio"]) if (venue and venue.get("spin_wicket_ratio") is not None) else 0.40
     pace_ratio = 1.0 - spin_ratio
 
     team_a_spin = team_a.get("spin_index", 50.0)

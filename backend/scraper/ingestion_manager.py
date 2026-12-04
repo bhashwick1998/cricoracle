@@ -1420,11 +1420,11 @@ class IngestionManager:
                 non_striker=nst_dossier,
                 bowler=bw_dossier,
                 team_a_batting=((live_data.get("batting_team_id") == match["team_a_id"]) if live_data.get("batting_team_id") else (match.get("current_innings", 1) == 1 if (match.get("innings_1_team_id") or match["team_a_id"]) == match["team_a_id"] else match.get("current_innings", 1) != 1)),
-                p0_pre_match=match.get("p0_pre_match", 51.5),
-                previous_p_team_a=match.get("p_team_a", 54.2),
+                p0_pre_match=float(match["p0_pre_match"]) if match.get("p0_pre_match") is not None else 51.5,
+                previous_p_team_a=float(match["p_team_a"]) if match.get("p_team_a") is not None else 54.2,
                 dugout_players=[{"t20_batting_avg": 28.0}] * max(0, 10 - live_data["current_wickets"]),
                 bowlers_list=[{"t20_economy": 7.5}] * 4,
-                pitch_spin_ratio=match.get("spin_wicket_ratio", 0.62),
+                pitch_spin_ratio=float(match["spin_wicket_ratio"]) if match.get("spin_wicket_ratio") is not None else 0.62,
                 match_format=m_fmt,
                 live_pitch_type=live_pitch_archetype,
                 team_a_pitch_adapt=t_a_adapt,
@@ -1880,7 +1880,7 @@ class IngestionManager:
                     balls = int(round((overs_raw - int(overs_raw)) * 10))
                     overs = int(overs_raw)
             else:
-                inn_val = match.get("current_innings", 1)
+                inn_val = int(match.get("current_innings") or 1)
                 parsed_team = (parsed.get("team") or "").upper()
                 batting_team_id = resolve_team_abbr(parsed_team)
 
@@ -1922,7 +1922,7 @@ class IngestionManager:
                     wickets = match.get("current_wickets") or 0
                     overs = match.get("current_overs") or 0
                     balls = match.get("current_balls") or 0
-                inn_val = match.get("current_innings", 1)
+                inn_val = int(match.get("current_innings") or 1)
 
             # Anti-Score-Regression Guard:
             # Never allow innings, overs/balls, runs, or wickets to jump backwards due to
@@ -1940,7 +1940,7 @@ class IngestionManager:
                 or match.get("innings_1_score") is not None
             )
 
-            if db_has_progress and int(inn_val or 1) < cur_inn:
+            if db_has_progress and int(inn_val or 1) < cur_inn and int(match.get("innings_1_score") or 0) > 0:
                 logger.info(
                     f"Anti-regression guard active for {match_id}: incoming innings {inn_val} "
                     f"is behind DB innings {cur_inn}. Preserving DB state."
@@ -2463,11 +2463,11 @@ class IngestionManager:
                 non_striker=nst_dossier,
                 bowler=bw_dossier,
                 team_a_batting=team_a_batting,
-                p0_pre_match=match.get("p0_pre_match", 51.5),
-                previous_p_team_a=match.get("p_team_a", 54.0),
+                p0_pre_match=float(match["p0_pre_match"]) if match.get("p0_pre_match") is not None else 51.5,
+                previous_p_team_a=float(match["p_team_a"]) if match.get("p_team_a") is not None else 54.0,
                 dugout_players=all_batters,
                 bowlers_list=bowlers_real,
-                pitch_spin_ratio=match.get("spin_wicket_ratio", 0.40),
+                pitch_spin_ratio=float(match["spin_wicket_ratio"]) if match.get("spin_wicket_ratio") is not None else 0.40,
                 match_format=match_format,
                 live_pitch_type=detected_pitch,
                 team_a_pitch_adapt=t_a_adapt,
@@ -2516,7 +2516,7 @@ class IngestionManager:
                 is_dup = await top_scraper.deduplicator.is_duplicate_in_db(conn, match_id, inn_val, overs, balls)
                 if not is_dup:
                     top_scraper.deduplicator.record_delivery(match_id, inn_val, overs, balls)
-                    is_new_innings = (inn_val != match.get("current_innings", 1))
+                    is_new_innings = (inn_val != int(match.get("current_innings") or 1))
                     existing_inn_score = match.get(f"innings_{inn_val}_score")
                     existing_inn_wkts = match.get(f"innings_{inn_val}_wickets")
                     if is_new_innings and existing_inn_score is not None:

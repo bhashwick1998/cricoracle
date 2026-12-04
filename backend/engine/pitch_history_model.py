@@ -694,8 +694,8 @@ def compute_venue_pitch_condition_delta(
     Delta_Pitch = (TeamA_Spin - TeamB_Spin) * SpinRatio + (TeamA_Pace - TeamB_Pace) * PaceRatio
     Returns the differential score and human-readable diagnostic.
     """
-    spin_w = venue_profile.get("spin_wicket_ratio", 0.40)
-    pace_w = venue_profile.get("pace_wicket_ratio", 0.60)
+    spin_w = float(venue_profile["spin_wicket_ratio"]) if (venue_profile and venue_profile.get("spin_wicket_ratio") is not None) else 0.40
+    pace_w = float(venue_profile["pace_wicket_ratio"]) if (venue_profile and venue_profile.get("pace_wicket_ratio") is not None) else round(1.0 - spin_w, 2)
 
     spin_diff = (team_a_spin_index - team_b_spin_index) * spin_w
     pace_diff = (team_a_pace_index - team_b_pace_index) * pace_w

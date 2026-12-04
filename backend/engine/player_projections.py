@@ -3537,7 +3537,7 @@ def compute_match_scenario_score_projections(
                 # Dynamic Test Match Win Probabilities (Time Remaining & Overs Left Calibration)
                 overs_left_today, total_overs_left, days_left, stumps_day_val, is_stumps_val = _calc_test_overs_left(match_data, curr_overs)
 
-                spin_ratio = venue_profile.get("spin_wicket_ratio", 0.58) if venue_profile else 0.58
+                spin_ratio = float(venue_profile["spin_wicket_ratio"]) if (venue_profile and venue_profile.get("spin_wicket_ratio") is not None) else 0.58
                 draw_pct = round(max(3.5, min(22.0, (total_overs_left / 450.0) * 12.0 * (1.0 - spin_ratio * 0.35))), 1)
                 if is_stumps_val and stumps_day_val == 3 and curr_score >= 400:
                     draw_pct = 5.5
@@ -3573,7 +3573,7 @@ def compute_match_scenario_score_projections(
                 decisive_pct = 100.0 - draw_pct
 
                 # Batting equity anchored to Pre-Match Prior P0 and dynamic in-play resource swing
-                prior_bat = _safe_float(match_data.get("p0_pre_match") or 52.8, 52.8)
+                prior_bat = _safe_float(match_data.get("p0_pre_match"), 52.8)
                 par_baseline = _safe_float(match_data.get("par_score_projected") or (venue_profile.get("avg_first_innings_score_test") if venue_profile else None) or 395.0, 395.0)
                 batting_swing = (proj_final - par_baseline) * 0.18
                 p_win_1st_bat = round(min(decisive_pct - 5.0, max(10.0, prior_bat * (decisive_pct / 81.8) + batting_swing)), 1)

@@ -1838,7 +1838,7 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
                         {match.format_specific_variables.test_specific.draw_elimination_probability_pct}% Decisive
                       </span>
                       <span className="text-[10px] text-slate-400 font-sans block mt-0.5">
-                        Historical draw likelihood: ~{match.p_draw || 9.5}%
+                        Historical draw likelihood: ~{match.p_draw ?? 9.5}%
                       </span>
                     </div>
                   </div>
@@ -3557,7 +3557,7 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
                         </div>
 
                         <div className="text-[10px] text-slate-400 font-mono">
-                          Draw Probability: <strong className="text-amber-300">{match.p_draw || 18.2}%</strong>
+                          Draw Probability: <strong className="text-amber-300">{match.p_draw ?? 18.2}%</strong>
                         </div>
                       </div>
 
@@ -3644,7 +3644,7 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
                             </span>
                           </div>
                           <div className="text-[9px] text-emerald-400 font-mono font-bold truncate">
-                            {metaA.short} {match.p_team_a}% • Draw {match.p_draw || 18.2}%
+                            {metaA.short} {match.p_team_a}% • Draw {match.p_draw ?? 18.2}%
                           </div>
                         </div>
                       </div>
@@ -3830,7 +3830,7 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
                       Live Win Probability Worm (Anchored to Pre-Match P₀)
                     </h3>
                     <p className="text-xs text-slate-400 mt-0.5">
-                      Pre-Match Prior P₀ = {match.p0_pre_match || match.p_team_a}% • Real-time WPA swings per delivery
+                      Pre-Match Prior P₀ = {match.p0_pre_match ?? match.p_team_a}% • Real-time WPA swings per delivery
                     </p>
                   </div>
                   <div className="flex items-center gap-2.5 text-xs font-mono-numbers">

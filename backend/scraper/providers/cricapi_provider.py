@@ -1412,11 +1412,12 @@ class CricApiSquadProvider:
                     db_wkts_ref = max(db_wkts_pre, int(db_m.get(f"innings_{db_inn_pre}_wickets") or 0))
                     cricapi_balls_total = int(ovs or 0) * 6 + int(balls or 0)
                     db_has_progress = (db_inn_pre > 1 or db_balls_total > 0 or db_runs_ref > 0)
+                    has_valid_prior_inn = (db_inn_pre > 1 and int(db_m.get("innings_1_score") or 0) > 0)
                     cricapi_behind_db = (
                         not newly_created
                         and db_has_progress
                         and (
-                            int(inn_val or 1) < db_inn_pre
+                            (has_valid_prior_inn and int(inn_val or 1) < db_inn_pre)
                             or (
                                 int(inn_val or 1) == db_inn_pre
                                 and (
@@ -1685,7 +1686,7 @@ class CricApiSquadProvider:
                                 innings_2_score=i2_runs,
                                 match_day=s_day,
                                 is_stumps=bool(is_stumps) and not first_live_hydration,
-                                previous_p_draw=(float(db_m.get("p_draw")) if (db_m.get("p_draw") is not None and float(db_m.get("p_draw") or 0.0) > 0.0) else 18.2) if match_format == "TEST" else None,
+                                previous_p_draw=(float(db_m["p_draw"]) if (db_m.get("p_draw") is not None and (float(db_m["p_draw"]) > 0.0 or runs > 0 or ovs > 0)) else 18.2) if match_format == "TEST" else None,
                                 is_day_night=is_dn_prov,
                                 dew_factor=cal_dew_prov,
                                 dew_intelligence=dew_eval_prov,
@@ -1875,10 +1876,10 @@ class CricApiSquadProvider:
                                     self._missing_live_poll_counts.pop(r_id, None)
                                     updated_matches.append(r_id)
                                 continue
-                            if miss_count < 3:
+                            if miss_count < 12:
                                 logger.debug(
                                     f"Match {r_id} ({r_a} vs {r_b}) temporarily absent from CricAPI live feed "
-                                    f"(miss {miss_count}/3); deferring prune to prevent flicker."
+                                    f"(miss {miss_count}/12); deferring prune to prevent flicker."
                                 )
                                 continue
 
@@ -1895,9 +1896,9 @@ class CricApiSquadProvider:
                         elif any(k in res_low for k in ("tied", "tie")):
                             p_a_end, p_b_end, p_d_end = 50.0, 50.0, 0.0
                         else:
-                            p_a_end = row_dict.get("p_team_a", 50.0)
-                            p_b_end = row_dict.get("p_team_b", 50.0)
-                            p_d_end = 0.0
+                            p_a_end = float(row_dict["p_team_a"]) if row_dict.get("p_team_a") is not None else 50.0
+                            p_b_end = float(row_dict["p_team_b"]) if row_dict.get("p_team_b") is not None else round(100.0 - p_a_end, 1)
+                            p_d_end = float(row_dict["p_draw"]) if (row_dict.get("format") == "TEST" and row_dict.get("p_draw") is not None) else 0.0
                         logger.info(f"Match {r_id} ({r_a} vs {r_b}) is no longer live on CricAPI. Marking COMPLETED ({st_txt}).")
                         await conn.execute("""
                             UPDATE matches SET
