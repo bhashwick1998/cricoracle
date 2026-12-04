@@ -311,13 +311,13 @@ def _extract_match_ctx(match: Dict[str, Any], venue: Optional[Dict[str, Any]]) -
 
 def build_captions(c: Dict[str, Any], delivery_count: int = 0) -> Dict[str, str]:
     need_str = f" • Need {c['need_runs']} off {c['balls_rem']} balls (CRR {c['crr']})" if c["need_runs"] is not None else f" • CRR {c['crr']}"
-    live_proj_str = f" • {c['inn1_short']} 1st Bat Live Proj: ~{c['live_first_bat_proj']} runs" if c["cur_inn"] != 2 else ""
+    live_proj_str = f" • 🔮 {c['inn1_short']} 1st Bat Live Proj: ~{c['live_first_bat_proj']} runs" if c["cur_inn"] != 2 else ""
 
     live = (
         f"🏏 CricOracle Win Predictor | {c['series_name']} ({c['fmt']})\n"
         f"📍 {c['venue_city']} • ⚡ Pitch: {c['pitch_type'].upper()} ({c['spin_pct']}% Spin / {c['pace_pct']}% Pace)\n"
-        f"📊 Live Win Prob: {c['team_a_name']} {c['p_a']}% vs {c['team_b_name']} {c['p_b']}%\n"
-        f"🎯 {c['score_summary']}{need_str}{live_proj_str}\n"
+        f"📊 Live Win Prob: {c['team_a_name']} {c['p_a']}% vs {c['team_b_name']} {c['p_b']}%{live_proj_str}\n"
+        f"🎯 {c['score_summary']}{need_str}\n"
         f"🔮 Stage 3 Prior P₀: {c['team_a_short']} {c['p0_a']}% / {c['team_b_short']} {c['p0_b']}% • Frozen Par: {c['team_a_short']} ~{c['s3_a']} | {c['team_b_short']} ~{c['s3_b']}\n"
         f"🌐 https://cricoracle.site\n"
         f"#Cricket #{c['team_a_short']}vs{c['team_b_short']} #CricOracle"
@@ -416,7 +416,8 @@ def render_live_card_png(match: Dict[str, Any], venue: Optional[Dict[str, Any]] 
     f_lg = _load_font(30, bold=True)
 
     d.text((56, 58), "CRICORACLE WIN PREDICTOR", fill="#22D3EE", font=f_md)
-    d.text((w - 56, 60), _fit_text(d, f"{c['fmt']} • {c['venue_city']}", f_sm, 440), fill="#CBD5E1", font=f_sm, anchor="ra")
+    top_right_loc = " • ".join(p for p in (c["fmt"], c["venue_city"]) if p)
+    d.text((w - 56, 60), _fit_text(d, top_right_loc, f_sm, 440), fill="#CBD5E1", font=f_sm, anchor="ra")
     d.text((56, 112), _fit_text(d, f"LIVE IN-PLAY • PITCH: {c['pitch_type'].upper()} • {c['series_name']}", f_sm, w - 112), fill="#FDA4AF", font=f_sm)
 
     d.rounded_rectangle([56, 166, w - 56, 480], radius=24, fill="#0F172A", outline="#818CF8", width=2)
@@ -436,33 +437,41 @@ def render_live_card_png(match: Dict[str, Any], venue: Optional[Dict[str, Any]] 
     rx = 84 + half_w + 20
     d.rounded_rectangle([rx, 260, rx + half_w, 392], radius=18, fill="#4C0519", outline="#F43F5E", width=2)
     d.text((rx + 20, 282), "Stage 4 • Live (In-Play)", fill="#FDA4AF", font=f_sm)
-    d.text((rx + 20, 328), _fit_text(d, f"{c['team_a_short']} {c['p_a']}% | {c['team_b_short']} {c['p_b']}%", f_md, half_w - 40), fill="#FFFFFF", font=f_md)
+    d.text((rx + 20, 320), _fit_text(d, f"{c['team_a_short']} {c['p_a']}% | {c['team_b_short']} {c['p_b']}%", f_md, half_w - 40), fill="#FFFFFF", font=f_md)
+    if c["cur_inn"] != 2:
+        d.text((rx + 20, 354), _fit_text(d, f"{c['inn1_short']} 1st Bat Proj: ~{c['live_first_bat_proj']}", f_sm, half_w - 40), fill="#FDE047", font=f_sm)
 
     d.text((84, 424), _fit_text(d, f"{c['team_a_short']} Adapt: {c['adapt_a']}%", f_sm, 260), fill="#CFFAFE", font=f_sm)
     d.text((w // 2, 434), _fit_text(d, f"Deck: {c['pitch_type']} (65% 1-Yr)", f_sm, 330), fill="#FCD34D", font=f_sm, anchor="mm")
     d.text((w - 84, 424), _fit_text(d, f"{c['team_b_short']} Adapt: {c['adapt_b']}%", f_sm, 260), fill="#CFFAFE", font=f_sm, anchor="ra")
 
     d.rounded_rectangle([56, 506, w - 56, 996], radius=24, fill="#020617", outline="#06B6D4", width=2)
-    status_line = str(match.get("match_status_text") or (f"{c['bat_name']} need {c['need_runs']} runs in {c['balls_rem']} balls" if c["need_runs"] is not None else f"{c['bat_name']} batting"))
+    raw_status = str(match.get("match_status_text") or "").strip()
+    if not raw_status or raw_status.lower() == c["score_summary"].strip().lower():
+        status_line = f"{c['bat_name']} need {c['need_runs']} runs in {c['balls_rem']} balls" if c["need_runs"] is not None else f"{c['bat_name']} Batting • Innings {c['cur_inn']}"
+    else:
+        status_line = raw_status
     d.text((84, 536), _fit_text(d, status_line, f_md, w - 168), fill="#FDA4AF", font=f_md)
     d.text((84, 594), _fit_text(d, c["score_summary"], f_lg, w - 168), fill="#FFFFFF", font=f_lg)
 
     mid_stat = f"Target: {c['target_runs']} • Need {c['need_runs']} off {c['balls_rem']} • CRR: {c['crr']}" if c["target_runs"] else f"CRR: {c['crr']}"
-    d.text((84, 658), _fit_text(d, f"{c['bowl_name']} Bowling", f_sm, 230), fill="#CBD5E1", font=f_sm)
-    d.text((w // 2, 668), _fit_text(d, mid_stat, f_sm, 420), fill="#CBD5E1", font=f_sm, anchor="mm")
-    d.text((w - 84, 658), f"WPA: {c['last_wpa']:+.2f}", fill="#FCD34D", font=f_sm, anchor="ra")
+    d.text((84, 654), _fit_text(d, f"{c['bowl_name']} Bowling", f_sm, 230), fill="#CBD5E1", font=f_sm)
+    d.text((w // 2, 664), _fit_text(d, mid_stat, f_sm, 420), fill="#CBD5E1", font=f_sm, anchor="mm")
+    d.text((w - 84, 654), f"WPA: {c['last_wpa']:+.2f}", fill="#FCD34D", font=f_sm, anchor="ra")
 
-    bar_x, bar_y, bar_w, bar_h = 84, 718, w - 168, 26
+    bar_x, bar_y, bar_w, bar_h = 84, 738, w - 168, 26
+    d.text((bar_x, bar_y - 30), f"{c['team_a_short']} {c['p_a']}%", fill="#FCA5A5", font=f_sm)
+    d.text((bar_x + bar_w, bar_y - 30), f"{c['team_b_short']} {c['p_b']}%", fill="#FDE047", font=f_sm, anchor="ra")
     split_w = max(0, min(bar_w, int((c["p_a"] / 100.0) * bar_w)))
     d.rounded_rectangle([bar_x, bar_y, bar_x + bar_w, bar_y + bar_h], radius=13, fill="#FACC15")
     if split_w > 0:
         d.rounded_rectangle([bar_x, bar_y, bar_x + split_w, bar_y + bar_h], radius=13, fill="#EF4444")
 
     if c["cur_inn"] != 2:
-        d.text((84, 782), _fit_text(d, f"{c['inn1_short']} 1st Bat Live Proj: ~{c['live_first_bat_proj']} runs", f_md, w - 168), fill="#FDE047", font=f_md)
-    d.text((84, 834), _fit_text(d, f"Stage 3 Frozen: {c['team_a_short']} ~{c['s3_a']} | {c['team_b_short']} ~{c['s3_b']}", f_md, w - 168), fill="#6EE7B7", font=f_md)
-    d.text((84, 886), _fit_text(d, f"Venue Pitch Split: {c['pitch_desc']} • {c['spin_pct']}% Spin / {c['pace_pct']}% Pace", f_sm, w - 168), fill="#67E8F9", font=f_sm)
-    d.text((84, 944), "CricOracle Win Predictor • cricoracle.site", fill="#94A3B8", font=f_sm)
+        d.text((84, 796), _fit_text(d, f"{c['inn1_short']} 1st Bat Live Proj: ~{c['live_first_bat_proj']} runs", f_md, w - 168), fill="#FDE047", font=f_md)
+    d.text((84, 844), _fit_text(d, f"Stage 3 Frozen: {c['team_a_short']} ~{c['s3_a']} | {c['team_b_short']} ~{c['s3_b']}", f_md, w - 168), fill="#6EE7B7", font=f_md)
+    d.text((84, 894), _fit_text(d, f"Venue Pitch Split: {c['pitch_desc']} • {c['spin_pct']}% Spin / {c['pace_pct']}% Pace", f_sm, w - 168), fill="#67E8F9", font=f_sm)
+    d.text((84, 946), "CricOracle Win Predictor • cricoracle.site", fill="#94A3B8", font=f_sm)
 
     buf = io.BytesIO()
     img.save(buf, format="PNG")
