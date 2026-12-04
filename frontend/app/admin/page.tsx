@@ -134,7 +134,7 @@ interface AdminMatchBundle {
 }
 
 function buildWormSeries(match: AdminMatchRecord, deliveries: AdminDelivery[]) {
-  const p0A = Number(match.p0_pre_match || match.p_team_a || 50);
+  const p0A = Number(match.p0_pre_match ?? match.p_team_a ?? 50);
   const p0Draw = match.format === "TEST" ? Number(match.p_draw || 14) : 0;
   const p0B = Math.max(0, Math.round((100 - p0Draw - p0A) * 10) / 10);
   const pts = [
@@ -591,7 +591,7 @@ export default function AdminFacebookStudioPage() {
             const pitchDesc = match.pitch_display_name || `${pitchType.charAt(0).toUpperCase() + pitchType.slice(1)} Deck (Batting Paradise)`;
             const dewBadge = match.dew_intelligence?.status_badge || "DRY CONDITIONS";
             const dewPct = Number(match.dew_intelligence?.chase_equity_boost_pct ?? (match.dew_factor || 0.35) * 8.5).toFixed(1);
-            const p0A = Number(match.p0_pre_match || match.p_team_a || 50);
+            const p0A = Number(match.p0_pre_match ?? match.p_team_a ?? 50);
             const p0B = Math.round((100 - (match.format === "TEST" ? Number(match.p_draw || 0) : 0) - p0A) * 10) / 10;
             const batShort = match.batting_team_id === match.team_b_id ? metaB.short : metaA.short;
             const batName = match.batting_team_id === match.team_b_id ? metaB.name : metaA.name;

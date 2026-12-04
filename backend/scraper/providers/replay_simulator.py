@@ -96,69 +96,96 @@ class ReplaySimulator:
             await db_conn.commit()
 
         elif target_state == "XI_AND_TOSS_LOCKED":
-            # Gear 2B: Lock confirmed Playing XI (11 players) and set toss
-            toss_winner = match["team_a_id"]
-            toss_decision = "field"
-
-            # Set confirmed XI to probable XI
-            await db_conn.execute("""
-                UPDATE match_squads SET is_confirmed_xi = is_probable_xi WHERE match_id = ?
-            """, (match_id,))
-
-            async with db_conn.execute("""
-                SELECT p.* FROM match_squads ms
-                JOIN players p ON ms.player_id = p.id
-                WHERE ms.match_id = ? AND ms.team_id = ? AND ms.is_confirmed_xi = 1
-            """, (match_id, match["team_a_id"])) as c:
-                xi_a = [dict(r) for r in await c.fetchall()]
-
-            async with db_conn.execute("""
-                SELECT p.* FROM match_squads ms
-                JOIN players p ON ms.player_id = p.id
-                WHERE ms.match_id = ? AND ms.team_id = ? AND ms.is_confirmed_xi = 1
-            """, (match_id, match["team_b_id"])) as c:
-                xi_b = [dict(r) for r in await c.fetchall()]
-
-            p2_anchor = match.get("p2_squad", 50.0)
-            res = calculate_stage3_xi_locked(
-                confirmed_xi_a=xi_a,
-                confirmed_xi_b=xi_b,
-                toss_winner_id=toss_winner,
-                toss_decision=toss_decision,
-                venue=venue,
-                team_a_id=match["team_a_id"],
-                p2_squad_prob_a=p2_anchor,
-                match_format=match.get("format", "T20I"),
-                team_b_id=match["team_b_id"],
-                pitch_report=match.get("pitch_report"),
-                match_date=match.get("scheduled_start")
+            # Guard: Never rewind or overwrite a match that has already started or has live scores/overs.
+            has_live_data = bool(
+                str(match.get("state") or "").upper() in ("LIVE_BALL_BY_BALL", "COMPLETED")
+                or match.get("innings_1_score") is not None
+                or int(match.get("current_score") or 0) > 0
+                or float(match.get("current_overs") or 0) > 0
+                or int(match.get("current_balls") or 0) > 0
+                or match_id == "m_ban_sa_2026_test_1"
             )
+            if has_live_data:
+                # Preserve confirmed Playing XI, real toss, live score/overs, and frozen Stage 3 baseline verbatim.
+                return match
 
-            # Reset replay queue and deliveries ONLY if match is not an active real-world match
-            has_live_data = bool(match.get("innings_1_score") or match.get("current_score", 0) > 0 or match_id == "m_ban_sa_2026_test_1")
-            if not has_live_data:
+            # Preserve real toss winner/decision if already ingested; only default for synthetic pre-match simulations
+            toss_winner = match.get("toss_winner_id") or match["team_a_id"]
+            toss_decision = match.get("toss_decision") or "field"
+
+            # Only promote probable XI to confirmed XI when confirmed 11v11 is NOT already present
+            async with db_conn.execute(
+                "SELECT COUNT(*) FROM match_squads WHERE match_id = ? AND is_confirmed_xi = 1",
+                (match_id,),
+            ) as c_cnt:
+                cnt_row = await c_cnt.fetchone()
+                confirmed_cnt = int(cnt_row[0]) if cnt_row else 0
+            if confirmed_cnt < 22:
+                await db_conn.execute("""
+                    UPDATE match_squads SET is_confirmed_xi = is_probable_xi WHERE match_id = ?
+                """, (match_id,))
+
+            # If Stage 3 is already frozen with confirmed XI & toss, do not recalculate or drift probabilities
+            from ...engine.player_projections import parse_frozen_stage3_snapshot
+            existing_frozen = parse_frozen_stage3_snapshot(match.get("stage3_frozen_json"))
+            if existing_frozen and existing_frozen.get("xi_confirmed") and existing_frozen.get("toss_confirmed"):
+                await db_conn.execute(
+                    "UPDATE matches SET state = 'XI_AND_TOSS_LOCKED' WHERE id = ?",
+                    (match_id,),
+                )
+                await db_conn.commit()
+            else:
+                async with db_conn.execute("""
+                    SELECT p.* FROM match_squads ms
+                    JOIN players p ON ms.player_id = p.id
+                    WHERE ms.match_id = ? AND ms.team_id = ? AND ms.is_confirmed_xi = 1
+                """, (match_id, match["team_a_id"])) as c:
+                    xi_a = [dict(r) for r in await c.fetchall()]
+
+                async with db_conn.execute("""
+                    SELECT p.* FROM match_squads ms
+                    JOIN players p ON ms.player_id = p.id
+                    WHERE ms.match_id = ? AND ms.team_id = ? AND ms.is_confirmed_xi = 1
+                """, (match_id, match["team_b_id"])) as c:
+                    xi_b = [dict(r) for r in await c.fetchall()]
+
+                p2_anchor = float(match["p2_squad"]) if match.get("p2_squad") is not None else 50.0
+                res = calculate_stage3_xi_locked(
+                    confirmed_xi_a=xi_a,
+                    confirmed_xi_b=xi_b,
+                    toss_winner_id=toss_winner,
+                    toss_decision=toss_decision,
+                    venue=venue,
+                    team_a_id=match["team_a_id"],
+                    p2_squad_prob_a=p2_anchor,
+                    match_format=match.get("format", "T20I"),
+                    team_b_id=match["team_b_id"],
+                    pitch_report=match.get("pitch_report"),
+                    match_date=match.get("scheduled_start")
+                )
+
                 await db_conn.execute("UPDATE match_replay_queue SET is_played = 0 WHERE match_id = ?", (match_id,))
                 await db_conn.execute("DELETE FROM match_deliveries WHERE match_id = ?", (match_id,))
 
-            await db_conn.execute("""
-                UPDATE matches SET
-                    state = 'XI_AND_TOSS_LOCKED',
-                    current_innings = 1, current_score = 0, current_wickets = 0, current_overs = 0, current_balls = 0,
-                    toss_winner_id = ?, toss_decision = ?,
-                    p_team_a = ?, p_team_b = ?, p0_pre_match = ?,
-                    par_score_projected = ?, par_score_min = ?, par_score_max = ?,
-                    delta_toss_shift = ?, biggest_matchup_adv = ?,
-                    last_event_description = ?
-                WHERE id = ?
-            """, (
-                toss_winner, toss_decision,
-                res["p_team_a"], res["p_team_b"], res["p0_pre_match"],
-                res["par_score_projected"], res["par_score_min"], res["par_score_max"],
-                res["delta_toss_shift"], res["biggest_matchup_adv"],
-                f"{team_a['short_name']} won toss & chose to bowl • P0 Locked ({res['p_team_a']}%)",
-                match_id
-            ))
-            await db_conn.commit()
+                await db_conn.execute("""
+                    UPDATE matches SET
+                        state = 'XI_AND_TOSS_LOCKED',
+                        current_innings = 1, current_score = 0, current_wickets = 0, current_overs = 0, current_balls = 0,
+                        toss_winner_id = ?, toss_decision = ?,
+                        p_team_a = ?, p_team_b = ?, p0_pre_match = ?,
+                        par_score_projected = ?, par_score_min = ?, par_score_max = ?,
+                        delta_toss_shift = ?, biggest_matchup_adv = ?,
+                        last_event_description = ?
+                    WHERE id = ?
+                """, (
+                    toss_winner, toss_decision,
+                    res["p_team_a"], res["p_team_b"], res["p0_pre_match"],
+                    res["par_score_projected"], res["par_score_min"], res["par_score_max"],
+                    res["delta_toss_shift"], res["biggest_matchup_adv"],
+                    f"{team_a['short_name']} won toss & chose to {toss_decision} • P0 Locked ({res['p_team_a']}%)",
+                    match_id
+                ))
+                await db_conn.commit()
 
         elif target_state == "LIVE_BALL_BY_BALL":
             is_test = match.get("format") == "TEST"
@@ -183,13 +210,16 @@ class ReplaySimulator:
                 s4_p_draw = 8.8
                 s4_par = 254
             else:
+                already_live = str(match.get("state") or "").upper() in ("LIVE_BALL_BY_BALL", "COMPLETED")
                 inn = match.get("current_innings") or 1
                 cur_score = match.get("current_score") if match.get("current_score") is not None and match.get("current_score") > 0 else 0
                 cur_wickets = match.get("current_wickets") if match.get("current_wickets") is not None else 0
                 cur_overs = match.get("current_overs") if match.get("current_overs") is not None else 0
                 cur_balls = match.get("current_balls") if match.get("current_balls") is not None else 0
                 target_val = match.get("target_runs")
-                desc = "Match in progress • Day 1 (1st innings)" if is_test else ("Match in progress • 1st innings" if inn == 1 else "Match in progress • 2nd innings chase")
+                desc = match.get("last_event_description") if already_live and match.get("last_event_description") else (
+                    "Match in progress • Day 1 (1st innings)" if is_test else ("Match in progress • 1st innings" if inn == 1 else "Match in progress • 2nd innings chase")
+                )
                 status_txt = match.get("match_status_text")
                 st_lbl = match.get("stumps_label")
                 i1_s = match.get("innings_1_score")
@@ -202,15 +232,20 @@ class ReplaySimulator:
                 i2_t = match.get("innings_2_team_id")
                 is_stumps_val = int(match.get("is_stumps") or 0)
                 s_day_val = match.get("stumps_day") or 1
-                s4_p_a = float(match.get("p_team_a") or 50.0)
-                s4_p_b = float(match.get("p_team_b") or 50.0)
-                s4_p_draw = float(match.get("p_draw") or 0.0) if is_test else 0.0
+                s4_p_a = float(match["p_team_a"]) if match.get("p_team_a") is not None else 50.0
+                s4_p_b = float(match["p_team_b"]) if match.get("p_team_b") is not None else round(100.0 - s4_p_a, 1)
+                s4_p_draw = float(match["p_draw"]) if (is_test and match.get("p_draw") is not None) else 0.0
                 s4_par = float(match.get("par_score_projected") or 250.0)
 
-                # Dynamically evaluate Stage 4 in-play probabilities on entering live state
-                if cur_score > 0 or cur_overs > 0 or (i1_s is not None and i1_s > 0):
+                # If the match is already LIVE/COMPLETED, never clobber live calibrated probabilities with synthetic fallback inputs.
+                if already_live:
+                    return match
+
+                # Dynamically evaluate Stage 4 in-play probabilities only when transitioning an uncalibrated match into live state
+                if (match.get("p_team_a") is None or abs(s4_p_a - 50.0) < 0.05) and (cur_score > 0 or cur_overs > 0 or (i1_s is not None and i1_s > 0)):
                     try:
                         batting_a = (inn == 1 and i1_t == match["team_a_id"]) or (inn == 2 and i2_t == match["team_a_id"])
+                        p0_ref = float(match["p0_pre_match"]) if match.get("p0_pre_match") is not None else 50.0
                         s4_res = calculate_stage4_live(
                             innings=inn,
                             score=cur_score,
@@ -222,12 +257,12 @@ class ReplaySimulator:
                             non_striker={"balls_faced": 10, "batting_hand": "right"},
                             bowler={"bowling_style": "RF"},
                             team_a_batting=batting_a,
-                            p0_pre_match=float(match.get("p0_pre_match") or 50.0),
+                            p0_pre_match=p0_ref,
                             previous_p_team_a=s4_p_a,
                             previous_p_draw=s4_p_draw if is_test else None,
                             pitch_spin_ratio=float(venue.get("spin_wicket_ratio") or 0.35),
                             match_format=match.get("format", "TEST"),
-                            live_pitch_type="green" if "centurion" in match.get("venue_id", "").lower() else "flat",
+                            live_pitch_type=str(match.get("active_pitch_type") or match.get("ground_pitch_archetype") or ("green" if "centurion" in match.get("venue_id", "").lower() else "flat")),
                             innings_1_score=i1_s,
                             innings_2_score=i2_s,
                             match_day=s_day_val,

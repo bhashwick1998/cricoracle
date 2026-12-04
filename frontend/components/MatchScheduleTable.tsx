@@ -240,7 +240,7 @@ export default function MatchScheduleTable({ matches }: MatchScheduleTableProps)
                               Stage 1 Macro Prior
                             </span>
                             <div className="text-white font-mono font-bold text-xs">
-                              {metaA.short} {m.p1_macro || m.p_team_a}% vs {Math.round((100 - (m.p1_macro || m.p_team_a))*10)/10}% {metaB.short}
+                              {metaA.short} {m.p1_macro ?? m.p_team_a}% vs {Math.round((100 - (m.p1_macro ?? m.p_team_a))*10)/10}% {metaB.short}
                             </div>
                             <p className="text-slate-400 text-[10px] mt-1">
                               Home/Away Elo & Venue Profile

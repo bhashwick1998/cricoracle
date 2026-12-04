@@ -143,7 +143,8 @@ async def process_completed_match_learning(
             else:
                 resolved_winner = team_b_id if team_a_batting else team_a_id
         else:
-            resolved_winner = team_a_id if ((match.get("p_team_a") or 50.0) >= 50.0) else team_b_id
+            pa_final = float(match["p_team_a"]) if match.get("p_team_a") is not None else 50.0
+            resolved_winner = team_a_id if pa_final >= 50.0 else team_b_id
 
     winning_team_id = resolved_winner
 
@@ -151,7 +152,8 @@ async def process_completed_match_learning(
     actual_outcome_a = 1.0 if winning_team_id == team_a_id else (0.0 if winning_team_id == team_b_id else 0.5)
 
     # Pre-match prediction P0 (Stage 3 anchor)
-    p0_pred_a = float(match.get("p0_pre_match") or match.get("p_team_a") or 50.0) / 100.0
+    raw_p0 = match.get("p0_pre_match") if match.get("p0_pre_match") is not None else (match.get("p_team_a") if match.get("p_team_a") is not None else 50.0)
+    p0_pred_a = float(raw_p0) / 100.0
     p0_pred_a = max(0.001, min(0.999, p0_pred_a))
 
     # --- FEEDBACK LOOP 1: Prediction Accuracy & Calibration Metrics ---

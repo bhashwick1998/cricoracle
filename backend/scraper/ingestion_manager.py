@@ -590,7 +590,7 @@ class IngestionManager:
                 )
                 frozen_json_val = json.dumps(frozen_s3) if (frozen_s3 and can_upgrade_frozen) else m.get("stage3_frozen_json")
 
-                if not match_started:
+                if not match_started and can_upgrade_frozen:
                     s3_out = calculate_stage3_xi_locked(
                         confirmed_xi_a=xi_a_db,
                         confirmed_xi_b=xi_b_db,
@@ -599,7 +599,7 @@ class IngestionManager:
                         venue=v_dict,
                         team_a_id=m.get("team_a_id"),
                         team_b_id=m.get("team_b_id"),
-                        p2_squad_prob_a=float(m.get("p_team_a") or 50.0),
+                        p2_squad_prob_a=float(m["p_team_a"]) if m.get("p_team_a") is not None else 50.0,
                         match_format=m.get("format", "T20I"),
                         pitch_report=m.get("pitch_report"),
                         match_date=m.get("scheduled_start"),
@@ -1224,7 +1224,7 @@ class IngestionManager:
                     non_striker_id = q_row[1]
                     bowler_id = q_row[2]
 
-            p0 = float(match.get("p0_pre_match") or match.get("p_team_a") or 50.0)
+            p0 = float(match["p0_pre_match"]) if match.get("p0_pre_match") is not None else (float(match["p_team_a"]) if match.get("p_team_a") is not None else 50.0)
             p_b = round(100.0 - p0, 1)
 
             # Purge previous delivery replay logs
@@ -1922,25 +1922,61 @@ class IngestionManager:
                 inn_val = match.get("current_innings", 1)
 
             # Anti-Score-Regression Guard:
-            # If the newly extracted score or balls bowled in this innings is behind the database's recorded progress,
-            # retain the database's higher score and overs so latency lags never cause the match to jump backwards!
-            # Only compare within the SAME innings against this innings' prior score (never compare Innings 2 against Innings 1!)
-            cur_inn = match.get("current_innings", 1)
-            prev_inn_score = match.get(f"innings_{inn_val}_score")
-            prev_inn_overs = match.get(f"innings_{inn_val}_overs")
-            prev_inn_wkts = match.get(f"innings_{inn_val}_wickets")
+            # Never allow innings, overs/balls, runs, or wickets to jump backwards due to
+            # lagged/stale provider responses or out-of-order polling.
+            cur_inn = int(match.get("current_innings") or 1)
+            cur_score_db = int(match.get("current_score") or 0)
+            cur_wkts_db = int(match.get("current_wickets") or 0)
+            cur_ov_db = int(match.get("current_overs") or 0)
+            cur_bl_db = int(match.get("current_balls") or 0)
+            db_has_progress = (
+                cur_inn > 1
+                or cur_score_db > 0
+                or cur_ov_db > 0
+                or cur_bl_db > 0
+                or match.get("innings_1_score") is not None
+            )
 
-            if inn_val == cur_inn and prev_inn_score is not None:
-                cur_r = int(prev_inn_score)
-                cur_w = int(prev_inn_wkts or 0)
-                cur_o = int(prev_inn_overs or 0)
-                cur_b = int(round(((prev_inn_overs or 0) - cur_o) * 10))
-                if runs < cur_r or (overs * 6 + balls) < (cur_o * 6 + cur_b):
-                    logger.info(f"Anti-regression guard active for {match_id}: incoming {runs}/{wickets} in {overs}.{balls} ov is behind DB state {cur_r}/{cur_w} in {cur_o}.{cur_b} ov. Preserving DB state.")
-                    runs = cur_r
-                    wickets = cur_w
-                    overs = cur_o
-                    balls = cur_b
+            if db_has_progress and int(inn_val or 1) < cur_inn:
+                logger.info(
+                    f"Anti-regression guard active for {match_id}: incoming innings {inn_val} "
+                    f"is behind DB innings {cur_inn}. Preserving DB state."
+                )
+                inn_val = cur_inn
+                runs = cur_score_db
+                wickets = cur_wkts_db
+                overs = cur_ov_db
+                balls = cur_bl_db
+            elif int(inn_val or 1) == cur_inn:
+                prev_inn_score = match.get(f"innings_{inn_val}_score")
+                prev_inn_overs = match.get(f"innings_{inn_val}_overs")
+                prev_inn_wkts = match.get(f"innings_{inn_val}_wickets")
+
+                prev_o = int(prev_inn_overs or 0)
+                prev_b = int(round((float(prev_inn_overs or 0) - prev_o) * 10))
+                cur_db_balls_tot = cur_ov_db * 6 + cur_bl_db
+                prev_inn_balls_tot = prev_o * 6 + prev_b
+                if prev_inn_balls_tot >= cur_db_balls_tot:
+                    ref_o, ref_b, ref_balls_tot = prev_o, prev_b, prev_inn_balls_tot
+                else:
+                    ref_o, ref_b, ref_balls_tot = cur_ov_db, cur_bl_db, cur_db_balls_tot
+                ref_r = max(cur_score_db, int(prev_inn_score or 0))
+                ref_w = max(cur_wkts_db, int(prev_inn_wkts or 0))
+
+                inc_balls_tot = int(overs or 0) * 6 + int(balls or 0)
+                if (ref_balls_tot > 0 or ref_r > 0) and (
+                    inc_balls_tot < ref_balls_tot
+                    or runs < ref_r
+                    or (inc_balls_tot == ref_balls_tot and wickets < ref_w)
+                ):
+                    logger.info(
+                        f"Anti-regression guard active for {match_id}: incoming {runs}/{wickets} in {overs}.{balls} ov "
+                        f"is behind DB state {ref_r}/{ref_w} in {ref_o}.{ref_b} ov. Preserving DB state."
+                    )
+                    runs = ref_r
+                    wickets = ref_w
+                    overs = ref_o
+                    balls = ref_b
 
             # Format Over-Bounds Guard (prevents 115.2..120.1 artifacts if a scraper misreads balls/other innings as overs)
             max_ov_allowed = 20 if match_format in ("T20", "T20I") else (50 if match_format == "ODI" else 450)
@@ -2059,18 +2095,21 @@ class IngestionManager:
             scraped_bowlers = []
             scraped_batters = []
             try:
-                # 2. Ingest genuine Cricbuzz match squads (only if not already populated for this match)
-                async with conn.execute("SELECT COUNT(*) FROM match_squads WHERE match_id = ?", (match_id,)) as count_cursor:
+                # 2. Ingest genuine Cricbuzz match squads (only if not already populated or XI-confirmed for this match)
+                async with conn.execute(
+                    "SELECT COUNT(*), SUM(CASE WHEN is_confirmed_xi = 1 THEN 1 ELSE 0 END) FROM match_squads WHERE match_id = ?",
+                    (match_id,),
+                ) as count_cursor:
                     squad_count_row = await count_cursor.fetchone()
-                    existing_squad_count = squad_count_row[0] if squad_count_row else 0
+                    existing_squad_count = int(squad_count_row[0] or 0) if squad_count_row else 0
+                    existing_confirmed_xi_count = int(squad_count_row[1] or 0) if squad_count_row else 0
 
-                if existing_squad_count < 22:
+                if existing_squad_count < 22 and existing_confirmed_xi_count < 22:
                     squads_feed = await self.cricbuzz_api.get_match_squads(cricbuzz_query)
                     team_a_sq = squads_feed.get("team_a_squad", [])
                     team_b_sq = squads_feed.get("team_b_squad", [])
-                    if team_a_sq or team_b_sq:
-                        # Reset Playing XI status for all squad players in this match
-                        # Only players confirmed by Cricbuzz squad or scorecard will have is_confirmed_xi = 1
+                    if (team_a_sq or team_b_sq) and existing_confirmed_xi_count == 0:
+                        # Reset Playing XI status only when no confirmed XI exists yet
                         await conn.execute("UPDATE match_squads SET is_confirmed_xi = 0 WHERE match_id = ?", (match_id,))
                     for sq_key, tm_id in [("team_a_squad", match["team_a_id"]), ("team_b_squad", match["team_b_id"])]:
                         for p_entry in squads_feed.get(sq_key, []):

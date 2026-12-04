@@ -200,10 +200,10 @@ def _extract_match_ctx(match: Dict[str, Any], venue: Optional[Dict[str, Any]]) -
     team_a_name = str(match.get("team_a_name") or team_a_short)
     team_b_name = str(match.get("team_b_name") or team_b_short)
     fmt = str(match.get("format") or "T20I").upper()
-    p_a = float(match.get("p_team_a") or 50.0)
-    p_b = float(match.get("p_team_b") or 50.0)
-    p0_a = float(match.get("p0_pre_match") or p_a)
-    p0_b = round(100.0 - (float(match.get("p_draw") or 0.0) if fmt == "TEST" else 0.0) - p0_a, 1)
+    p_a = float(match["p_team_a"]) if match.get("p_team_a") is not None else 50.0
+    p_b = float(match["p_team_b"]) if match.get("p_team_b") is not None else round(100.0 - p_a, 1)
+    p0_a = float(match["p0_pre_match"]) if match.get("p0_pre_match") is not None else p_a
+    p0_b = round(100.0 - (float(match["p_draw"]) if (fmt == "TEST" and match.get("p_draw") is not None) else 0.0) - p0_a, 1)
 
     ssp = match.get("scenario_score_projections")
     if isinstance(ssp, str):
@@ -686,7 +686,7 @@ async def _load_match_bundle_for_fb(conn: Any, match_id: str) -> Optional[Tuple[
         deliveries = []
         for r in await dcur.fetchall():
             row_d = dict(r)
-            pa = float(row_d.get("p_team_a_after") or 50.0)
+            pa = float(row_d["p_team_a_after"]) if row_d.get("p_team_a_after") is not None else 50.0
             row_d["p_team_b_after"] = round(100.0 - pa, 2)
             deliveries.append(row_d)
 

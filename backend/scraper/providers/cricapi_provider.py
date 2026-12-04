@@ -1082,21 +1082,23 @@ class CricApiSquadProvider:
             # --- Break-Aware API Hit Saving (only throttle unchanged already-live rows with valid Stage 4) ---
             prev_status_txt = str(db_m.get("match_status_text") or "").strip() if db_m else ""
             status_changed_pre = (prev_status_txt != str(status_text or "").strip()) if db_m else True
+            _db_pa_pre = float(db_m["p_team_a"]) if (db_m and db_m.get("p_team_a") is not None) else 50.0
+            _db_pb_pre = float(db_m["p_team_b"]) if (db_m and db_m.get("p_team_b") is not None) else 50.0
             missing_stats_pre = bool(
                 db_m
                 and (
                     db_m.get("par_score_projected") is None
                     or db_m.get("p_team_a") is None
                     or db_m.get("batting_tank_pct") is None
-                    or (fmt == "TEST" and abs(float(db_m.get("p_team_a") or 50.0) - 50.0) < 0.05 and float(db_m.get("p_draw") or 0.0) == 0.0)
+                    or (fmt == "TEST" and abs(_db_pa_pre - 50.0) < 0.05 and float(db_m.get("p_draw") or 0.0) == 0.0)
                     or (
                         fmt == "TEST"
                         and int(db_m.get("current_innings") or 1) == 2
                         and (int(db_m.get("innings_1_score") or 0) - int(db_m.get("current_score") or 0)) >= 120
                         and int(db_m.get("current_wickets") or 0) >= 4
                         and (
-                            (db_m.get("innings_2_team_id") == db_m.get("team_b_id") and float(db_m.get("p_team_a") or 50.0) < 35.0)
-                            or (db_m.get("innings_2_team_id") == db_m.get("team_a_id") and float(db_m.get("p_team_b") or 50.0) < 35.0)
+                            (db_m.get("innings_2_team_id") == db_m.get("team_b_id") and _db_pa_pre < 35.0)
+                            or (db_m.get("innings_2_team_id") == db_m.get("team_a_id") and _db_pb_pre < 35.0)
                         )
                     )
                 )
@@ -1124,20 +1126,40 @@ class CricApiSquadProvider:
                 mid = db_m["id"]
                 if is_finished:
                     logger.info(f"CricAPI match concluded: {mid} ({status_text}). Marking COMPLETED.")
+                    p_a_fin = float(db_m["p_team_a"]) if db_m.get("p_team_a") is not None else 50.0
+                    p_b_fin = float(db_m["p_team_b"]) if db_m.get("p_team_b") is not None else round(100.0 - p_a_fin, 1)
+                    p_d_fin = float(db_m.get("p_draw") or 0.0) if (db_m.get("format") or fmt) == "TEST" else 0.0
+                    comp_in = {}
+                    try:
+                        from ...engine.cricket_rules import evaluate_match_completion
+                        comp_in = evaluate_match_completion({**db_m, "match_status_text": status_text, "state": "COMPLETED"})
+                        win_id_fin = comp_in.get("winning_team_id")
+                        st_low_fin = str(status_text or "").lower()
+                        if win_id_fin == db_m.get("team_a_id"):
+                            p_a_fin, p_b_fin, p_d_fin = 100.0, 0.0, 0.0
+                        elif win_id_fin == db_m.get("team_b_id"):
+                            p_a_fin, p_b_fin, p_d_fin = 0.0, 100.0, 0.0
+                        elif any(k in st_low_fin for k in ("draw", "drawn")):
+                            p_a_fin, p_b_fin, p_d_fin = 0.0, 0.0, 100.0
+                        elif any(k in st_low_fin for k in ("tied", "tie")):
+                            p_a_fin, p_b_fin, p_d_fin = 50.0, 50.0, 0.0
+                    except Exception:
+                        pass
                     await conn.execute("""
                         UPDATE matches SET
                             state = 'COMPLETED',
                             is_stumps = 0,
                             stumps_label = NULL,
+                            p_team_a = ?,
+                            p_team_b = ?,
+                            p_draw = ?,
                             match_status_text = ?,
                             last_event_description = ?
                         WHERE id = ?
-                    """, (status_text, status_text, mid))
+                    """, (p_a_fin, p_b_fin, p_d_fin, status_text, status_text, mid))
                     try:
-                        from ...engine.cricket_rules import evaluate_match_completion
                         from ...engine.cricsheet_pitch_intelligence import record_completed_match_result_async
                         from ...engine.self_learning_engine import process_completed_match_learning
-                        comp_in = evaluate_match_completion({**db_m, "match_status_text": status_text, "state": "COMPLETED"})
                         await record_completed_match_result_async(
                             conn=conn,
                             match_id=mid,
@@ -1382,24 +1404,36 @@ class CricApiSquadProvider:
                     db_balls_pre = int(db_m.get("current_balls") or 0)
                     db_runs_pre = int(db_m.get("current_score") or 0)
                     db_wkts_pre = int(db_m.get("current_wickets") or 0)
+                    prev_inn_o_raw = db_m.get(f"innings_{db_inn_pre}_overs")
+                    prev_inn_o_int = int(prev_inn_o_raw or 0)
+                    prev_inn_b_int = int(round((float(prev_inn_o_raw or 0) - prev_inn_o_int) * 10))
+                    db_balls_total = max(db_ovs_pre * 6 + db_balls_pre, prev_inn_o_int * 6 + prev_inn_b_int)
+                    db_runs_ref = max(db_runs_pre, int(db_m.get(f"innings_{db_inn_pre}_score") or 0))
+                    db_wkts_ref = max(db_wkts_pre, int(db_m.get(f"innings_{db_inn_pre}_wickets") or 0))
                     cricapi_balls_total = int(ovs or 0) * 6 + int(balls or 0)
-                    db_balls_total = db_ovs_pre * 6 + db_balls_pre
+                    db_has_progress = (db_inn_pre > 1 or db_balls_total > 0 or db_runs_ref > 0)
                     cricapi_behind_db = (
                         not newly_created
-                        and str(db_m.get("state") or "").upper() == "LIVE_BALL_BY_BALL"
-                        and int(inn_val or 1) == db_inn_pre
+                        and db_has_progress
                         and (
-                            cricapi_balls_total < db_balls_total
+                            int(inn_val or 1) < db_inn_pre
                             or (
-                                cricapi_balls_total == db_balls_total
-                                and (int(runs or 0) < db_runs_pre or int(wkts or 0) < db_wkts_pre)
+                                int(inn_val or 1) == db_inn_pre
+                                and (
+                                    cricapi_balls_total < db_balls_total
+                                    or int(runs or 0) < db_runs_ref
+                                    or (
+                                        cricapi_balls_total == db_balls_total
+                                        and int(wkts or 0) < db_wkts_ref
+                                    )
+                                )
                             )
                         )
                     )
                     if cricapi_behind_db:
                         logger.debug(
                             f"Skipping lagged CricAPI update for {mid}: CricAPI inn={inn_val} {runs}/{wkts} ({ovs}.{balls}) "
-                            f"is behind DB inn={db_inn_pre} {db_runs_pre}/{db_wkts_pre} ({db_ovs_pre}.{db_balls_pre})."
+                            f"is behind DB inn={db_inn_pre} {db_runs_ref}/{db_wkts_ref} ({db_balls_total // 6}.{db_balls_total % 6})."
                         )
                         continue
 
@@ -1469,6 +1503,8 @@ class CricApiSquadProvider:
                     innings_changed = (inn_val != int(db_m.get("current_innings") or 1))
                     status_changed = (str(db_m.get("match_status_text") or "").strip() != str(status_text or "").strip())
                     stumps_changed = (int(is_stumps) != int(db_m.get("is_stumps") or 0))
+                    _db_pa_cur = float(db_m["p_team_a"]) if db_m.get("p_team_a") is not None else 50.0
+                    _db_pb_cur = float(db_m["p_team_b"]) if db_m.get("p_team_b") is not None else 50.0
                     inverted_test_deficit = (
                         str(db_m.get("format") or fmt).upper() == "TEST"
                         and inn_val == 2
@@ -1476,8 +1512,8 @@ class CricApiSquadProvider:
                         and (int(i1_runs) - int(runs or 0)) >= 120
                         and int(wkts or 0) >= 4
                         and (
-                            (bat_team == db_m.get("team_b_id") and float(db_m.get("p_team_a") or 50.0) < 35.0)
-                            or (bat_team == db_m.get("team_a_id") and float(db_m.get("p_team_b") or 50.0) < 35.0)
+                            (bat_team == db_m.get("team_b_id") and _db_pa_cur < 35.0)
+                            or (bat_team == db_m.get("team_a_id") and _db_pb_cur < 35.0)
                         )
                     )
                     missing_live_stats = (
@@ -1488,7 +1524,7 @@ class CricApiSquadProvider:
                         or int(db_m.get("par_score_projected") or 0) <= int(runs or 0)
                         or (
                             str(db_m.get("format") or fmt).upper() == "TEST"
-                            and abs(float(db_m.get("p_team_a") or 50.0) - 50.0) < 0.05
+                            and abs(_db_pa_cur - 50.0) < 0.05
                             and float(db_m.get("p_draw") or 0.0) == 0.0
                         )
                     )
@@ -1636,8 +1672,8 @@ class CricApiSquadProvider:
                                 non_striker=active_dugout[1] if len(active_dugout) > 1 else {"balls_faced": 5, "batting_hand": "right"},
                                 bowler=eff_bowlers[0] if eff_bowlers else {"bowling_style": "RF"},
                                 team_a_batting=team_a_batting,
-                                p0_pre_match=float(db_m.get("p0_pre_match") or 50.0),
-                                previous_p_team_a=float(db_m.get("p_team_a") or 50.0),
+                                p0_pre_match=float(db_m["p0_pre_match"]) if db_m.get("p0_pre_match") is not None else 50.0,
+                                previous_p_team_a=float(db_m["p_team_a"]) if db_m.get("p_team_a") is not None else 50.0,
                                 dugout_players=eff_dugout,
                                 bowlers_list=eff_bowlers,
                                 pitch_spin_ratio=float(db_m.get("spin_wicket_ratio") or 0.40),
@@ -1678,8 +1714,8 @@ class CricApiSquadProvider:
                                 new_p_a, new_p_b, new_p_draw = resolve_break_frozen_probs(db_m, stage4_res, match_format)
                                 new_wpa = 0.0
                             else:
-                                new_p_a = stage4_res.get("p_team_a", float(db_m.get("p_team_a") or 50.0))
-                                new_p_b = stage4_res.get("p_team_b", float(db_m.get("p_team_b") or 50.0))
+                                new_p_a = stage4_res.get("p_team_a", float(db_m["p_team_a"]) if db_m.get("p_team_a") is not None else 50.0)
+                                new_p_b = stage4_res.get("p_team_b", float(db_m["p_team_b"]) if db_m.get("p_team_b") is not None else 50.0)
                                 new_p_draw = stage4_res.get("p_draw", 0.0) if match_format == "TEST" else 0.0
                                 new_wpa = 0.0 if (is_stumps or not step_prog or (innings_changed and runs == 0 and wkts == 0)) else stage4_res.get("wpa", 0.0)
                             new_par = stage4_res.get("par_score_projected", stage4_res.get("projected_score", float(db_m.get("par_score_projected") or 0)))

@@ -736,7 +736,7 @@ def _apply_realtime_test_weather_draw_probs(
             current_overs=cur_ov_int,
             current_balls=cur_bl_int,
             target_runs=match_data.get("target_runs"),
-            p0_pre_match=float(match_data.get("p0_pre_match") or 50.0),
+            p0_pre_match=float(match_data["p0_pre_match"]) if match_data.get("p0_pre_match") is not None else 50.0,
             team_a_batting=(match_data.get("batting_team_id") == match_data.get("team_a_id")),
             team_a=str(match_data.get("team_a_id") or "Team A"),
             team_b=str(match_data.get("team_b_id") or "Team B"),
@@ -1089,16 +1089,20 @@ async def get_matches(state: Optional[str] = None):
                 )
                 frozen_s3 = m["scenario_score_projections"].get("stage3_frozen") if isinstance(m.get("scenario_score_projections"), dict) else None
                 p0_a_frozen = frozen_s3.get("p0_team_a") if isinstance(frozen_s3, dict) else None
-                if _should_persist_frozen_stage3(m, frozen_s3) or _p0_needs_stage3_sync(m, p0_a_frozen):
-                    frozen_str = json.dumps(frozen_s3)
+                should_write_s3 = _should_persist_frozen_stage3(m, frozen_s3)
+                needs_p0_sync = _p0_needs_stage3_sync(m, p0_a_frozen)
+                if should_write_s3 or needs_p0_sync:
+                    frozen_str = json.dumps(frozen_s3) if should_write_s3 else None
                     if await _persist_frozen_stage3_column(conn, m["id"], frozen_str, p0_a_frozen=p0_a_frozen, existing_row=m, commit=False):
-                        m["stage3_frozen_json"] = frozen_str
+                        if frozen_str is not None:
+                            m["stage3_frozen_json"] = frozen_str
                         _dirty_stage3_freeze_commit = True
                 if isinstance(frozen_s3, dict):
                     m["stage3_frozen"] = frozen_s3
                     if _p0_needs_stage3_sync(m, p0_a_frozen):
                         m["p0_pre_match"] = float(p0_a_frozen)
-                    if m.get("state") in ("SQUAD_ANNOUNCED", "UPCOMING_NO_SQUAD", "XI_AND_TOSS_LOCKED") and frozen_s3.get("p0_team_a") is not None and abs(float(m.get("p_team_a") or 50.0) - 50.0) < 0.05:
+                    _cur_pa_m = float(m["p_team_a"]) if m.get("p_team_a") is not None else 50.0
+                    if m.get("state") in ("SQUAD_ANNOUNCED", "UPCOMING_NO_SQUAD", "XI_AND_TOSS_LOCKED") and frozen_s3.get("p0_team_a") is not None and abs(_cur_pa_m - 50.0) < 0.05:
                         m["p_team_a"] = float(frozen_s3["p0_team_a"])
                         m["p_team_b"] = float(frozen_s3.get("p0_team_b", round(100.0 - m["p_team_a"], 1)))
                         m["p_draw"] = float(frozen_s3.get("p0_draw", 0.0)) if m_fmt == "TEST" else 0.0
@@ -1106,7 +1110,7 @@ async def get_matches(state: Optional[str] = None):
                 has_valid_live_test_prob = (
                     m.get("state") in ("LIVE_BALL_BY_BALL", "COMPLETED")
                     and m.get("p_team_a") is not None
-                    and abs(float(m.get("p_team_a") or 50.0) - 50.0) > 0.05
+                    and abs(float(m["p_team_a"]) - 50.0) > 0.05
                 )
                 if m_fmt == "TEST" and not has_valid_live_test_prob and m.get("scenario_score_projections") and isinstance(m["scenario_score_projections"], dict):
                     ltip = m["scenario_score_projections"].get("live_test_innings_progression")
@@ -1621,19 +1625,24 @@ def _p0_needs_stage3_sync(existing_row: Optional[Dict[str, Any]], p0_a_frozen: O
 async def _persist_frozen_stage3_column(
     conn: Any,
     match_id: str,
-    frozen_str: str,
+    frozen_str: Optional[str],
     p0_a_frozen: Optional[float] = None,
     existing_row: Optional[Dict[str, Any]] = None,
     commit: bool = False,
 ) -> bool:
-    """Writes stage3_frozen_json (and calibrates stale pre-Stage-3 p0_pre_match), auto-migrating legacy DBs."""
+    """Writes stage3_frozen_json (only when frozen_str is provided) and calibrates stale pre-Stage-3 p0_pre_match."""
     update_p0 = _p0_needs_stage3_sync(existing_row, p0_a_frozen)
-    sql = (
-        "UPDATE matches SET stage3_frozen_json = ?, p0_pre_match = ? WHERE id = ?"
-        if update_p0
-        else "UPDATE matches SET stage3_frozen_json = ? WHERE id = ?"
-    )
-    params = (frozen_str, float(p0_a_frozen), match_id) if update_p0 else (frozen_str, match_id)
+    if frozen_str is not None and update_p0:
+        sql = "UPDATE matches SET stage3_frozen_json = ?, p0_pre_match = ? WHERE id = ?"
+        params: Any = (frozen_str, float(p0_a_frozen), match_id)
+    elif frozen_str is not None:
+        sql = "UPDATE matches SET stage3_frozen_json = ? WHERE id = ?"
+        params = (frozen_str, match_id)
+    elif update_p0:
+        sql = "UPDATE matches SET p0_pre_match = ? WHERE id = ?"
+        params = (float(p0_a_frozen), match_id)
+    else:
+        return False
     try:
         await conn.execute(sql, params)
     except Exception as exc:
@@ -2073,16 +2082,20 @@ async def get_match_detail(match_id: str, view: str = Query(default="full", patt
             dedup_delivs[(inn_i, ov_i, bl_i)] = dr
         deliv_rows = [dedup_delivs[k] for k in sorted(dedup_delivs.keys())]
         m_p_draw = float(match_data.get("p_draw") or 0.0) if m_format == "TEST" else 0.0
+        _nz_pa = [float(r["p_team_a_after"]) for r in deliv_rows if r.get("p_team_a_after") is not None and float(r["p_team_a_after"]) > 0.0]
+        _match_pa_ref = float(match_data["p_team_a"]) if match_data.get("p_team_a") is not None else 50.0
+        _is_legacy_unit_series = bool(_nz_pa) and max(_nz_pa) <= 1.0 and _match_pa_ref <= 1.0
         for r in deliv_rows:
-            if r.get("p_team_a_after") is not None and r["p_team_a_after"] <= 1.0:
-                r["p_team_a_after"] = round(r["p_team_a_after"] * 100.0, 1)
-            pa = float(r.get("p_team_a_after") or 50.0)
+            if r.get("p_team_a_after") is not None and _is_legacy_unit_series:
+                r["p_team_a_after"] = round(float(r["p_team_a_after"]) * 100.0, 1)
+            pa = float(r["p_team_a_after"]) if r.get("p_team_a_after") is not None else 50.0
             if m_format == "TEST":
                 pa = min(pa, round(100.0 - m_p_draw, 1))
                 r["p_team_a_after"] = pa
                 r["p_draw"] = m_p_draw
                 r["p_team_b_after"] = round(max(0.0, 100.0 - m_p_draw - pa), 1)
             else:
+                r["p_team_a_after"] = pa
                 r["p_draw"] = 0.0
                 r["p_team_b_after"] = round(max(0.0, 100.0 - pa), 1)
         v_profile = get_historical_venue_profile(match_data.get("venue_id", ""), m_format)
@@ -2237,11 +2250,30 @@ async def get_match_detail(match_id: str, view: str = Query(default="full", patt
         striker = next((p for p in enriched_squad_rows if p.get("player_id") == match_data.get("current_striker_id") or p.get("id") == match_data.get("current_striker_id")), None)
         bowler = next((p for p in enriched_squad_rows if p.get("player_id") == match_data.get("current_bowler_id") or p.get("id") == match_data.get("current_bowler_id")), None)
 
-        # Fallback if not in squad table
+        # Fallback if not in squad table or omitted by live score feed (prevents Next-Ball distribution from stalling)
         if not striker and match_data.get("current_striker_id"):
             striker = get_player_dossier(match_data["current_striker_id"], "batter")
         if not bowler and match_data.get("current_bowler_id"):
             bowler = get_player_dossier(match_data["current_bowler_id"], "spinner")
+        if match_data.get("state") == "LIVE_BALL_BY_BALL":
+            _bat_tid = match_data.get("batting_team_id") or match_data.get("innings_1_team_id") or match_data.get("team_a_id")
+            _bowl_tid = match_data.get("team_b_id") if _bat_tid == match_data.get("team_a_id") else match_data.get("team_a_id")
+            if not striker:
+                _bat_pool = [p for p in enriched_squad_rows if p.get("team_id") == _bat_tid]
+                _bat_pool.sort(key=lambda p: (0 if p.get("is_confirmed_xi") else 1, int(p.get("batting_order") or 99)))
+                _wk_idx = min(int(match_data.get("current_wickets") or 0), max(0, len(_bat_pool) - 1))
+                striker = _bat_pool[_wk_idx] if _bat_pool else {
+                    "id": "neutral_striker", "name": "Active Batter", "role": "top_order_batter",
+                    "batting_hand": "right", "t20_batting_sr": 130.0, "t20_batting_avg": 29.0, "balls_faced": 12
+                }
+            if not bowler:
+                _bowl_pool = [p for p in enriched_squad_rows if p.get("team_id") == _bowl_tid]
+                _frontline_b = [p for p in _bowl_pool if p.get("role") in ("frontline_pacer", "frontline_spinner", "all_rounder", "bowler", "pacer", "spinner")] or _bowl_pool
+                _frontline_b.sort(key=lambda p: (0 if p.get("is_confirmed_xi") else 1, -int(p.get("batting_order") or 0)))
+                bowler = _frontline_b[0] if _frontline_b else {
+                    "id": "neutral_bowler", "name": "Active Bowler", "role": "frontline_pacer",
+                    "bowling_style": "OB" if detected_pitch == "dusty" else "RF", "t20_economy": 7.8, "t20_bowling_sr": 18.5
+                }
 
         # Country Pitch Adaptability calibrated to the REAL detected pitch type
         team_a_code = match_data.get("team_a_id", "")
@@ -2276,16 +2308,16 @@ async def get_match_detail(match_id: str, view: str = Query(default="full", patt
         if match_data["state"] == "LIVE_BALL_BY_BALL" and striker and bowler:
             from .engine.stage4_live import predict_next_ball_multinomial
             next_ball_dist = predict_next_ball_multinomial(
-                innings=match_data.get("current_innings", 1),
-                overs=match_data.get("current_overs", 0),
-                balls=match_data.get("current_balls", 0),
-                score=match_data.get("current_score", 0),
-                wickets=match_data.get("current_wickets", 0),
+                innings=int(match_data.get("current_innings") or 1),
+                overs=int(match_data.get("current_overs") or 0),
+                balls=int(match_data.get("current_balls") or 0),
+                score=int(match_data.get("current_score") or 0),
+                wickets=int(match_data.get("current_wickets") or 0),
                 target=match_data.get("target_runs"),
                 striker=striker,
                 bowler=bowler,
-                pitch_spin_ratio=match_data.get("spin_wicket_ratio", 0.40),
-                match_format=match_data.get("format", "T20I"),
+                pitch_spin_ratio=float(match_data.get("spin_wicket_ratio") or 0.40),
+                match_format=match_data.get("format") or "T20I",
                 live_pitch_type=detected_pitch
             )
 
@@ -2433,7 +2465,7 @@ async def get_match_detail(match_id: str, view: str = Query(default="full", patt
                 toss_decision=match_data.get("toss_decision") or "",
                 venue=v_profile,
                 team_a_id=match_data.get("team_a_id"),
-                p2_squad_prob_a=float(match_data.get("p_team_a") or 50.0),
+                p2_squad_prob_a=float(match_data["p_team_a"]) if match_data.get("p_team_a") is not None else 50.0,
                 match_format=m_format,
                 team_b_id=match_data.get("team_b_id"),
                 pitch_report=match_data.get("pitch_report"),
@@ -2575,10 +2607,13 @@ async def get_match_detail(match_id: str, view: str = Query(default="full", patt
         match_data["scenario_score_projections"] = score_projections
         frozen_s3_detail = score_projections.get("stage3_frozen") if isinstance(score_projections, dict) else None
         p0_a_detail = frozen_s3_detail.get("p0_team_a") if isinstance(frozen_s3_detail, dict) else None
-        if _should_persist_frozen_stage3(match_data, frozen_s3_detail) or _p0_needs_stage3_sync(match_data, p0_a_detail):
-            frozen_str_detail = json.dumps(frozen_s3_detail)
+        should_write_s3_det = _should_persist_frozen_stage3(match_data, frozen_s3_detail)
+        needs_p0_sync_det = _p0_needs_stage3_sync(match_data, p0_a_detail)
+        if should_write_s3_det or needs_p0_sync_det:
+            frozen_str_detail = json.dumps(frozen_s3_detail) if should_write_s3_det else None
             if await _persist_frozen_stage3_column(conn, match_id, frozen_str_detail, p0_a_frozen=p0_a_detail, existing_row=match_data, commit=True):
-                match_data["stage3_frozen_json"] = frozen_str_detail
+                if frozen_str_detail is not None:
+                    match_data["stage3_frozen_json"] = frozen_str_detail
         if isinstance(frozen_s3_detail, dict):
             match_data["stage3_frozen"] = frozen_s3_detail
             match_data["dual_first_innings_scenarios"] = (
@@ -2587,7 +2622,8 @@ async def get_match_detail(match_id: str, view: str = Query(default="full", patt
             )
             if _p0_needs_stage3_sync(match_data, p0_a_detail):
                 match_data["p0_pre_match"] = float(p0_a_detail)
-            if match_data.get("state") in ("SQUAD_ANNOUNCED", "UPCOMING_NO_SQUAD", "XI_AND_TOSS_LOCKED") and frozen_s3_detail.get("p0_team_a") is not None and abs(float(match_data.get("p_team_a") or 50.0) - 50.0) < 0.05:
+            _cur_pa_det = float(match_data["p_team_a"]) if match_data.get("p_team_a") is not None else 50.0
+            if match_data.get("state") in ("SQUAD_ANNOUNCED", "UPCOMING_NO_SQUAD", "XI_AND_TOSS_LOCKED") and frozen_s3_detail.get("p0_team_a") is not None and abs(_cur_pa_det - 50.0) < 0.05:
                 match_data["p_team_a"] = float(frozen_s3_detail["p0_team_a"])
                 match_data["p_team_b"] = float(frozen_s3_detail.get("p0_team_b", round(100.0 - match_data["p_team_a"], 1)))
                 match_data["p_draw"] = float(frozen_s3_detail.get("p0_draw", 0.0)) if m_format == "TEST" else 0.0
@@ -2595,7 +2631,7 @@ async def get_match_detail(match_id: str, view: str = Query(default="full", patt
         has_valid_live_test_prob_det = (
             match_data.get("state") in ("LIVE_BALL_BY_BALL", "COMPLETED")
             and match_data.get("p_team_a") is not None
-            and abs(float(match_data.get("p_team_a") or 50.0) - 50.0) > 0.05
+            and abs(float(match_data["p_team_a"]) - 50.0) > 0.05
         )
         if match_data.get("format") == "TEST" and not has_valid_live_test_prob_det and score_projections and isinstance(score_projections, dict):
             ltip = score_projections.get("live_test_innings_progression")
@@ -3042,7 +3078,7 @@ async def get_match_detail(match_id: str, view: str = Query(default="full", patt
         winwiz_live = calculate_winwiz_live_probability(
             match_data=match_data,
             team_a_batting=team_a_batting,
-            p0_pre_match=float(match_data.get("p0_pre_match") or 50.0),
+            p0_pre_match=float(match_data["p0_pre_match"]) if match_data.get("p0_pre_match") is not None else 50.0,
             live_pitch_type=detected_pitch,
             venue_profile=v_profile
         )
@@ -3252,8 +3288,8 @@ async def get_concussion_candidates(match_id: str, player_id: str, preview_sub_i
         ranked = rank_concussion_substitutes(inj_player, squad_candidates, g_arch)
 
         # Annotate each candidate with Playing XI vs Bench status and read-only projection delta
-        base_pa = float(match_data.get("p_team_a") or 50.0)
-        base_pb = float(match_data.get("p_team_b") or 50.0)
+        base_pa = float(match_data["p_team_a"]) if match_data.get("p_team_a") is not None else 50.0
+        base_pb = float(match_data["p_team_b"]) if match_data.get("p_team_b") is not None else 50.0
         base_pd = float(match_data.get("p_draw") or 0.0) if m_format == "TEST" else 0.0
         base_proj = float(match_data.get("par_score_projected") or (320.0 if m_format == "TEST" else (270.0 if m_format == "ODI" else 170.0)))
         is_team_a = (inj_player["team_id"] == match_data.get("team_a_id"))

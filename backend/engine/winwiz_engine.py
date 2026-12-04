@@ -403,9 +403,9 @@ def calculate_winwiz_live_probability(
             p_b = p_chase if chasing_is_team_b else p_defend
             p_a = round(decisive - p_b, 1)
         else:
-            p_a = float(match_data.get("p_team_a") or 50.0)
-            p_b = float(match_data.get("p_team_b") or 50.0)
-            p_draw = float(match_data.get("p_draw") or 10.0)
+            p_a = float(match_data["p_team_a"]) if match_data.get("p_team_a") is not None else 50.0
+            p_b = float(match_data["p_team_b"]) if match_data.get("p_team_b") is not None else 50.0
+            p_draw = float(match_data["p_draw"]) if match_data.get("p_draw") is not None else 10.0
 
         return {
             "p_team_a": p_a,

@@ -199,17 +199,17 @@ export default function FeaturedMatchSpotlight({ match }: FeaturedMatchSpotlight
             <div className="grid grid-cols-3 gap-2 p-3 rounded-2xl bg-slate-950/80 border border-slate-800 text-center font-mono-numbers">
               <div className="p-2 rounded-xl bg-slate-900/80 border border-slate-800/80">
                 <span className="text-[9px] text-cyan-400 font-bold block uppercase tracking-wider">Gear 1 Macro Prior</span>
-                <span className="text-sm font-black text-white">{match.p1_macro || match.p_team_a}%</span>
-                <span className="text-[10px] text-slate-400 block">{Math.round((100 - (match.p1_macro || match.p_team_a)) * 10) / 10}% {metaB.short}</span>
+                <span className="text-sm font-black text-white">{match.p1_macro ?? match.p_team_a}%</span>
+                <span className="text-[10px] text-slate-400 block">{Math.round((100 - (match.p1_macro ?? match.p_team_a)) * 10) / 10}% {metaB.short}</span>
               </div>
               <div className="p-2 rounded-xl bg-slate-900/80 border border-slate-800/80">
                 <span className="text-[9px] text-indigo-400 font-bold block uppercase tracking-wider">Gear 2A Squad Fit</span>
-                <span className="text-sm font-black text-white">{match.p2_squad || match.p_team_a}%</span>
+                <span className="text-sm font-black text-white">{match.p2_squad ?? match.p_team_a}%</span>
                 <span className="text-[10px] text-slate-400 block">Δ {match.delta_squad_shift ? (match.delta_squad_shift > 0 ? `+${match.delta_squad_shift}%` : `${match.delta_squad_shift}%`) : "0%"}</span>
               </div>
               <div className="p-2 rounded-xl bg-slate-900/80 border border-slate-800/80">
                 <span className="text-[9px] text-emerald-400 font-bold block uppercase tracking-wider">Gear 2B XI Locked</span>
-                <span className="text-sm font-black text-white">{match.p0_pre_match || match.p_team_a}%</span>
+                <span className="text-sm font-black text-white">{match.p0_pre_match ?? match.p_team_a}%</span>
                 <span className="text-[10px] text-slate-400 block">Toss {match.delta_toss_shift ? (match.delta_toss_shift > 0 ? `+${match.delta_toss_shift}%` : `${match.delta_toss_shift}%`) : "0%"}</span>
               </div>
             </div>

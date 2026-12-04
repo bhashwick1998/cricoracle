@@ -3751,7 +3751,8 @@ def compute_match_scenario_score_projections(
                     )
                     fall_short_total = curr_score + min(max(0, runs_needed - 1), int(round(mc_pred_chase["expected_remaining_runs"])))
 
-                    chase_win_p = float(match_data.get("p_team_b" if team_2nd_bat == team_b_id else "p_team_a") or 50.0) / 100.0
+                    chase_key = "p_team_b" if team_2nd_bat == team_b_id else "p_team_a"
+                    chase_win_p = (float(match_data[chase_key]) if match_data.get(chase_key) is not None else 50.0) / 100.0
                     proj_final = int(round(chase_win_p * effective_target + (1.0 - chase_win_p) * fall_short_total))
                     proj_final = min(effective_target, max(curr_score, proj_final))
                     proj_low = max(curr_score, int(proj_final - (8 if wkts_left <= 2 else 15)))

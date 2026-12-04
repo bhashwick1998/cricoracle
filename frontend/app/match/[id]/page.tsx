@@ -134,7 +134,6 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
     disposed: false,
   });
   const [concussionNotes, setConcussionNotes] = useState<string>("");
-  const [stateTransitioning, setStateTransitioning] = useState(false);
   const [syncingSquad, setSyncingSquad] = useState(false);
   const [syncingLive, setSyncingLive] = useState(false);
   const [cricbuzzId, setCricbuzzId] = useState("173060");
@@ -653,27 +652,6 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
     }
   };
 
-  const handleTransitionState = async (newState: string) => {
-    setStateTransitioning(true);
-    try {
-      if (newState === "LIVE_BALL_BY_BALL") {
-        setSelectedStageTab("stage_4_live");
-      } else {
-        setSelectedStageTab("stage_3_xi_toss");
-      }
-      await fetch(apiUrl(`/api/matches/${id}/state`), {
-        method: "POST",
-        headers: getAdminHeaders({ "Content-Type": "application/json" }),
-        body: JSON.stringify({ state: newState })
-      });
-      await fetchMatchDetail(false, true);
-    } catch (e) {
-      console.error(e);
-    } finally {
-      setStateTransitioning(false);
-    }
-  };
-
   if (loading || wakingBackend) {
     return (
       <div className="min-h-screen bg-[#070b14] flex items-center justify-center text-slate-400">
@@ -1031,7 +1009,7 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
               if (match.state === "COMPLETED") {
                 return (
                   <div className="text-xs text-slate-400">
-                    Pre-Match P₀: <span className="text-white font-bold font-mono-numbers">{(isTeamA ? match.p0_pre_match : (100 - (match.p0_pre_match || 50))) || (isTeamA ? match.p_team_a : match.p_team_b)}%</span>
+                    Pre-Match P₀: <span className="text-white font-bold font-mono-numbers">{(isTeamA ? (match.p0_pre_match ?? match.p_team_a) : Math.round((100 - (match.p0_pre_match ?? match.p_team_a ?? 50)) * 10) / 10)}%</span>
                   </div>
                 );
               }
@@ -1170,7 +1148,7 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
               // Pre-match / Default
               return (
                 <div className="text-xs text-slate-400">
-                  Pre-Match P₀: <span className="text-white font-bold font-mono-numbers">{(isTeamA ? match.p0_pre_match : (100 - (match.p0_pre_match || 50))) || (isTeamA ? match.p_team_a : match.p_team_b)}%</span>
+                  Pre-Match P₀: <span className="text-white font-bold font-mono-numbers">{(isTeamA ? (match.p0_pre_match ?? match.p_team_a) : Math.round((100 - (match.p0_pre_match ?? match.p_team_a ?? 50)) * 10) / 10)}%</span>
                 </div>
               );
             };
@@ -1449,7 +1427,7 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
             </div>
           </div>
 
-          {/* Automated Multi-Stage Engine State Machine Controls (Admin Only) */}
+          {/* Read-Only Model Progression Stage View Switcher (never mutates live DB state or probabilities) */}
           {isAdmin && (
             <div className="mt-5 pt-4 border-t border-slate-800 flex flex-wrap items-center justify-between gap-3 text-xs">
               <div className="flex items-center gap-2 text-slate-400">
@@ -1457,23 +1435,33 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
                 <span className="font-semibold text-slate-300">Model Progression Stage:</span>
               </div>
               <div className="flex flex-wrap items-center gap-1.5">
-                {[
-                  { key: "XI_AND_TOSS_LOCKED", label: "3. XI & Toss Locked" },
-                  { key: "LIVE_BALL_BY_BALL", label: "4. Live In-Play" },
-                ].map((s) => (
-                  <button
-                    key={s.key}
-                    onClick={() => handleTransitionState(s.key)}
-                    disabled={stateTransitioning}
-                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition border ${
-                      match.state === s.key
-                        ? "bg-cyan-500/20 text-cyan-300 border-cyan-500"
-                        : "bg-slate-900 text-slate-400 hover:text-slate-200 border-slate-800"
-                    }`}
-                  >
-                    {s.label}
-                  </button>
-                ))}
+                {(() => {
+                  const hasTossOrLive = Boolean(
+                    (match.toss_winner_id && match.toss_decision) ||
+                    match.state === "LIVE_BALL_BY_BALL" ||
+                    match.state === "COMPLETED"
+                  );
+                  const stages = [
+                    { key: "XI_AND_TOSS_LOCKED", tab: "stage_3_xi_toss" as const, label: "3. XI & Toss Locked", enabled: true },
+                    ...(hasTossOrLive
+                      ? [{ key: "LIVE_BALL_BY_BALL", tab: "stage_4_live" as const, label: "4. Live In-Play", enabled: true }]
+                      : []),
+                  ];
+                  return stages.map((s) => (
+                    <button
+                      key={s.key}
+                      type="button"
+                      onClick={() => setSelectedStageTab(s.tab)}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition border ${
+                        selectedStageTab === s.tab
+                          ? "bg-cyan-500/20 text-cyan-300 border-cyan-500"
+                          : "bg-slate-900 text-slate-400 hover:text-slate-200 border-slate-800"
+                      }`}
+                    >
+                      {s.label}
+                    </button>
+                  ));
+                })()}
               </div>
             </div>
           )}
@@ -1516,7 +1504,7 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
                   </span>
                 </div>
                 <div className="text-2xl font-black text-white font-mono-numbers">
-                  {match.p0_pre_match || match.p_team_a}% <span className="text-sm font-bold text-slate-400">vs {Math.round((100 - (match.p0_pre_match || match.p_team_a))*10)/10}%</span>
+                  {match.p0_pre_match ?? match.p_team_a}% <span className="text-sm font-bold text-slate-400">vs {Math.round((100 - (match.p0_pre_match ?? match.p_team_a))*10)/10}%</span>
                 </div>
                 <div className="text-xs text-slate-300 mt-2 font-sans leading-relaxed">
                   L2 Ridge 1st-Innings Model • 8-League T20 Franchise Priors &amp; Pure-Bowler Floors • Chronological MOV-Elo &amp; Venue RPO Diff • 7×5 Crease Duel Matrix ({match.format === "T20I" ? "4 ov max" : match.format === "ODI" ? "10 ov max" : "Test fatigue"}) • Toss Shift: Δ {match.delta_toss_shift ? (match.delta_toss_shift > 0 ? `+${match.delta_toss_shift}%` : `${match.delta_toss_shift}%`) : "0%"}
@@ -3953,11 +3941,11 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
                       />
                       <ReferenceLine y={50} stroke="#475569" strokeDasharray="4 4" label={{ value: "50% Parity", fill: "#64748b", fontSize: 9, position: "insideRight" }} />
                       <ReferenceLine
-                        y={match.p0_pre_match || match.p_team_a || 50}
+                        y={match.p0_pre_match ?? match.p_team_a ?? 50}
                         stroke="#06b6d4"
                         strokeDasharray="2 2"
                         strokeOpacity={0.7}
-                        label={{ value: `P₀: ${match.p0_pre_match || match.p_team_a}%`, fill: "#06b6d4", fontSize: 10, position: "insideTopLeft" }}
+                        label={{ value: `P₀: ${match.p0_pre_match ?? match.p_team_a}%`, fill: "#06b6d4", fontSize: 10, position: "insideTopLeft" }}
                       />
                       <Line
                         type="monotone"
