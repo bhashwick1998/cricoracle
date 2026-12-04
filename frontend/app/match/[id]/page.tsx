@@ -260,9 +260,10 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
     setCricbuzzLoading(true);
     setBindSuccess(null);
     try {
+      const hdrs = getAdminHeaders();
       const [jsonRes, textRes] = await Promise.all([
-        fetch(apiUrl(`/api/live-score?score=${targetId}`)),
-        fetch(apiUrl(`/api/live-score?score=${targetId}&text=true`))
+        fetch(apiUrl(`/api/live-score?score=${targetId}`), { headers: hdrs }),
+        fetch(apiUrl(`/api/live-score?score=${targetId}&text=true`), { headers: hdrs })
       ]);
       const json = await jsonRes.json();
       const text = await textRes.text();
@@ -445,10 +446,11 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
       const liveOnly = !forceFull && hasLoadedFullRef.current;
       const endpointPath = liveOnly ? `/api/matches/${id}/live` : `/api/matches/${id}`;
       const primaryUrl = apiUrl(endpointPath);
+      const reqHeaders = isAdmin ? getAdminHeaders() : undefined;
 
-      let res = await fetch(primaryUrl, { signal: controller.signal });
+      let res = await fetch(primaryUrl, { signal: controller.signal, headers: reqHeaders });
       if (!res.ok && primaryUrl !== endpointPath) {
-        res = await fetch(endpointPath, { signal: controller.signal });
+        res = await fetch(endpointPath, { signal: controller.signal, headers: reqHeaders });
       }
       if (abortControllerRef.current !== controller) return;
       if (res.ok) {
@@ -622,6 +624,13 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
       if (socket) socket.close();
     };
   }, [id]);
+
+  // Refresh match detail when admin auth state toggles so admin-only telemetry loads/clears cleanly
+  useEffect(() => {
+    if (hasLoadedFullRef.current) {
+      fetchMatchDetail(true, true);
+    }
+  }, [isAdmin]);
 
   // Autonomous ball-by-ball playback loop with automatic halt on match completion
   useEffect(() => {
@@ -804,7 +813,7 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
       p_draw: dDrawVal,
       wpa: d.wpa,
       isWicket: d.is_wicket === 1,
-      commentary: d.commentary
+      commentary: isAdmin ? d.commentary : undefined
     };
   });
 
@@ -867,7 +876,7 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
             p_draw: pDrawVal,
             wpa: match.last_wpa_swing || 0,
             isWicket: false,
-            commentary: match.last_event_description || "Real-time in-play state"
+            commentary: isAdmin ? (match.last_event_description || "Real-time in-play state") : undefined
           }
         ]
       : [
@@ -1558,7 +1567,7 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
                   {currentPA}% <span className="text-sm font-bold text-slate-400">vs {currentPB}%{isTest ? ` • ${pDrawVal}% Draw` : ""}</span>
                 </div>
                 <div className="text-xs text-slate-300 mt-2 font-sans leading-relaxed">
-                  Micro Multinomial In-Play Telemetry • Live Resource Tanks (Bat: {match.batting_tank_pct ?? 100}% | Bowl: {match.bowling_tank_pct ?? 100}%) • DLS Dynamic Sensitivity • Cricbuzz Commentary Sync
+                  Micro Multinomial In-Play Telemetry • Live Resource Tanks (Bat: {match.batting_tank_pct ?? 100}% | Bowl: {match.bowling_tank_pct ?? 100}%) • DLS Dynamic Sensitivity{isAdmin ? " • Cricbuzz Commentary Sync" : ""}
                 </div>
               </div>
             </div>
@@ -2560,7 +2569,7 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
                     <div className="flex items-center gap-2">
                       <span className="text-xs font-bold text-emerald-300 uppercase tracking-wider flex items-center gap-1.5 font-sans">
                         <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse"></span>
-                        Real-Time Pitch Detection &amp; Commentary Telemetry
+                        {isAdmin ? "Real-Time Pitch Detection & Commentary Telemetry" : "Real-Time Pitch & Surface Telemetry"}
                       </span>
                       <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-950 text-emerald-300 border border-emerald-800 uppercase">
                         Detected: {live_pitch_evaluation.classified_pitch_type}
@@ -2604,8 +2613,8 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
                       <strong className="text-emerald-300 not-italic font-mono">Tactical Impact:</strong> {live_pitch_evaluation.tactical_implication}
                     </div>
 
-                    {/* NLP Commentary Triggers */}
-                    {live_pitch_evaluation.nlp_detected_keywords && live_pitch_evaluation.nlp_detected_keywords.length > 0 && (
+                    {/* NLP Commentary Triggers (Admin Only — used in backend calculations for all users) */}
+                    {isAdmin && live_pitch_evaluation.nlp_detected_keywords && live_pitch_evaluation.nlp_detected_keywords.length > 0 && (
                       <div className="pt-2 border-t border-slate-800/80 flex flex-wrap items-center gap-1.5 font-mono text-[10px]">
                         <span className="text-slate-400">Commentary &amp; Pitch Report Signals:</span>
                         {live_pitch_evaluation.nlp_detected_keywords.map((kw: string, kidx: number) => (
@@ -4528,8 +4537,8 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
               </div>
             </div>
 
-            {/* Bottom Commentary & Delivery Log Feed (Live / Completed Matches) */}
-            {(match.state === "LIVE_BALL_BY_BALL" || match.state === "COMPLETED" || deliveries.length > 0) && (
+            {/* Bottom Commentary & Delivery Log Feed (Admin Only — commentary runs in backend calculations for all users) */}
+            {isAdmin && (match.state === "LIVE_BALL_BY_BALL" || match.state === "COMPLETED" || deliveries.length > 0) && (
             <div className="p-6 rounded-3xl glass-card border border-slate-800 bg-[#0a0f1e]/90">
               <div className="flex items-center justify-between mb-4 flex-wrap gap-2">
                 <h3 className="text-sm font-bold text-white flex items-center gap-2">
@@ -5029,7 +5038,9 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
                         </span>
                       </h3>
                       <p className="text-xs text-slate-400">
-                        Determines the real-time pitch type (Flat, Green, Seam, Bounce, Spin Heavy) using Algorithmic Telemetry, Natural Language Commentary Analysis, and Cricsheet Bayesian Ground Prior.
+                        {isAdmin
+                          ? "Determines the real-time pitch type (Flat, Green, Seam, Bounce, Spin Heavy) using Algorithmic Telemetry, Natural Language Commentary Analysis, and Cricsheet Bayesian Ground Prior."
+                          : "Determines the real-time pitch type (Flat, Green, Seam, Bounce, Spin Heavy) using Algorithmic Telemetry, Surface Drift Signals, and Cricsheet Bayesian Ground Prior."}
                       </p>
                     </div>
                   </div>
@@ -5038,7 +5049,7 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
                 <div className="flex items-center gap-3">
                   <div className="text-right">
                     <span className="text-[10px] text-slate-400 uppercase font-bold block">
-                      {live_pitch_evaluation?.is_override ? "⚡ Real Pitch (NLP Override)" : "Classified Archetype"}
+                      {live_pitch_evaluation?.is_override ? (isAdmin ? "⚡ Real Pitch (NLP Override)" : "⚡ Real Pitch Detected") : "Classified Archetype"}
                     </span>
                     <span className={`text-lg font-black font-mono uppercase tracking-wide ${
                       live_pitch_evaluation?.is_override ? "text-emerald-300" : "text-amber-300"
@@ -5076,7 +5087,7 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
                   <p className="text-xs text-slate-300 leading-relaxed">
                     {live_pitch_evaluation.override_reason}
                   </p>
-                  {live_pitch_evaluation.pitch_report_excerpt && (
+                  {isAdmin && live_pitch_evaluation.pitch_report_excerpt && (
                     <div className="mt-2 text-xs font-mono text-emerald-300/90 italic bg-black/50 p-2.5 rounded-xl border border-emerald-900/60">
                       &quot;{live_pitch_evaluation.pitch_report_excerpt}&quot;
                     </div>
@@ -5092,7 +5103,7 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
                     5-Way Pitch Archetype Distribution
                   </span>
                   <span className="text-[11px] text-slate-400 font-mono">
-                    Ensemble: 35% Telemetry • 35% NLP Commentary • 30% Bayesian Prior
+                    {isAdmin ? "Ensemble: 35% Telemetry • 35% NLP Commentary • 30% Bayesian Prior" : "Ensemble: Multi-Signal Surface & Bayesian Prior"}
                   </span>
                 </div>
 
@@ -5202,8 +5213,8 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
               </div>
             </div>
 
-            {/* The 3 Approaches Detailed Cards */}
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            {/* The Detailed Approaches Cards (NLP Commentary card is Admin Only; backend still uses commentary in calculations) */}
+            <div className={`grid grid-cols-1 ${isAdmin ? "lg:grid-cols-3" : "lg:grid-cols-2"} gap-6`}>
               {/* APPROACH 1: Algorithmic Telemetry */}
               <div className="p-5 rounded-3xl glass-card border border-slate-800 bg-[#0a0f1e]/90 flex flex-col justify-between">
                 <div>
@@ -5299,7 +5310,8 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
                 </div>
               </div>
 
-              {/* APPROACH 2: Natural Language Processing (NLP) Commentary */}
+              {/* APPROACH 2: Natural Language Processing (NLP) Commentary (Admin Only) */}
+              {isAdmin && (
               <div className="p-5 rounded-3xl glass-card border border-slate-800 bg-[#0a0f1e]/90 flex flex-col justify-between">
                 <div>
                   <div className="flex items-center justify-between mb-2">
@@ -5352,6 +5364,7 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
                   </span>
                 </div>
               </div>
+              )}
 
               {/* APPROACH 3: Bayesian Ground Prior */}
               <div className="p-5 rounded-3xl glass-card border border-slate-800 bg-[#0a0f1e]/90 flex flex-col justify-between">
@@ -5823,7 +5836,9 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
                       Live Dew Prone Radar &amp; In-Play Chasing Equity Engine
                     </h4>
                     <p className="text-xs text-slate-400 mt-0.5">
-                      4-Pillar Live Detection: Thermodynamic Dew Point Depression (ΔT_dew), Geographic Priors, In-Play Ball Telemetry, and Commentary NLP Mining.
+                      {isAdmin
+                        ? "4-Pillar Live Detection: Thermodynamic Dew Point Depression (ΔT_dew), Geographic Priors, In-Play Ball Telemetry, and Commentary NLP Mining."
+                        : "Multi-Pillar Live Detection: Thermodynamic Dew Point Depression (ΔT_dew), Geographic Priors, and In-Play Ball Telemetry."}
                     </p>
                   </div>
                   <span className={`text-xs font-mono font-bold px-3 py-1 rounded-lg border ${
@@ -5884,7 +5899,9 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
                   </div>
                   {dew_intel?.diagnostic_evidence && dew_intel.diagnostic_evidence.length > 0 && (
                     <div className="flex flex-wrap gap-2 pt-1 border-t border-slate-800/60 text-[11px] text-slate-400 font-mono">
-                      {dew_intel.diagnostic_evidence.map((ev: string, idx: number) => (
+                      {dew_intel.diagnostic_evidence
+                        .filter((ev: string) => isAdmin || !String(ev).toLowerCase().includes("commentary"))
+                        .map((ev: string, idx: number) => (
                         <span key={idx} className="bg-slate-900 px-2 py-0.5 rounded border border-slate-800 text-slate-300">
                           • {ev}
                         </span>
@@ -7776,8 +7793,8 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
           </div>
         )}
 
-        {/* TAB 5: CRICBUZZ LIVE SCRAPER (BEAUTIFUL SOUP & FASTAPI API) */}
-        {activeTab === "cricbuzz" && (
+        {/* TAB 5: CRICBUZZ LIVE SCRAPER (BEAUTIFUL SOUP & FASTAPI API - ADMIN ONLY) */}
+        {isAdmin && activeTab === "cricbuzz" && (
           <div className="space-y-6">
             {/* Header & Control Panel */}
             <div className="p-6 rounded-3xl glass-card border border-rose-900/60 bg-[#0a0f1e]/90 shadow-2xl">
@@ -7989,8 +8006,8 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
           </div>
         )}
 
-        {/* TAB 10: NLP INTELLIGENCE ENGINE */}
-        {activeTab === "nlp" && (
+        {/* TAB 10: NLP INTELLIGENCE ENGINE (ADMIN ONLY) */}
+        {isAdmin && activeTab === "nlp" && (
           <div className="space-y-6">
             {/* Header Hero */}
             <div className="p-6 rounded-3xl glass-card border border-violet-800/40 bg-gradient-to-br from-[#0c0d22] via-[#090b1a] to-[#04060e] relative overflow-hidden">

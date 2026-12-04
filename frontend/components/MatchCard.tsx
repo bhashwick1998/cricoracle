@@ -738,7 +738,13 @@ export default function MatchCard({ match, onStateChange, onStepDelivery, sandbo
                 {isCompleted ? (
                   <div className="mt-1">
                     <div className="text-sm font-extrabold text-white">
-                      {(match as any).result_description || match.last_event_description || "Match Completed"}
+                      {(match as any).result_description ||
+                        (isAdmin
+                          ? match.last_event_description
+                          : /\b(won|tied|drawn|draw|abandoned|no result|called off)\b/i.test(match.last_event_description || "")
+                          ? match.last_event_description
+                          : match.match_status_text) ||
+                        "Match Completed"}
                     </div>
                     {match.format === "TEST" && (match as any).innings_1_score != null && (
                       <div className="text-xs text-slate-300 font-mono-numbers mt-1 flex items-center gap-2 flex-wrap">

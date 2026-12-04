@@ -18,6 +18,7 @@ for _env_k, _env_v in (
 ):
     os.environ.setdefault(_env_k, _env_v)
 
+import re
 import json
 import time
 import hmac
@@ -282,10 +283,93 @@ def invalidate_match_response_cache(match_id: Optional[str] = None) -> None:
         _RESPONSE_CACHE.pop(key, None)
 
 
+_PUBLIC_SAFE_EVENT_RE = re.compile(
+    r"\b(won by|won the match|match tied|match drawn|abandoned|no result|called off|innings break|stumps|scheduled|squads|toss)\b",
+    re.IGNORECASE,
+)
+_RAW_COMMENTARY_CUE_RE = re.compile(r"(\b\d+\.\d+\b|\bto\b.*,|\b(?:FOUR|SIX|OUT!)\b)", re.IGNORECASE)
+
+
+def _sanitize_event_text_for_public(text: Optional[str]) -> Optional[str]:
+    """Keeps official match status/results while hiding live ball-by-ball commentary from public users."""
+    if not text:
+        return None
+    s = str(text).strip()
+    if not s:
+        return None
+    if _RAW_COMMENTARY_CUE_RE.search(s) and not _PUBLIC_SAFE_EVENT_RE.search(s):
+        return None
+    if _PUBLIC_SAFE_EVENT_RE.search(s):
+        return s
+    return None
+
+
+def _redact_match_summary_for_public(match_obj: Dict[str, Any]) -> Dict[str, Any]:
+    out = dict(match_obj)
+    out["last_event_description"] = _sanitize_event_text_for_public(out.get("last_event_description"))
+    out.pop("pitch_report", None)
+    return out
+
+
+def _redact_match_detail_for_public(payload: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    Redacts live commentary text from public API responses AFTER all backend
+    models (Stage 4, Live Pitch NLP, Dew NLP, WinWiz, Rules) have finished using it.
+    """
+    out = dict(payload)
+    if isinstance(out.get("match"), dict):
+        out["match"] = _redact_match_summary_for_public(out["match"])
+
+    if isinstance(out.get("deliveries"), list):
+        clean_delivs = []
+        for d in out["deliveries"]:
+            if not isinstance(d, dict):
+                continue
+            d_copy = dict(d)
+            d_copy["commentary"] = None
+            clean_delivs.append(d_copy)
+        out["deliveries"] = clean_delivs
+
+    if isinstance(out.get("live_pitch_evaluation"), dict):
+        lpe = dict(out["live_pitch_evaluation"])
+        lpe["nlp_detected_keywords"] = []
+        lpe["pitch_report_excerpt"] = None
+        if isinstance(lpe.get("approaches"), dict):
+            apps = dict(lpe["approaches"])
+            apps.pop("approach_2_nlp", None)
+            lpe["approaches"] = apps
+        out["live_pitch_evaluation"] = lpe
+
+    if isinstance(out.get("weather_report"), dict):
+        wr = dict(out["weather_report"])
+        if isinstance(wr.get("dew_intelligence"), dict):
+            di = dict(wr["dew_intelligence"])
+            if isinstance(di.get("diagnostic_evidence"), list):
+                di["diagnostic_evidence"] = [
+                    ev for ev in di["diagnostic_evidence"]
+                    if "commentary" not in str(ev).lower()
+                ]
+            wr["dew_intelligence"] = di
+        out["weather_report"] = wr
+
+    out["nlp_intelligence"] = None
+    return out
+
+
 async def ws_broadcast_adapter(match_id: str, payload: Dict[str, Any]):
     invalidate_match_response_cache(match_id)
-    payload["match_id"] = match_id
-    await ws_manager.broadcast(payload)
+    pub_payload = dict(payload)
+    pub_payload["match_id"] = match_id
+    pub_payload.pop("commentary", None)
+    if "last_event_description" in pub_payload:
+        pub_payload["last_event_description"] = _sanitize_event_text_for_public(pub_payload.get("last_event_description"))
+    if isinstance(pub_payload.get("delivery"), dict):
+        d_pub = dict(pub_payload["delivery"])
+        d_pub["commentary"] = None
+        pub_payload["delivery"] = d_pub
+    if isinstance(pub_payload.get("match"), dict):
+        pub_payload["match"] = _redact_match_summary_for_public(pub_payload["match"])
+    await ws_manager.broadcast(pub_payload)
 
 ingestion_manager = IngestionManager(db_conn_factory=get_db, broadcast_func=ws_broadcast_adapter)
 _APP_BOOT_MONO = time.monotonic()
@@ -459,6 +543,8 @@ _STATIC_CACHE_PATHS = {
 def _resolve_api_cache_control(request: Request) -> str:
     path = request.url.path
     if request.method not in ("GET", "HEAD"):
+        return "no-cache, no-store, must-revalidate, max-age=0"
+    if request.headers.get("x-admin-auth") or request.headers.get("authorization"):
         return "no-cache, no-store, must-revalidate, max-age=0"
     if not path.startswith("/api/") or path.startswith("/api/system/") or path == "/api/health":
         return "no-cache, no-store, must-revalidate, max-age=0"
@@ -840,11 +926,16 @@ def _apply_realtime_test_weather_draw_probs(
 
 
 @app.get("/api/matches")
-async def get_matches(state: Optional[str] = None):
+async def get_matches(
+    state: Optional[str] = None,
+    x_admin_auth: Optional[str] = Header(default=None),
+    authorization: Optional[str] = Header(default=None),
+):
+    is_admin_req = _is_valid_admin_token(_extract_admin_token(x_admin_auth, authorization))
     cache_key = f"matches:{state or 'default'}"
     cached = _get_cached_response(cache_key, ttl_seconds=10.0)
     if cached is not None:
-        return cached
+        return cached if is_admin_req else [_redact_match_summary_for_public(m) for m in cached]
 
     conn = await get_db()
     try:
@@ -1610,7 +1701,8 @@ async def get_matches(state: Optional[str] = None):
             except Exception:
                 pass
 
-        return _set_cached_response(cache_key, filtered_matches)
+        _set_cached_response(cache_key, filtered_matches)
+        return filtered_matches if is_admin_req else [_redact_match_summary_for_public(m) for m in filtered_matches]
 
     finally:
         await conn.close()
@@ -1882,8 +1974,10 @@ def _build_live_score_projections_view(score_projections: Any) -> Any:
     return slim
 
 
-def _build_split_match_response(full_payload: Dict[str, Any], view: str) -> Dict[str, Any]:
+def _build_split_match_response(full_payload: Dict[str, Any], view: str, include_commentary: bool = False) -> Dict[str, Any]:
     view_mode = (view or "full").lower()
+    if not include_commentary and view_mode in ("full", "live"):
+        full_payload = _redact_match_detail_for_public(full_payload)
     if view_mode == "live":
         raw_match = full_payload.get("match") or {}
         live_match = {k: v for k, v in raw_match.items() if k not in _LIVE_STRIPPED_MATCH_KEYS}
@@ -1941,22 +2035,36 @@ def _build_split_match_response(full_payload: Dict[str, Any], view: str) -> Dict
 
 
 @app.get("/api/matches/{match_id}/live")
-async def get_match_live_detail(match_id: str):
-    return await get_match_detail(match_id, view="live")
+async def get_match_live_detail(
+    match_id: str,
+    x_admin_auth: Optional[str] = Header(default=None),
+    authorization: Optional[str] = Header(default=None),
+):
+    return await get_match_detail(match_id, view="live", x_admin_auth=x_admin_auth, authorization=authorization)
 
 
 @app.get("/api/matches/{match_id}/static")
-async def get_match_static_detail(match_id: str):
-    return await get_match_detail(match_id, view="static")
+async def get_match_static_detail(
+    match_id: str,
+    x_admin_auth: Optional[str] = Header(default=None),
+    authorization: Optional[str] = Header(default=None),
+):
+    return await get_match_detail(match_id, view="static", x_admin_auth=x_admin_auth, authorization=authorization)
 
 
 @app.get("/api/matches/{match_id}")
-async def get_match_detail(match_id: str, view: str = Query(default="full", pattern="^(full|live|static)$")):
+async def get_match_detail(
+    match_id: str,
+    view: str = Query(default="full", pattern="^(full|live|static)$"),
+    x_admin_auth: Optional[str] = Header(default=None),
+    authorization: Optional[str] = Header(default=None),
+):
+    is_admin_req = _is_valid_admin_token(_extract_admin_token(x_admin_auth, authorization))
     view_mode = (view or "full").lower()
     full_cache_key = f"match:{match_id}:full"
     cached_full = _get_cached_response(full_cache_key, ttl_seconds=120.0 if view_mode == "static" else 10.0)
     if cached_full is not None:
-        return _build_split_match_response(cached_full, view_mode)
+        return _build_split_match_response(cached_full, view_mode, include_commentary=is_admin_req)
 
     conn = await get_db()
     try:
@@ -3236,7 +3344,7 @@ async def get_match_detail(match_id: str, view: str = Query(default="full", patt
             }
         }
         _set_cached_response(full_cache_key, full_payload)
-        return _build_split_match_response(full_payload, view_mode)
+        return _build_split_match_response(full_payload, view_mode, include_commentary=is_admin_req)
     finally:
         await conn.close()
 
@@ -3701,7 +3809,13 @@ async def update_match_weather(match_id: str, req: WeatherUpdateRequest):
         await conn.close()
 
 @app.get("/api/live-score")
-async def get_live_cricket_score(score: Optional[str] = None, id: Optional[str] = None, text: Optional[bool] = False):
+async def get_live_cricket_score(
+    score: Optional[str] = None,
+    id: Optional[str] = None,
+    text: Optional[bool] = False,
+    x_admin_auth: Optional[str] = Header(default=None),
+    authorization: Optional[str] = Header(default=None),
+):
     """
     Live Cricket Score API (BeautifulSoup + Cricbuzz scraper).
     Matches open-source mskian/live-cricket-score-api specification.
@@ -3709,6 +3823,7 @@ async def get_live_cricket_score(score: Optional[str] = None, id: Optional[str] 
     - JSON: /api/live-score?score=150294
     - Tree: /api/live-score?score=150294&text=true
     """
+    is_admin_req = _is_valid_admin_token(_extract_admin_token(x_admin_auth, authorization))
     match_query = score or id or "173060"
     data = await ingestion_manager.cricbuzz_api.get_live_score(match_query)
     detected_format = ingestion_manager.cricbuzz_api.detect_match_format(
@@ -3717,6 +3832,9 @@ async def get_live_cricket_score(score: Optional[str] = None, id: Optional[str] 
         commentary=data.get("commentary", "")
     )
     data["format"] = detected_format
+    if not is_admin_req and isinstance(data, dict):
+        data = dict(data)
+        data["commentary"] = None
     if text:
         tree_view = ingestion_manager.cricbuzz_api.format_tree_view(data)
         return PlainTextResponse(content=tree_view, media_type="text/plain; charset=utf-8")

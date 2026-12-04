@@ -66,9 +66,7 @@ CREATE TABLE IF NOT EXISTS player_aliases (
     country TEXT,
     FOREIGN KEY(cricsheet_id) REFERENCES players(id)
 );
-
-CREATE UNIQUE INDEX IF NOT EXISTS idx_player_aliases_unique
-    ON player_aliases(cricsheet_id, LOWER(alias));
+-- Note: idx_player_aliases_unique is created in db.init_db() AFTER legacy duplicate cleanup.
 
 CREATE TABLE IF NOT EXISTS matches (
     id TEXT PRIMARY KEY,
@@ -194,9 +192,7 @@ CREATE TABLE IF NOT EXISTS match_squads (
     FOREIGN KEY(match_id) REFERENCES matches(id),
     FOREIGN KEY(player_id) REFERENCES players(id)
 );
-
-CREATE UNIQUE INDEX IF NOT EXISTS idx_match_squads_match_player
-    ON match_squads(match_id, player_id);
+-- Note: idx_match_squads_match_player is created in db.init_db() AFTER legacy duplicate cleanup.
 
 CREATE TABLE IF NOT EXISTS model_learning_logs (
     id INTEGER PRIMARY KEY AUTOINCREMENT,

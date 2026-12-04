@@ -73,6 +73,131 @@ class TestBatch1InfraAndSecurity(unittest.TestCase):
                     conn.close()
                 db_mod.DB_PATH = orig_path
 
+    def test_init_db_deduplicates_legacy_duplicates_without_integrity_error(self):
+        """Reproduces Render startup failure where existing DB already had duplicate player_aliases & match_squads."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            legacy_db = os.path.join(tmpdir, "legacy.db")
+            orig_path = db_mod.DB_PATH
+            db_mod.DB_PATH = legacy_db
+            conn = None
+            try:
+                # Create legacy tables with duplicate rows BEFORE unique indexes exist
+                conn = sqlite3.connect(legacy_db)
+                conn.executescript("""
+                    CREATE TABLE player_aliases (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        cricsheet_id TEXT NOT NULL,
+                        alias TEXT NOT NULL,
+                        country TEXT
+                    );
+                    INSERT INTO player_aliases (cricsheet_id, alias, country) VALUES
+                        ('p_vk', 'Virat Kohli', 'IND'),
+                        ('p_vk', 'virat kohli', 'IND'),
+                        ('p_vk', 'VIRAT KOHLI', 'IND');
+                    CREATE TABLE match_squads (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        match_id TEXT NOT NULL,
+                        team_id TEXT NOT NULL,
+                        player_id TEXT NOT NULL,
+                        is_in_squad INTEGER NOT NULL DEFAULT 1,
+                        is_probable_xi INTEGER NOT NULL DEFAULT 0,
+                        is_confirmed_xi INTEGER NOT NULL DEFAULT 0
+                    );
+                    INSERT INTO match_squads (match_id, team_id, player_id, is_confirmed_xi) VALUES
+                        ('m_dup', 'IND', 'p_vk', 0),
+                        ('m_dup', 'IND', 'p_vk', 1);
+                """)
+                conn.commit()
+                conn.close()
+                conn = None
+
+                # init_db() must NOT raise sqlite3.IntegrityError on legacy duplicates
+                asyncio.run(db_mod.init_db())
+
+                conn = sqlite3.connect(legacy_db)
+                cur = conn.cursor()
+                cur.execute("SELECT COUNT(*) FROM player_aliases WHERE cricsheet_id = 'p_vk'")
+                self.assertEqual(cur.fetchone()[0], 1)
+                cur.execute("SELECT COUNT(*), MAX(is_confirmed_xi) FROM match_squads WHERE match_id = 'm_dup' AND player_id = 'p_vk'")
+                row = cur.fetchone()
+                self.assertEqual(row[0], 1)
+                self.assertEqual(row[1], 1)
+            finally:
+                if conn is not None:
+                    conn.close()
+                db_mod.DB_PATH = orig_path
+
+    def test_public_api_hides_live_commentary_while_admin_receives_it(self):
+        from backend.main import _redact_match_detail_for_public, _sanitize_event_text_for_public
+
+        sample = {
+            "view": "full",
+            "match": {
+                "id": "m_comm_test",
+                "state": "LIVE_BALL_BY_BALL",
+                "last_event_description": "14.2 Starc to Kohli, FOUR, driven crisply through covers",
+                "pitch_report": "Dry turning deck with rough outside off",
+            },
+            "deliveries": [
+                {
+                    "id": 1,
+                    "innings": 1,
+                    "over": 14,
+                    "ball": 2,
+                    "score_after": 112,
+                    "wickets_after": 2,
+                    "p_team_a_after": 61.5,
+                    "wpa": 2.4,
+                    "commentary": "Starc to Kohli, FOUR, driven crisply through covers",
+                }
+            ],
+            "live_pitch_evaluation": {
+                "classified_pitch_type": "dusty",
+                "seam_index": 3.2,
+                "turn_index": 8.1,
+                "bounce_index": 5.0,
+                "nlp_detected_keywords": ["gripping", "sharp turn"],
+                "pitch_report_excerpt": "Ball gripping and turning sharply",
+                "approaches": {
+                    "approach_1_telemetry": {"classified": "dusty"},
+                    "approach_2_nlp": {"classified": "dusty"},
+                    "approach_3_bayesian": {"classified": "dusty"},
+                },
+            },
+            "weather_report": {
+                "dew_intelligence": {
+                    "dew_detected": True,
+                    "diagnostic_evidence": ["RH 84%", "Commentary NLP: wet ball towel mention"],
+                }
+            },
+            "nlp_intelligence": {"overall_summary": "raw commentary parsed"},
+        }
+
+        redacted = _redact_match_detail_for_public(sample)
+        # Raw commentary is stripped for public users
+        self.assertIsNone(redacted["match"]["last_event_description"])
+        self.assertNotIn("pitch_report", redacted["match"])
+        self.assertIsNone(redacted["deliveries"][0]["commentary"])
+        self.assertEqual(redacted["live_pitch_evaluation"]["nlp_detected_keywords"], [])
+        self.assertIsNone(redacted["live_pitch_evaluation"]["pitch_report_excerpt"])
+        self.assertNotIn("approach_2_nlp", redacted["live_pitch_evaluation"]["approaches"])
+        self.assertIsNone(redacted["nlp_intelligence"])
+        self.assertEqual(redacted["weather_report"]["dew_intelligence"]["diagnostic_evidence"], ["RH 84%"])
+        # Calculated numeric outputs remain completely intact for users
+        self.assertEqual(redacted["deliveries"][0]["score_after"], 112)
+        self.assertEqual(redacted["deliveries"][0]["wpa"], 2.4)
+        self.assertEqual(redacted["live_pitch_evaluation"]["turn_index"], 8.1)
+        # Official result strings are still allowed through
+        self.assertEqual(_sanitize_event_text_for_public("India won by 5 wickets"), "India won by 5 wickets")
+        # Original cached payload was NOT mutated
+        self.assertIsNotNone(sample["deliveries"][0]["commentary"])
+
+        # Admin request bypasses public cache control header
+        client = TestClient(app)
+        r_admin = client.get("/api/matches", headers={"X-Admin-Auth": ADMIN_AUTH_TOKEN})
+        self.assertEqual(r_admin.status_code, 200)
+        self.assertIn("no-store", r_admin.headers.get("cache-control", ""))
+
     def test_admin_verify_and_force_guards(self):
         client = TestClient(app)
 

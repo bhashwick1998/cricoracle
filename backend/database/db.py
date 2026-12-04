@@ -108,6 +108,8 @@ async def init_db():
         await add_col("match_squads", "is_concussion_sub", "INTEGER DEFAULT 0")
         await add_col("match_squads", "sub_status", "TEXT DEFAULT NULL")
         await add_col("match_squads", "replaced_by_player_id", "TEXT DEFAULT NULL")
+        await add_col("match_squads", "batting_order", "INTEGER DEFAULT 99")
+        await add_col("match_squads", "pitch_fit_rating", "REAL DEFAULT 50.0")
         await add_col("match_squads", "current_match_runs", "INTEGER DEFAULT 0")
         await add_col("match_squads", "balls_faced", "INTEGER DEFAULT 0")
         await add_col("match_squads", "fours", "INTEGER DEFAULT 0")
@@ -146,8 +148,8 @@ async def init_db():
         # Deduplicate legacy bloated player_aliases rows and prevent future duplicates
         await conn.execute("""
             DELETE FROM player_aliases
-            WHERE id NOT IN (
-                SELECT MIN(id) FROM player_aliases GROUP BY cricsheet_id, LOWER(alias)
+            WHERE rowid NOT IN (
+                SELECT MIN(rowid) FROM player_aliases GROUP BY cricsheet_id, LOWER(COALESCE(alias, ''))
             )
         """)
         await conn.execute("""
