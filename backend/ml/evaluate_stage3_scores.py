@@ -36,6 +36,7 @@ from backend.engine.stage3_ground_pitch_model import (
     CALIBRATED_PRIORS_PATH,
     CANONICAL_PITCHES,
     TEAM_NAME_TO_CODE,
+    classify_cricket_region,
     compute_stage3_xi_score_features,
     infer_host_country_code,
     invalidate_stage3_priors_cache,
@@ -82,6 +83,7 @@ FRANCHISE_T20_ZIPS: List[Tuple[str, str]] = [
 _CALIBRATION_CFG: Dict[str, Dict[str, Any]] = {
     "ODI": {
         "half_life": 900.0,
+        "venue_half_life": 500.0,
         "overall_default": 268.0,
         "lam_t": 28.0,
         "lam_v": 8.0,
@@ -94,6 +96,7 @@ _CALIBRATION_CFG: Dict[str, Dict[str, Any]] = {
     },
     "T20I": {
         "half_life": 420.0,
+        "venue_half_life": 300.0,
         "overall_default": 168.0,
         "lam_t": 8.0,
         "lam_v": 4.0,
@@ -106,6 +109,7 @@ _CALIBRATION_CFG: Dict[str, Dict[str, Any]] = {
     },
     "TEST": {
         "half_life": 1100.0,
+        "venue_half_life": 720.0,
         "overall_default": 318.0,
         "lam_t": 20.0,
         "lam_v": 8.0,
@@ -395,14 +399,17 @@ def _recency_weight(dt_str: str, ref_dt_str: str, half_life_days: float = 900.0)
 
 
 def build_empirical_priors_from_train_rows(fmt: str, train_rows: List[Dict[str, Any]]) -> Dict[str, Any]:
-    """Builds recency-weighted ground/pitch, mixed-effects team/venue/home, and player priors strictly from `train_rows`."""
+    """Builds recency-weighted ground/pitch, mixed-effects team/venue/home, regional away-bowling, and player priors strictly from `train_rows`."""
     cfg = _CALIBRATION_CFG[fmt]
     half_life = cfg["half_life"]
+    venue_half_life = cfg.get("venue_half_life", half_life)
     ref_date = max((r["date"] for r in train_rows), default="2024-12-31")
     w_all = [_recency_weight(r["date"], ref_date, half_life_days=half_life) for r in train_rows]
+    w_venue = [_recency_weight(r["date"], ref_date, half_life_days=venue_half_life) for r in train_rows]
     w_arr = np.array(w_all, dtype=float)
+    w_v_arr = np.array(w_venue, dtype=float)
     ys = np.array([r["actual_score"] for r in train_rows], dtype=float)
-    overall_mean = float(np.average(ys, weights=w_arr)) if len(ys) > 0 else cfg["overall_default"]
+    overall_mean = float(np.average(ys, weights=w_v_arr)) if len(ys) > 0 else cfg["overall_default"]
 
     by_pitch: Dict[str, List[Tuple[int, float]]] = defaultdict(list)
     by_venue: Dict[str, List[Tuple[int, float]]] = defaultdict(list)
@@ -418,19 +425,19 @@ def build_empirical_priors_from_train_rows(fmt: str, train_rows: List[Dict[str, 
     p_bowl_stats: Dict[str, List[float]] = defaultdict(lambda: [0.0, 0.0, 0.0])
     p_bowl_pitch: Dict[str, Dict[str, List[float]]] = defaultdict(lambda: defaultdict(lambda: [0.0, 0.0, 0.0]))
 
-    for r, wt in zip(train_rows, w_all):
+    for r, wt, wt_v in zip(train_rows, w_all, w_venue):
         pt = r["pitch_type"]
         sc = r["actual_score"]
-        by_pitch[pt].append((sc, wt))
+        by_pitch[pt].append((sc, wt_v))
         if r["venue_key"]:
-            by_venue[r["venue_key"]].append((sc, wt))
-            by_venue_pitch[r["venue_key"]][pt].append((sc, wt))
+            by_venue[r["venue_key"]].append((sc, wt_v))
+            by_venue_pitch[r["venue_key"]][pt].append((sc, wt_v))
         if r["city_key"]:
-            by_city[r["city_key"]].append((sc, wt))
-            by_city_pitch[r["city_key"]][pt].append((sc, wt))
+            by_city[r["city_key"]].append((sc, wt_v))
+            by_city_pitch[r["city_key"]][pt].append((sc, wt_v))
         hc = infer_host_country_code(r["venue_key"], r["city_key"], r["venue"])
         if hc:
-            by_host[hc].append((float(sc), wt))
+            by_host[hc].append((float(sc), wt_v))
         mo = r["date"][5:7]
         if len(mo) == 2:
             by_month[mo].append((float(sc), wt))
@@ -454,7 +461,7 @@ def build_empirical_priors_from_train_rows(fmt: str, train_rows: List[Dict[str, 
             return default_val
         return sum(v * w for v, w in pairs) / ws
 
-    tot_w = max(1e-6, sum(w_all))
+    tot_w = max(1e-6, sum(w_venue))
     global_pitch_pars = {pt: round(_wmean(by_pitch[pt], overall_mean), 2) for pt in CANONICAL_PITCHES}
     global_pitch_probs = {pt: round(sum(w for _, w in by_pitch[pt]) / tot_w, 4) for pt in CANONICAL_PITCHES}
 
@@ -486,6 +493,28 @@ def build_empirical_priors_from_train_rows(fmt: str, train_rows: List[Dict[str, 
     me_bowl = {c: round(float(beta[nb + i]), 3) for i, c in enumerate(bowl_teams)}
     me_venue = {v: round(float(beta[nb + nbw + i]), 3) for i, v in enumerate(venues_list)}
     me_home = {"bat_home": round(float(beta[-2]), 3), "bowl_home": round(float(beta[-1]), 3)}
+
+    # Regional Away/Home Bowling Residuals (SENA vs SUBCONTINENT vs OTHER):
+    # Corrects home-skewed bowling ratings (e.g. Subcontinent attacks bowling in SENA and vice versa).
+    bowl_reg_pairs: Dict[str, Dict[str, List[Tuple[float, float]]]] = defaultdict(lambda: defaultdict(list))
+    for r, wt in zip(train_rows, w_all):
+        hc = infer_host_country_code(r["venue_key"], r["city_key"], r["venue"])
+        if not hc:
+            continue
+        reg = classify_cricket_region(hc)
+        h_d = (me_home["bat_home"] if r["bat_code"] == hc else 0.0) + (me_home["bowl_home"] if r["bowl_code"] == hc else 0.0)
+        pred_me = overall_mean + me_bat.get(r["bat_code"], 0.0) + me_bowl.get(r["bowl_code"], 0.0) + me_venue.get(r["venue_key"], 0.0) + h_d
+        bowl_reg_pairs[r["bowl_code"]][reg].append((float(r["actual_score"]) - pred_me, wt))
+    k_reg = 10.0
+    cap_reg = 24.0 if fmt == "ODI" else (14.0 if fmt == "T20I" else 35.0)
+    me_bowl_region: Dict[str, Dict[str, float]] = {}
+    for bw_c, rmap in bowl_reg_pairs.items():
+        me_bowl_region[bw_c] = {}
+        for reg, prs in rmap.items():
+            sw = sum(w for _, w in prs)
+            if sw > 0.0:
+                shrunk_r = (sw / (sw + k_reg)) * _wmean(prs, 0.0)
+                me_bowl_region[bw_c][reg] = round(max(-cap_reg, min(cap_reg, shrunk_r)), 3)
 
     for r, wt in zip(train_rows, w_all):
         pt = r["pitch_type"]
@@ -677,6 +706,7 @@ def build_empirical_priors_from_train_rows(fmt: str, train_rows: List[Dict[str, 
         "month_means": month_means,
         "me_bat": me_bat,
         "me_bowl": me_bowl,
+        "me_bowl_region": me_bowl_region,
         "me_venue": me_venue,
         "me_home": me_home,
         "country_bat_pitch_residuals": shrunk_bat_pitch,
@@ -939,6 +969,7 @@ def fit_ridge_stage3_model(
     fmt: str,
     train_rows: List[Dict[str, Any]],
     l2_alpha: float = 250.0,
+    extra_priors: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """
     Fits softmax-convex, sign-constrained, recency-weighted Ridge weights using 5-fold out-of-fold priors
@@ -961,7 +992,8 @@ def fit_ridge_stage3_model(
     for f_id in range(n_folds):
         sub_train = [train_rows[i] for i in range(n) if fold_idx[i] != f_id]
         sub_val = [train_rows[i] for i in range(n) if fold_idx[i] == f_id]
-        fold_priors = {fmt: build_empirical_priors_from_train_rows(fmt, sub_train)}
+        fold_priors = dict(extra_priors or {})
+        fold_priors[fmt] = build_empirical_priors_from_train_rows(fmt, sub_train)
         for r in sub_val:
             feat = compute_stage3_xi_score_features(
                 fmt=fmt,
@@ -1038,14 +1070,14 @@ def fit_ridge_stage3_model(
     preds = inter + X_base @ w_base + X_adj_centered @ w_adj
     resid_std = float(np.sqrt(np.average((y - preds) ** 2, weights=sample_w)))
 
-    # Era-drift debiaser from the final 300-day OOF training tail (fixes recent scoring inflation cleanly)
+    # Era-drift debiaser from the recent OOF training tail (corrects modern 2022-2026 scoring inflation cleanly)
     tail_pairs = [
-        (float(y[i] - preds[i]), _recency_weight(d_list[i], ref_date, half_life_days=240.0))
+        (float(y[i] - preds[i]), _recency_weight(d_list[i], ref_date, half_life_days=365.0))
         for i in range(len(y))
     ]
     t_ws = sum(w for _, w in tail_pairs)
-    raw_era_shift = sum(r_v * w for r_v, w in tail_pairs) / max(1e-6, t_ws + 28.0)
-    max_shift = 7.0 if fmt == "T20I" else (6.0 if fmt == "ODI" else 14.0)
+    raw_era_shift = sum(r_v * w for r_v, w in tail_pairs) / max(1e-6, t_ws + 12.0)
+    max_shift = 10.0 if fmt == "T20I" else (12.0 if fmt == "ODI" else 18.0)
     # Only correct secular upward scoring drift; avoid fitting short-term dips negatively
     era_shift = round(max(0.0, min(max_shift, raw_era_shift)), 2)
 
@@ -1452,7 +1484,9 @@ def run_calibration_and_evaluation(
     }
     eval_report: Dict[str, Any] = {"min_date": min_date, "split_date": split_date, "formats": {}}
 
-    for fmt, zname in [("ODI", "odis_male_json.zip"), ("T20I", "t20s_male_json.zip"), ("TEST", "tests_male_json.zip")]:
+    # Build T20I first (with franchise T20 translations) so strictly pre-cutoff T20I priors
+    # can serve as zero-leakage cross-format priors for emerging ODI/TEST players.
+    for fmt, zname in [("T20I", "t20s_male_json.zip"), ("ODI", "odis_male_json.zip"), ("TEST", "tests_male_json.zip")]:
         zpath = zip_root / zname
         if not zpath.exists():
             continue
@@ -1461,18 +1495,19 @@ def run_calibration_and_evaluation(
         test_rows = [r for r in rows if r["date"] >= split_date]
         post_render_rows = [r for r in test_rows if r["date"] > "2026-10-25"]
 
+        donor_priors = {k: v for k, v in priors_all.items() if k in ("T20I", "ODI", "TEST") and k != fmt}
         fmt_priors = build_empirical_priors_from_train_rows(fmt, train_rows)
-        score_model = fit_ridge_stage3_model(fmt, train_rows, l2_alpha=250.0)
+        if fmt == "T20I":
+            merge_franchise_t20_priors(fmt_priors, split_date=split_date, min_date=min_date, zip_dir=str(zip_root))
+        score_model = fit_ridge_stage3_model(fmt, train_rows, l2_alpha=250.0, extra_priors=donor_priors)
         fmt_priors["score_model"] = score_model
         chron_win = _fit_stage3_full_chronological_win_priors(zpath, fmt, split_date=split_date, min_date=min_date)
         fmt_priors.update(chron_win)
-        if fmt == "T20I":
-            merge_franchise_t20_priors(fmt_priors, split_date=split_date, min_date=min_date, zip_dir=str(zip_root))
         for _tmp_k in ("_raw_bat", "_raw_bowl", "_raw_mu"):
             fmt_priors.pop(_tmp_k, None)
         priors_all[fmt] = fmt_priors
 
-        single_prior = {fmt: fmt_priors}
+        single_prior = {**donor_priors, fmt: fmt_priors}
         actuals = [r["actual_score"] for r in test_rows]
         fmt_mean = int(round(fmt_priors["overall_mean"]))
 

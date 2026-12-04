@@ -219,10 +219,47 @@ def _save_duels_cache(cache: Dict[str, Any]):
     except Exception as exc:
         logger.warning("Failed preparing duels cache dir %s: %s", DATA_DIR, exc)
 
+_BRIDGE_COUNTRY_MAP = {
+    "ind": "IND", "india": "IND",
+    "aus": "AUS", "australia": "AUS",
+    "eng": "ENG", "england": "ENG",
+    "sa": "SA", "rsa": "SA", "south africa": "SA",
+    "nz": "NZ", "new zealand": "NZ",
+    "pak": "PAK", "pakistan": "PAK",
+    "sl": "SL", "sri lanka": "SL",
+    "wi": "WI", "west indies": "WI",
+    "ban": "BAN", "bangladesh": "BAN",
+    "afg": "AFG", "afghanistan": "AFG",
+    "zim": "ZIM", "zimbabwe": "ZIM",
+    "ire": "IRE", "ireland": "IRE",
+    "ned": "NED", "netherlands": "NED",
+    "sco": "SCO", "scotland": "SCO",
+    "nam": "NAM", "namibia": "NAM",
+    "nep": "NEP", "nepal": "NEP",
+    "usa": "USA", "united states": "USA",
+    "uae": "UAE", "united arab emirates": "UAE",
+    "oma": "OMA", "oman": "OMA",
+    "can": "CAN", "canada": "CAN",
+}
+
+
+def _norm_country_code_bridge(val: Optional[str]) -> Optional[str]:
+    if not val:
+        return None
+    low = str(val).strip().lower()
+    if low in _BRIDGE_COUNTRY_MAP:
+        return _BRIDGE_COUNTRY_MAP[low]
+    for name_k, code in _BRIDGE_COUNTRY_MAP.items():
+        if len(name_k) > 3 and name_k in low:
+            return code
+    return low.upper()
+
+
 def resolve_render_player_id(player_name_or_id: str, team_country: Optional[str] = None) -> Optional[str]:
     """
     Resolves local player names/IDs to Render.com unique player IDs.
-    Checks curated aliases first, then fuzzy candidate lookup.
+    Checks curated aliases first, then exact/surname + country-normalized lookup
+    (handling both ISO codes like 'SA'/'NZ'/'SL'/'WI' and full names like 'South Africa').
     """
     if not player_name_or_id:
         return None
@@ -241,15 +278,34 @@ def resolve_render_player_id(player_name_or_id: str, team_country: Optional[str]
     if clean_k in lookup:
         return lookup[clean_k]['id']
 
-    # Substring search
-    tokens = [t for t in re.split(r'[\s_]+', clean_k) if len(t) > 2 and t not in ['mendis', 'khan', 'sharma', 'singh', 'ahmed', 'ali']]
+    # Substring / surname search with normalized country & first-initial preference
+    req_cc = _norm_country_code_bridge(team_country)
+    raw_tokens = [t for t in re.split(r'[\s_\-]+', clean_k) if t]
+    first_init = raw_tokens[0][0] if len(raw_tokens) >= 2 and raw_tokens[0] else ""
+    tokens = [t for t in raw_tokens if len(t) > 2 and t not in ['mendis', 'khan', 'sharma', 'singh', 'ahmed', 'ali']]
     if tokens:
         last_t = tokens[-1]
+        best_id: Optional[str] = None
+        best_score = -1
         for name_key, v in lookup.items():
-            if last_t in name_key:
-                if team_country and v.get('country') and team_country.lower() not in v['country'].lower():
-                    continue
-                return v['id']
+            if last_t not in name_key:
+                continue
+            cand_cc = _norm_country_code_bridge(v.get('country'))
+            if req_cc and cand_cc and req_cc != cand_cc:
+                continue
+            sc = 1
+            nk_tokens = [t for t in re.split(r'[\s_\-]+', name_key) if t]
+            if nk_tokens and nk_tokens[-1] == last_t:
+                sc += 3
+            if first_init and nk_tokens and nk_tokens[0].startswith(first_init):
+                sc += 4
+            if len(raw_tokens) >= 2 and raw_tokens[0] in nk_tokens:
+                sc += 3
+            if sc > best_score:
+                best_score = sc
+                best_id = v['id']
+        if best_id:
+            return best_id
 
     return None
 

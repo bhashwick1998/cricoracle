@@ -260,6 +260,73 @@ def infer_host_country_code(venue_key: str, city_key: str, venue_raw: Optional[s
     return ""
 
 
+SENA_COUNTRIES = {"AUS", "ENG", "NZ", "SA"}
+SUBCONTINENT_COUNTRIES = {"IND", "PAK", "SL", "BAN", "AFG", "UAE", "OMA", "NEP"}
+
+
+def classify_cricket_region(country_code: Optional[str]) -> str:
+    """Classifies host country into SENA, SUBCONTINENT, or OTHER for regional away-bowling priors."""
+    cc = normalize_team_code(country_code) if country_code else ""
+    if cc in SENA_COUNTRIES:
+        return "SENA"
+    if cc in SUBCONTINENT_COUNTRIES:
+        return "SUBCONTINENT"
+    return "OTHER"
+
+
+_CROSS_FORMAT_DONOR: Dict[str, Tuple[str, str, float, float, float, float]] = {
+    # target_fmt: (donor_fmt_key, donor_render_fmt, sr_mult, avg_mult, econ_mult, wkt_mult)
+    "ODI": ("T20I", "t20", 0.68, 1.15, 0.69, 0.90),
+    "T20I": ("ODI", "odi", 1.40, 0.78, 1.42, 1.05),
+    "TEST": ("ODI", "odi", 0.62, 0.95, 0.62, 0.85),
+}
+
+
+def _resolve_cross_format_prior(
+    player: Dict[str, Any],
+    fmt_key: str,
+    all_priors: Dict[str, Any],
+    xf_players_cache: Dict[str, Any],
+    is_bowler: bool,
+) -> Optional[Dict[str, float]]:
+    """
+    Translates a player's established T20I/franchise (or ODI) record into an Empirical Bayes prior
+    for emerging players with sparse (<180 balls) history in the target format.
+    """
+    spec = _CROSS_FORMAT_DONOR.get(fmt_key)
+    if not spec:
+        return None
+    donor_fmt, donor_rfmt, sr_m, avg_m, econ_m, wkt_m = spec
+    donor_priors = all_priors.get(donor_fmt) or {}
+    adapt_key = "player_bowl_adapt" if is_bowler else "player_bat_adapt"
+    donor_map = donor_priors.get(adapt_key, {})
+    if not donor_map:
+        return None
+    pid_xf = _resolve_stage3_player_prior_id(player, donor_rfmt, xf_players_cache, donor_map)
+    rec = donor_map.get(pid_xf)
+    if not rec or float(rec.get("balls") or 0.0) < 24.0:
+        return None
+    balls_xf = float(rec["balls"])
+    if not is_bowler:
+        if rec.get("sr") is None or rec.get("avg") is None:
+            return None
+        sr_lo, sr_hi = (35.0, 82.0) if fmt_key == "TEST" else ((65.0, 128.0) if fmt_key == "ODI" else (95.0, 165.0))
+        av_lo, av_hi = (15.0, 62.0) if fmt_key != "T20I" else (12.0, 48.0)
+        return {
+            "balls": balls_xf,
+            "sr": float(max(sr_lo, min(sr_hi, float(rec["sr"]) * sr_m))),
+            "avg": float(max(av_lo, min(av_hi, float(rec["avg"]) * avg_m))),
+        }
+    if rec.get("econ") is None:
+        return None
+    ec_lo, ec_hi = (2.4, 4.8) if fmt_key == "TEST" else ((3.8, 7.6) if fmt_key == "ODI" else (5.5, 11.0))
+    return {
+        "balls": balls_xf,
+        "econ": float(max(ec_lo, min(ec_hi, float(rec["econ"]) * econ_m))),
+        "wkt_rate": float(max(0.25, min(2.5, float(rec.get("wkt_rate") or 0.85) * wkt_m))),
+    }
+
+
 def _get_aligned_players_cache(render_fmt: str) -> Dict[str, Any]:
     """
     Centers Render batting/bowling sub-attribute vectors onto a common 55.0 cohort baseline
@@ -585,8 +652,11 @@ def _build_render_backed_attrs(
     bench_sr: float = 105.0,
     bench_econ: float = 6.5,
     is_bowler_slot: bool = False,
+    xf_players_cache: Optional[Dict[str, Any]] = None,
+    xf_fmt: Optional[str] = None,
+    xf_prior: Optional[Dict[str, float]] = None,
 ) -> Dict[str, Any]:
-    """Resolves 22 attributes & power vectors from aligned Render snapshots, falling back to Cricsheet EB stats or team priors."""
+    """Resolves 22 attributes & power vectors from aligned Render snapshots, falling back to Cricsheet EB / cross-format stats or team priors."""
     rec = _resolve_render_player_record(player, fmt, players_cache)
     if rec:
         role_raw = str(rec.get("player_role") or player.get("role") or "BATTER").upper()
@@ -632,11 +702,59 @@ def _build_render_backed_attrs(
             "role": rec.get("player_role") or player.get("role") or "BATTER",
         }
 
-    if career_rec and float(career_rec.get("balls") or 0.0) > 0:
-        wb = float(career_rec["balls"]) / (float(career_rec["balls"]) + 90.0)
-        if not is_bowler_slot and career_rec.get("avg") is not None:
-            p_av = wb * min(75.0, float(career_rec["avg"])) + (1.0 - wb) * bench_avg
-            p_sr = wb * float(career_rec.get("sr", bench_sr)) + (1.0 - wb) * bench_sr
+    # Emerging player cross-format Render cache transfer (e.g. T20 star debuting in ODI)
+    xf_rec = _resolve_render_player_record(player, xf_fmt, xf_players_cache) if (xf_players_cache and xf_fmt) else None
+    if xf_rec:
+        if not is_bowler_slot and xf_rec.get("bat_score") is not None:
+            raw_xf_bat = float(xf_rec["bat_score"])
+            # Shrink cross-format power gently toward team-conditioned baseline so talent shines without over-extrapolating
+            base_bat = max(42.0, min(68.0, 55.0 + team_offset * 0.25))
+            blended_bat = round(max(28.0, min(88.0, 0.58 * raw_xf_bat + 0.42 * base_bat)), 2)
+            return {
+                "player_id": xf_rec.get("id") or player.get("cricsheet_id") or player.get("id"),
+                "name": xf_rec.get("name") or player.get("name"),
+                "bat_score": blended_bat,
+                "bowl_score": float(xf_rec.get("bowl_score") or 38.0),
+                "b_power": blended_bat,
+                "bw_power": 35.0,
+                "bowling_style": xf_rec.get("bowling_style") or player.get("bowling_style") or "RF",
+                "batting_style": xf_rec.get("batting_style") or player.get("batting_hand") or "right",
+                "role": xf_rec.get("player_role") or player.get("role") or "BATTER",
+            }
+        if is_bowler_slot and xf_rec.get("bowl_score") is not None:
+            raw_xf_bw = float(xf_rec["bowl_score"])
+            base_bw = max(42.0, min(68.0, 55.0 - team_offset * 0.25))
+            blended_bw = round(max(30.0, min(88.0, 0.58 * raw_xf_bw + 0.42 * base_bw)), 2)
+            return {
+                "player_id": xf_rec.get("id") or player.get("cricsheet_id") or player.get("id"),
+                "name": xf_rec.get("name") or player.get("name"),
+                "bat_score": 35.0,
+                "bowl_score": blended_bw,
+                "b_power": 35.0,
+                "bw_power": blended_bw,
+                "bowling_style": xf_rec.get("bowling_style") or player.get("bowling_style") or "RF",
+                "batting_style": xf_rec.get("batting_style") or player.get("batting_hand") or "right",
+                "role": xf_rec.get("player_role") or player.get("role") or "BOWLER",
+            }
+
+    # Build effective prior (blending team bench with cross-format Cricsheet/franchise stats for emerging players)
+    eff_prior_avg = bench_avg
+    eff_prior_sr = bench_sr
+    eff_prior_econ = bench_econ
+    if xf_prior and float(xf_prior.get("balls") or 0.0) >= 24.0:
+        w_xf = 0.55 * (float(xf_prior["balls"]) / (float(xf_prior["balls"]) + 90.0))
+        if not is_bowler_slot and xf_prior.get("avg") is not None and xf_prior.get("sr") is not None:
+            eff_prior_avg = w_xf * float(xf_prior["avg"]) + (1.0 - w_xf) * bench_avg
+            eff_prior_sr = w_xf * float(xf_prior["sr"]) + (1.0 - w_xf) * bench_sr
+        elif is_bowler_slot and xf_prior.get("econ") is not None:
+            eff_prior_econ = w_xf * float(xf_prior["econ"]) + (1.0 - w_xf) * bench_econ
+
+    if (career_rec and float(career_rec.get("balls") or 0.0) > 0) or (xf_prior and float(xf_prior.get("balls") or 0.0) >= 24.0):
+        c_balls = float(career_rec.get("balls") or 0.0) if career_rec else 0.0
+        wb = c_balls / (c_balls + 90.0)
+        if not is_bowler_slot and ((career_rec and career_rec.get("avg") is not None) or (xf_prior and xf_prior.get("avg") is not None)):
+            p_av = wb * min(75.0, float(career_rec["avg"])) + (1.0 - wb) * eff_prior_avg if (career_rec and career_rec.get("avg") is not None) else eff_prior_avg
+            p_sr = wb * float(career_rec.get("sr", eff_prior_sr)) + (1.0 - wb) * eff_prior_sr if (career_rec and career_rec.get("sr") is not None) else eff_prior_sr
             sc = max(25.0, min(90.0, 55.0 + (p_av - bench_avg) * 0.9 + (p_sr - bench_sr) * 0.35))
             return {
                 "player_id": player.get("cricsheet_id") or player.get("id"),
@@ -649,8 +767,8 @@ def _build_render_backed_attrs(
                 "batting_style": player.get("batting_hand") or "right",
                 "role": player.get("role") or "BATTER",
             }
-        if is_bowler_slot and career_rec.get("econ") is not None:
-            p_ec = wb * float(career_rec["econ"]) + (1.0 - wb) * bench_econ
+        if is_bowler_slot and ((career_rec and career_rec.get("econ") is not None) or (xf_prior and xf_prior.get("econ") is not None)):
+            p_ec = wb * float(career_rec["econ"]) + (1.0 - wb) * eff_prior_econ if (career_rec and career_rec.get("econ") is not None) else eff_prior_econ
             sc = max(30.0, min(90.0, 55.0 + (bench_econ - p_ec) * 8.0))
             return {
                 "player_id": player.get("cricsheet_id") or player.get("id"),
@@ -736,6 +854,9 @@ def compute_stage3_xi_score_features(
     players_cache = _get_aligned_players_cache(render_fmt)
     adapt_cache = _load_adapt_cache(render_fmt)
     duels_cache = _load_duels_cache()
+    xf_spec = _CROSS_FORMAT_DONOR.get(fmt_key)
+    xf_rfmt = xf_spec[1] if xf_spec else None
+    xf_players_cache = _get_aligned_players_cache(xf_rfmt) if xf_rfmt else {}
 
     bat_code = normalize_team_code(bat_team_id)
     bowl_code = normalize_team_code(bowl_team_id)
@@ -757,10 +878,13 @@ def compute_stage3_xi_score_features(
     p_probs = ground_info["pitch_probs"]
     dom_pitch = ground_info["dominant_pitch"]
     host_code = ground_info.get("host_country_code", "")
+    host_region = classify_cricket_region(host_code)
 
-    # 4. Separated Country Mixed-Effects Ratings + Home Edge + Pitch Adaptability
+    # 4. Separated Country Mixed-Effects Ratings + Regional Away-Bowling Adjustment + Home Edge + Pitch Adaptability
     me_bat = float(fmt_priors.get("me_bat", {}).get(bat_code, 0.0))
-    me_bowl = float(fmt_priors.get("me_bowl", {}).get(bowl_code, 0.0))
+    me_bowl_base = float(fmt_priors.get("me_bowl", {}).get(bowl_code, 0.0))
+    me_bowl_reg_adj = float(fmt_priors.get("me_bowl_region", {}).get(bowl_code, {}).get(host_region, 0.0))
+    me_bowl = me_bowl_base + me_bowl_reg_adj
     me_home = fmt_priors.get("me_home", {})
     bat_is_home = 1.0 if (host_code and bat_code == host_code) else 0.0
     bowl_is_home = 1.0 if (host_code and bowl_code == host_code) else 0.0
@@ -782,6 +906,7 @@ def compute_stage3_xi_score_features(
         emp_bowl_res = sum(p_probs[p] * float(emp_country.get(bowl_code, {}).get(p, 0.0)) for p in CANONICAL_PITCHES)
 
     # 5. Player Pitch Adaptability + Empirical Form across Top-7 Batters & Tail + Top-5 Bowlers
+    #    Uses cross-format (T20I/franchise <-> ODI) talent prior for emerging players (<180 balls).
     train_bat_adapt = fmt_priors.get("player_bat_adapt", {})
     train_bowl_adapt = fmt_priors.get("player_bowl_adapt", {})
 
@@ -807,12 +932,22 @@ def compute_stage3_xi_score_features(
     for idx, p in enumerate(bat_xi[:9]):
         pid_c = _resolve_stage3_player_prior_id(p, render_fmt, players_cache, train_bat_adapt)
         fb_bat = train_bat_adapt.get(pid_c)
-        if fb_bat and fb_bat.get("balls"):
-            wb = float(fb_bat["balls"]) / (float(fb_bat["balls"]) + 90.0)
-            p_sr = wb * float(fb_bat.get("sr", bench_sr)) + (1.0 - wb) * bench_sr
-            p_av = wb * min(75.0, float(fb_bat.get("avg", bench_avg))) + (1.0 - wb) * bench_avg
+        prim_balls_b = float(fb_bat.get("balls") or 0.0) if fb_bat else 0.0
+        xf_bat = (
+            _resolve_cross_format_prior(p, fmt_key, pr, xf_players_cache, is_bowler=False)
+            if prim_balls_b < 180.0 else None
+        )
+        prior_sr_b, prior_av_b = bench_sr, bench_avg
+        if xf_bat:
+            w_xf = 0.55 * (xf_bat["balls"] / (xf_bat["balls"] + 90.0))
+            prior_sr_b = w_xf * xf_bat["sr"] + (1.0 - w_xf) * bench_sr
+            prior_av_b = w_xf * xf_bat["avg"] + (1.0 - w_xf) * bench_avg
+        if fb_bat and prim_balls_b > 0.0:
+            wb = prim_balls_b / (prim_balls_b + 90.0)
+            p_sr = wb * float(fb_bat.get("sr", prior_sr_b)) + (1.0 - wb) * prior_sr_b
+            p_av = wb * min(75.0, float(fb_bat.get("avg", prior_av_b))) + (1.0 - wb) * prior_av_b
         else:
-            p_sr, p_av = bench_sr, bench_avg
+            p_sr, p_av = prior_sr_b, prior_av_b
 
         if idx >= 6:
             tail_avgs.append(p_av)
@@ -824,7 +959,7 @@ def compute_stage3_xi_score_features(
         sc_p = sum(
             p_probs[pitch] * _player_surface_adapt_score(
                 p, pitch, fmt_key, rec_a, fb_bat, is_bowler=False,
-                bench_avg=bench_avg, bench_sr=bench_sr, bench_econ=bench_econ, bench_wkt=bench_wkt,
+                bench_avg=prior_av_b, bench_sr=prior_sr_b, bench_econ=bench_econ, bench_wkt=bench_wkt,
             )
             for pitch in CANONICAL_PITCHES
         )
@@ -837,6 +972,7 @@ def compute_stage3_xi_score_features(
             p, render_fmt, bowl_code, players_cache,
             career_rec=fb_bat, team_offset=me_bat,
             bench_avg=bench_avg, bench_sr=bench_sr, bench_econ=bench_econ, is_bowler_slot=False,
+            xf_players_cache=xf_players_cache, xf_fmt=xf_rfmt, xf_prior=xf_bat,
         )
         attrs["_pitch_adapt_score"] = sc_p
         bat_attrs_list.append(attrs)
@@ -854,22 +990,28 @@ def compute_stage3_xi_score_features(
     xi_bat_strength = float(np.mean(bat_power_vals)) if bat_power_vals else 55.0
     xi_bat_index = 0.45 * (xi_bat_sr - base_sr_fmt) + 0.60 * (xi_bat_avg - base_avg_fmt) + 0.30 * (xi_tail_avg - base_avg_fmt * 0.5)
 
-    scored_bowlers: List[Tuple[float, Dict[str, Any], Dict[str, Any], Optional[Dict[str, Any]]]] = []
+    scored_bowlers: List[Tuple[float, Dict[str, Any], Dict[str, Any], Optional[Dict[str, Any]], Optional[Dict[str, float]]]] = []
     for idx, p in enumerate(bowl_xi):
         pid_c = _resolve_stage3_player_prior_id(p, render_fmt, players_cache, train_bowl_adapt)
         fb_bw = train_bowl_adapt.get(pid_c)
+        prim_balls_bw = float(fb_bw.get("balls") or 0.0) if fb_bw else 0.0
+        xf_bw = (
+            _resolve_cross_format_prior(p, fmt_key, pr, xf_players_cache, is_bowler=True)
+            if prim_balls_bw < 180.0 else None
+        )
         role_hint = str(p.get("role") or "").upper()
         slot_bowl = ("BOWL" in role_hint) or ("ALL" in role_hint) or idx >= max(0, len(bowl_xi) - 5)
         attrs = _build_render_backed_attrs(
             p, render_fmt, bat_code, players_cache,
             career_rec=fb_bw, team_offset=me_bowl,
             bench_avg=bench_avg, bench_sr=bench_sr, bench_econ=bench_econ, is_bowler_slot=slot_bowl,
+            xf_players_cache=xf_players_cache, xf_fmt=xf_rfmt, xf_prior=xf_bw,
         )
         role_up = str(attrs.get("role") or "").upper()
         bw_sc = float(attrs.get("bowl_score") or 55.0)
         is_bw = ("BOWL" in role_up) or ("ALL" in role_up) or bw_sc >= 54.0 or idx >= max(0, len(bowl_xi) - 5)
         rank_bonus = 20.0 if ("BOWL" in role_up or "ALL" in role_up) else 0.0
-        scored_bowlers.append((bw_sc + rank_bonus if is_bw else bw_sc - 15.0, p, attrs, fb_bw))
+        scored_bowlers.append((bw_sc + rank_bonus if is_bw else bw_sc - 15.0, p, attrs, fb_bw, xf_bw))
     scored_bowlers.sort(key=lambda x: x[0], reverse=True)
     top5_bowlers = scored_bowlers[:5]
 
@@ -878,20 +1020,25 @@ def compute_stage3_xi_score_features(
     bowl_econ_vals: List[float] = []
     bowl_wkt_vals: List[float] = []
     bowl_attrs_list: List[Dict[str, Any]] = []
-    for _, p, attrs, fb_bw in top5_bowlers:
+    for _, p, attrs, fb_bw, xf_bw in top5_bowlers:
+        prior_ec_bw, prior_wk_bw = bench_econ, bench_wkt
+        if xf_bw:
+            w_xf = 0.55 * (xf_bw["balls"] / (xf_bw["balls"] + 90.0))
+            prior_ec_bw = w_xf * xf_bw["econ"] + (1.0 - w_xf) * bench_econ
+            prior_wk_bw = w_xf * xf_bw["wkt_rate"] + (1.0 - w_xf) * bench_wkt
         sc_bw = sum(
             p_probs[pitch] * _player_surface_adapt_score(
                 p, pitch, fmt_key, None, fb_bw, is_bowler=True,
-                bench_avg=bench_avg, bench_sr=bench_sr, bench_econ=bench_econ, bench_wkt=bench_wkt,
+                bench_avg=bench_avg, bench_sr=bench_sr, bench_econ=prior_ec_bw, bench_wkt=prior_wk_bw,
             )
             for pitch in CANONICAL_PITCHES
         )
         if fb_bw and fb_bw.get("balls"):
             wb = float(fb_bw["balls"]) / (float(fb_bw["balls"]) + 90.0)
-            p_ec = wb * float(fb_bw.get("econ", bench_econ)) + (1.0 - wb) * bench_econ
-            p_wk = wb * float(fb_bw.get("wkt_rate", bench_wkt)) + (1.0 - wb) * bench_wkt
+            p_ec = wb * float(fb_bw.get("econ", prior_ec_bw)) + (1.0 - wb) * prior_ec_bw
+            p_wk = wb * float(fb_bw.get("wkt_rate", prior_wk_bw)) + (1.0 - wb) * prior_wk_bw
         else:
-            p_ec, p_wk = bench_econ, bench_wkt
+            p_ec, p_wk = prior_ec_bw, prior_wk_bw
         attrs["_pitch_adapt_score"] = sc_bw
         bowl_adapt_vals.append(sc_bw)
         bowl_power_vals.append(float(attrs.get("bowl_score") or 55.0))
@@ -976,9 +1123,11 @@ def compute_stage3_xi_score_features(
         "ground_overall_par": ground_info["ground_overall_par"],
         "me_venue_par": ground_info["me_venue_par"],
         "dominant_pitch": dom_pitch,
+        "host_region": host_region,
         "combined_spin_ratio": round(combined_spin_ratio, 3),
         "me_bat_rating": round(me_bat, 2),
         "me_bowl_rating": round(me_bowl, 2),
+        "me_bowl_region_adj": round(me_bowl_reg_adj, 2),
         "home_delta": round(home_delta, 2),
         "bat_country_adapt": round(bat_country_adapt, 2),
         "bowl_country_adapt": round(bowl_country_adapt, 2),

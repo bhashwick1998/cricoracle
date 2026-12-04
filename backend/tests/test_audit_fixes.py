@@ -505,6 +505,54 @@ class TestBatch2PredictionEngineAndRules(unittest.TestCase):
             delta=0.2,
         )
 
+    def test_stage3_country_code_lookup_cross_format_prior_and_regional_bowling(self):
+        from backend.engine.render_analytics_bridge import resolve_render_player_id
+        from backend.engine.stage3_ground_pitch_model import (
+            classify_cricket_region,
+            compute_stage3_xi_score_features,
+            load_stage3_calibrated_priors,
+        )
+
+        # 2-letter ISO codes (SA, NZ, SL, WI) must resolve players stored under full country names
+        self.assertIsNotNone(resolve_render_player_id("Quinton de Kock", "SA"))
+        self.assertIsNotNone(resolve_render_player_id("Tristan Stubbs", "SA"))
+        self.assertIsNotNone(resolve_render_player_id("Dewald Brevis", "SA"))
+
+        # Regional classification and calibrated me_bowl_region priors exist across formats
+        self.assertEqual(classify_cricket_region("SA"), "SENA")
+        self.assertEqual(classify_cricket_region("IND"), "SUBCONTINENT")
+        self.assertEqual(classify_cricket_region("WI"), "OTHER")
+        priors = load_stage3_calibrated_priors()
+        for fmt in ("ODI", "T20I", "TEST"):
+            self.assertIn("me_bowl_region", priors[fmt])
+            self.assertGreater(len(priors[fmt]["me_bowl_region"]), 5)
+
+        # Cross-format emerging-player prior: Dewald Brevis (0 ODI Cricsheet balls, strong T20 record)
+        # must produce higher xi_bat_strength than an unknown debutant placeholder
+        xi_with_emerging_stars = [
+            {"id": "qdk", "name": "Quinton de Kock", "team_id": "SA", "role": "wicket_keeper"},
+            {"id": "db", "name": "Dewald Brevis", "team_id": "SA", "role": "middle_order_batter"},
+            {"id": "ts", "name": "Tristan Stubbs", "team_id": "SA", "role": "finisher"},
+        ] + [{"id": f"sa_{i}", "name": f"Unknown SA {i}", "team_id": "SA", "role": "bowler" if i >= 7 else "batter"} for i in range(3, 11)]
+        xi_unknowns = [
+            {"id": f"unk_{i}", "name": f"Unknown SA {i}", "team_id": "SA", "role": "bowler" if i >= 7 else "batter"}
+            for i in range(11)
+        ]
+        xi_ban = [{"id": f"ban_{i}", "name": f"Unknown BAN {i}", "team_id": "BAN", "role": "bowler" if i >= 7 else "batter"} for i in range(11)]
+        f_stars = compute_stage3_xi_score_features(
+            fmt="ODI", bat_team_id="SA", bowl_team_id="BAN",
+            bat_xi=xi_with_emerging_stars, bowl_xi=xi_ban,
+            venue_name="St George's Park, Gqeberha", city="Gqeberha",
+        )
+        f_unk = compute_stage3_xi_score_features(
+            fmt="ODI", bat_team_id="SA", bowl_team_id="BAN",
+            bat_xi=xi_unknowns, bowl_xi=xi_ban,
+            venue_name="St George's Park, Gqeberha", city="Gqeberha",
+        )
+        self.assertEqual(f_stars["host_region"], "SENA")
+        self.assertIn("me_bowl_region_adj", f_stars)
+        self.assertGreater(f_stars["xi_bat_strength"], f_unk["xi_bat_strength"])
+
     def test_cricket_rules_team_a_chasing_and_abandonment(self):
         # Team A won toss, fielded first -> Team A is chasing in 2nd innings (no batting_team_id column in DB)
         res_chase = evaluate_match_completion(
