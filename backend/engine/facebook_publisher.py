@@ -327,21 +327,23 @@ def _extract_match_ctx(match: Dict[str, Any], venue: Optional[Dict[str, Any]]) -
 def build_captions(c: Dict[str, Any], delivery_count: int = 0) -> Dict[str, str]:
     need_str = f" • Need {c['need_runs']} off {c['balls_rem']} balls (CRR {c['crr']})" if c["need_runs"] is not None else f" • CRR {c['crr']}"
     live_proj_str = f" • 🔮 {c['inn1_short']} 1st Bat Live Proj: ~{c['live_first_bat_proj']} runs" if c["cur_inn"] != 2 else ""
+    loc_line = f"📍 {c['venue_city']} • " if c["venue_city"] else ""
+    s3_loc_line = f" • 📍 {c['venue_city']}" if c["venue_city"] else ""
 
     live = (
         f"🏏 CricOracle Win Predictor | {c['series_name']} ({c['fmt']})\n"
-        f"📍 {c['venue_city']} • ⚡ Pitch: {c['pitch_type'].upper()} ({c['spin_pct']}% Spin / {c['pace_pct']}% Pace)\n"
+        f"{loc_line}⚡ Pitch: {c['pitch_type'].upper()} ({c['spin_pct']}% Spin / {c['pace_pct']}% Pace)\n"
         f"📊 Live Win Prob: {c['team_a_name']} {c['p_a']}% vs {c['team_b_name']} {c['p_b']}%{live_proj_str}\n"
         f"🎯 {c['score_summary']}{need_str}\n"
-        f"🔮 Stage 3 Prior P₀: {c['team_a_short']} {c['p0_a']}% / {c['team_b_short']} {c['p0_b']}% • Frozen Par: {c['team_a_short']} ~{c['s3_a']} | {c['team_b_short']} ~{c['s3_b']}\n"
+        f"🔮 Stage 3 Prior P₀: {c['team_a_short']} {c['p0_a']}% / {c['team_b_short']} {c['p0_b']}%\n"
         f"🌐 https://cricoracle.site\n"
         f"#Cricket #{c['team_a_short']}vs{c['team_b_short']} #CricOracle"
     )
     stage3 = (
         f"🔮 CricOracle Win Predictor | Pre Match Win Probability ({c['fmt']})\n"
-        f"🏏 {c['series_name']} • 📍 {c['venue_city']}\n"
+        f"🏏 {c['series_name']}{s3_loc_line}\n"
         f"📊 Stage 3 Pre-Play P₀: {c['team_a_name']} {c['p0_a']}% vs {c['team_b_name']} {c['p0_b']}%\n"
-        f"⚡ Pitch: {c['pitch_desc']} • Stage 3 1st Inn Par: {c['team_a_short']} ~{c['s3_a']} | {c['team_b_short']} ~{c['s3_b']}\n"
+        f"⚡ Pitch(Historical): {c['pitch_desc']} • Stage 3 1st Inn Par: {c['team_a_short']} ~{c['s3_a']} | {c['team_b_short']} ~{c['s3_b']}\n"
         f"🌍 Country Adaptability to Pitch Type: {c['team_a_short']} {c['adapt_a']}% vs {c['team_b_short']} {c['adapt_b']}%\n"
         f"🎲 Toss Bias: Bat 1st {c['bat1_bias']}% | Chase {c['chase_bias']}% | Dew Mult: {c['dew_mult']:.2f}\n"
         f"🌐 https://cricoracle.site\n"
@@ -382,7 +384,7 @@ def render_stage3_card_png(match: Dict[str, Any], venue: Optional[Dict[str, Any]
     d.text((w // 2, 201), p0_txt, fill="#A7F3D0", font=f_md, anchor="mm")
 
     d.rounded_rectangle([56, 258, w - 56, 388], radius=22, fill="#0F172A", outline="#F59E0B", width=2)
-    d.text((84, 280), _fit_text(d, f"PITCH: {c['pitch_type'].upper()}", f_md, 430), fill="#FCD34D", font=f_md)
+    d.text((84, 280), _fit_text(d, f"PITCH (HISTORICAL): {c['pitch_type'].upper()}", f_md, 430), fill="#FCD34D", font=f_md)
     d.text((84, 326), _fit_text(d, c["pitch_desc"], f_sm, 450), fill="#E2E8F0", font=f_sm)
     d.text((w - 84, 280), "Stage 3 1st Inn Par", fill="#67E8F9", font=f_sm, anchor="ra")
     d.text((w - 84, 324), _fit_text(d, f"{c['team_a_short']} ~{c['s3_a']} • {c['team_b_short']} ~{c['s3_b']}", f_md, 410), fill="#6EE7B7", font=f_md, anchor="ra")
@@ -482,11 +484,8 @@ def render_live_card_png(match: Dict[str, Any], venue: Optional[Dict[str, Any]] 
     if split_w > 0:
         d.rounded_rectangle([bar_x, bar_y, bar_x + split_w, bar_y + bar_h], radius=13, fill="#EF4444")
 
-    if c["cur_inn"] != 2:
-        d.text((84, 796), _fit_text(d, f"{c['inn1_short']} 1st Bat Live Proj: ~{c['live_first_bat_proj']} runs", f_md, w - 168), fill="#FDE047", font=f_md)
-    d.text((84, 844), _fit_text(d, f"Stage 3 Frozen: {c['team_a_short']} ~{c['s3_a']} | {c['team_b_short']} ~{c['s3_b']}", f_md, w - 168), fill="#6EE7B7", font=f_md)
-    d.text((84, 894), _fit_text(d, f"Venue Pitch Split: {c['pitch_desc']} • {c['spin_pct']}% Spin / {c['pace_pct']}% Pace", f_sm, w - 168), fill="#67E8F9", font=f_sm)
-    d.text((84, 946), "CricOracle Win Predictor • cricoracle.site", fill="#94A3B8", font=f_sm)
+    d.text((84, 818), _fit_text(d, f"Venue Pitch Split: {c['pitch_desc']} • {c['spin_pct']}% Spin / {c['pace_pct']}% Pace", f_sm, w - 168), fill="#67E8F9", font=f_sm)
+    d.text((84, 924), "CricOracle Win Predictor • cricoracle.site", fill="#94A3B8", font=f_sm)
 
     buf = io.BytesIO()
     img.save(buf, format="PNG")
@@ -592,7 +591,7 @@ async def _record_log(
 async def _load_match_bundle_for_fb(conn: Any, match_id: str) -> Optional[Tuple[Dict[str, Any], Optional[Dict[str, Any]], List[Dict[str, Any]]]]:
     try:
         from ..main import get_match_detail
-        detail = await get_match_detail(match_id)
+        detail = await get_match_detail(match_id, view="full")
         if isinstance(detail, dict) and detail.get("match"):
             match_dict = dict(detail["match"])
             if detail.get("score_projections"):

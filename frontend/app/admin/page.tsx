@@ -612,8 +612,9 @@ export default function AdminFacebookStudioPage() {
                 ? `${inn1Short} ${match.innings_1_score}/${match.innings_1_wickets ?? 0} • ${batShort} ${match.current_score}/${match.current_wickets} (${match.current_overs}.${match.current_balls} ov)`
                 : `${batShort} ${match.current_score}/${match.current_wickets} (${match.current_overs}.${match.current_balls} ov)`;
             const liveProjSnippet = match.current_innings !== 2 ? ` • 🔮 ${inn1Short} 1st Bat Live Proj: ~${liveFirstBatProj} runs` : "";
-            const liveCaption = `🏏 CricOracle Win Predictor | ${match.series_name} (${match.format})\n📍 ${match.venue_city || match.venue_name} (${dateStr}) • ⚡ Pitch: ${pitchType.toUpperCase()} (${spinPct}% Spin / ${pacePct}% Pace)\n📊 Live Win Prob: ${metaA.name} ${match.p_team_a}% vs ${metaB.name} ${match.p_team_b}%${liveProjSnippet}\n🎯 ${scoreSummary}${needRuns !== null ? ` • Need ${needRuns} off ${ballsRem} balls (CRR ${crr})` : ` • CRR ${crr}`}\n🔮 Stage 3 Prior P₀: ${metaA.short} ${p0A}% / ${metaB.short} ${p0B}% • Frozen Par: ${metaA.short} ~${s3A} | ${metaB.short} ~${s3B}\n🌐 https://cricoracle.site\n#Cricket #${metaA.short}vs${metaB.short} #CricOracle`;
-            const stage3Caption = `🔮 CricOracle Win Predictor | Pre Match Win Probability (${match.format})\n🏏 ${match.series_name} • 📍 ${match.venue_city || match.venue_name}\n📊 Stage 3 Pre-Play P₀: ${metaA.name} ${p0A}% vs ${metaB.name} ${p0B}%\n⚡ Pitch: ${pitchDesc} • Stage 3 1st Inn Par: ${metaA.short} ~${s3A} | ${metaB.short} ~${s3B}\n🌍 Country Adaptability to Pitch Type: ${metaA.short} ${adaptA}% vs ${metaB.short} ${adaptB}%\n🎲 Toss Bias: Bat 1st ${bat1Bias}% | Chase ${chaseBias}% | Dew Mult: ${Number(match.dew_factor || 0.35).toFixed(2)}\n🌐 https://cricoracle.site\n#Cricket #PreMatch #${metaA.short}vs${metaB.short} #CricOracle`;
+            const locMeta = match.venue_city || match.venue_name || "";
+            const liveCaption = `🏏 CricOracle Win Predictor | ${match.series_name} (${match.format})\n${locMeta ? `📍 ${locMeta} (${dateStr}) • ` : ""}⚡ Pitch: ${pitchType.toUpperCase()} (${spinPct}% Spin / ${pacePct}% Pace)\n📊 Live Win Prob: ${metaA.name} ${match.p_team_a}% vs ${metaB.name} ${match.p_team_b}%${liveProjSnippet}\n🎯 ${scoreSummary}${needRuns !== null ? ` • Need ${needRuns} off ${ballsRem} balls (CRR ${crr})` : ` • CRR ${crr}`}\n🔮 Stage 3 Prior P₀: ${metaA.short} ${p0A}% / ${metaB.short} ${p0B}%\n🌐 https://cricoracle.site\n#Cricket #${metaA.short}vs${metaB.short} #CricOracle`;
+            const stage3Caption = `🔮 CricOracle Win Predictor | Pre Match Win Probability (${match.format})\n🏏 ${match.series_name}${locMeta ? ` • 📍 ${locMeta}` : ""}\n📊 Stage 3 Pre-Play P₀: ${metaA.name} ${p0A}% vs ${metaB.name} ${p0B}%\n⚡ Pitch(Historical): ${pitchDesc} • Stage 3 1st Inn Par: ${metaA.short} ~${s3A} | ${metaB.short} ~${s3B}\n🌍 Country Adaptability to Pitch Type: ${metaA.short} ${adaptA}% vs ${metaB.short} ${adaptB}%\n🎲 Toss Bias: Bat 1st ${bat1Bias}% | Chase ${chaseBias}% | Dew Mult: ${Number(match.dew_factor || 0.35).toFixed(2)}\n🌐 https://cricoracle.site\n#Cricket #PreMatch #${metaA.short}vs${metaB.short} #CricOracle`;
             const wormCaption = `📈 CricOracle Live Probability Worm | ${metaA.short} vs ${metaB.short} (${match.format})\n🔴 ${metaA.name}: ${match.p_team_a}%  |  🟡 ${metaB.name}: ${match.p_team_b}%\n🏏 ${scoreSummary} • ${inn1Short} 1st Bat Live Proj: ~${liveFirstBatProj} runs\n⚡ Pitch: ${pitchType.toUpperCase()} • Tracked across ${deliveries.length} deliveries (Prior P₀: ${metaA.short} ${p0A}%)\n🌐 https://cricoracle.site\n#WinProbability #${metaA.short}vs${metaB.short} #CricOracle`;
 
             const drawLiveCard = (ctx: CanvasRenderingContext2D, w: number, h: number) => {
@@ -805,20 +806,13 @@ export default function AdminFacebookStudioPage() {
                 ctx.fillRect(barX + splitW, barY, barW - splitW, barH);
                 ctx.restore();
 
-                // Stage 3 Frozen + 1st Bat Live Proj + Venue Pitch Split
-                if (match.current_innings !== 2) {
-                  ctx.fillStyle = "#fde047";
-                  ctx.font = "bold 23px monospace";
-                  ctx.fillText(`${inn1Short} 1st Bat Live Proj: ~${liveFirstBatProj} runs`, 84, 830, w - 168);
-                }
-                ctx.fillStyle = "#6ee7b7";
-                ctx.font = "bold 23px monospace";
-                ctx.fillText(`Stage 3 Frozen: ${metaA.short} ~${s3A} | ${metaB.short} ~${s3B}`, 84, 876, w - 168);
+                // Venue Pitch Split + Footer
                 ctx.fillStyle = "#67e8f9";
-                ctx.fillText(`Venue Pitch Split: ${pitchDesc} • ${spinPct}% Spin / ${pacePct}% Pace`, 84, 924, w - 168);
+                ctx.font = "bold 23px monospace";
+                ctx.fillText(`Venue Pitch Split: ${pitchDesc} • ${spinPct}% Spin / ${pacePct}% Pace`, 84, 846, w - 168);
                 ctx.fillStyle = "#94a3b8";
                 ctx.font = "bold 20px sans-serif";
-                ctx.fillText("CricOracle Win Predictor • cricoracle.site", 84, 976, w - 168);
+                ctx.fillText("CricOracle Win Predictor • cricoracle.site", 84, 960, w - 168);
             };
             const exportLiveCardPng = () => downloadSquarePng(`cricoracle-live-${match.id}.png`, drawLiveCard);
 
@@ -886,8 +880,8 @@ export default function AdminFacebookStudioPage() {
                 ctx.strokeStyle = "rgba(251,191,36,0.35)";
                 ctx.stroke();
                 ctx.fillStyle = "#fcd34d";
-                ctx.font = "bold 24px sans-serif";
-                ctx.fillText(`⚡ PITCH: ${pitchType.toUpperCase()}`, 84, 304, 440);
+                ctx.font = "bold 23px sans-serif";
+                ctx.fillText(`⚡ PITCH (HISTORICAL): ${pitchType.toUpperCase()}`, 84, 304, 450);
                 ctx.fillStyle = "#e2e8f0";
                 ctx.font = "22px sans-serif";
                 ctx.fillText(pitchDesc, 84, 348, 460);
@@ -1212,16 +1206,10 @@ export default function AdminFacebookStudioPage() {
                             <div className="bg-gradient-to-r from-amber-400 to-yellow-300 h-full" style={{ width: `${match.p_team_b}%` }} />
                           </div>
                         </div>
-                        {match.current_innings !== 2 && (
-                          <div className="text-[10px] font-bold text-yellow-300">
-                            {inn1Short} 1st Bat Live Proj: ~{liveFirstBatProj} runs
-                          </div>
-                        )}
-                        <div className="flex items-center justify-between text-[10px] text-emerald-300 font-bold pt-0.5">
-                          <span>Stage 3 Frozen: {metaA.short} ~{s3A} | {metaB.short} ~{s3B}</span>
+                        <div className="flex items-center justify-between text-[10px] font-bold pt-0.5">
                           <span className="text-cyan-300">{pitchDesc} • {spinPct}% Spin / {pacePct}% Pace</span>
+                          <span className="text-[9px] text-slate-400">cricoracle.site</span>
                         </div>
-                        <div className="text-[9px] text-slate-400 text-right">cricoracle.site</div>
                       </div>
                     </div>
 
@@ -1297,7 +1285,7 @@ export default function AdminFacebookStudioPage() {
                         </div>
                         <div className="flex items-center justify-between p-3 rounded-2xl bg-slate-900/85 border border-amber-400/35">
                           <div>
-                            <span className="text-xs font-black text-amber-300 block">⚡ PITCH: {pitchType}</span>
+                            <span className="text-xs font-black text-amber-300 block">⚡ Pitch(Historical): {pitchType}</span>
                             <span className="text-xs text-slate-200">{pitchDesc}</span>
                           </div>
                           <div className="text-right font-mono-numbers">
