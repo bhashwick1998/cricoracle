@@ -50,6 +50,7 @@ export interface MatchData {
   current_non_striker_id: string | null;
   current_bowler_id: string | null;
   is_completed?: boolean;
+  completed_at?: string | null;
   p_team_a: number;
   p_team_b: number;
   p_draw?: number;

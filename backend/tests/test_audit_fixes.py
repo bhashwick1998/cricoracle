@@ -852,6 +852,188 @@ class TestProductionReadinessFixes(unittest.TestCase):
         )
         self.assertLessEqual(abs(curt_360 - curt_355), 2.5)
 
+    def test_completed_match_6_hour_retention_db_and_api(self):
+        import asyncio
+        import tempfile
+        from datetime import datetime, timedelta, timezone
+        from pathlib import Path
+        from unittest import mock
+        import aiosqlite
+        from backend.database.db import (
+            COMPLETED_MATCH_RETENTION_HOURS,
+            SCHEMA_PATH,
+            is_completed_match_within_retention,
+            purge_expired_completed_matches,
+        )
+
+        self.assertEqual(COMPLETED_MATCH_RETENTION_HOURS, 6.0)
+        now_utc = datetime(2026, 12, 8, 12, 0, 0, tzinfo=timezone.utc)
+
+        # 1. Pure retention boundary helper tests
+        self.assertTrue(
+            is_completed_match_within_retention(
+                {"completed_at": (now_utc - timedelta(hours=1)).isoformat()}, now_utc=now_utc
+            )
+        )
+        self.assertTrue(
+            is_completed_match_within_retention(
+                {"completed_at": (now_utc - timedelta(hours=5, minutes=59)).isoformat()}, now_utc=now_utc
+            )
+        )
+        self.assertFalse(
+            is_completed_match_within_retention(
+                {"completed_at": (now_utc - timedelta(hours=6, minutes=5)).isoformat()}, now_utc=now_utc
+            )
+        )
+        self.assertFalse(is_completed_match_within_retention({"completed_at": None}, now_utc=now_utc))
+        self.assertFalse(is_completed_match_within_retention({"completed_at": "invalid-ts"}, now_utc=now_utc))
+
+        # 2. SQLite purge + GET /api/matches integration test on isolated temp DB
+        async def _run_async_checks():
+            with tempfile.TemporaryDirectory() as tmpdir:
+                tmp_db = Path(tmpdir) / "test_retention.db"
+                orig_path = db_mod.DB_PATH
+                db_mod.DB_PATH = tmp_db
+
+                async def _open_tmp_db():
+                    c = await aiosqlite.connect(str(tmp_db))
+                    c.row_factory = aiosqlite.Row
+                    await c.execute("PRAGMA foreign_keys = ON;")
+                    return c
+
+                conn = None
+                try:
+                    await db_mod.init_db()
+                    conn = await _open_tmp_db()
+                    await conn.execute(
+                        "CREATE TABLE IF NOT EXISTS facebook_publish_log ("
+                        "id INTEGER PRIMARY KEY AUTOINCREMENT, match_id TEXT NOT NULL, event_type TEXT NOT NULL, message TEXT)"
+                    )
+                    await conn.execute(
+                        "INSERT INTO teams (id, name, short_name, color) VALUES ('SA', 'South Africa', 'SA', '#16a34a')"
+                    )
+                    await conn.execute(
+                        "INSERT INTO teams (id, name, short_name, color) VALUES ('BAN', 'Bangladesh', 'BAN', '#047857')"
+                    )
+                    await conn.execute(
+                        "INSERT INTO venues (id, name, city, country, region_cluster, pitch_type) "
+                        "VALUES ('east_london', 'Buffalo Park', 'East London', 'South Africa', 'sena', 'balanced')"
+                    )
+                    await conn.execute(
+                        "INSERT INTO players (id, name, team_id, role) VALUES ('p_test_1', 'Temba Bavuma', 'SA', 'batter')"
+                    )
+
+                    live_now = datetime.now(timezone.utc)
+                    recent_iso = (live_now - timedelta(hours=2)).isoformat()
+                    expired_iso = (live_now - timedelta(hours=7)).isoformat()
+                    sched_iso = (live_now - timedelta(hours=4)).isoformat()
+
+                    rows = [
+                        (
+                            "m_live_test", "SA vs BAN 3rd ODI", "ODI", "SA", "BAN", "east_london",
+                            sched_iso, "LIVE_BALL_BY_BALL", None, 150, 2, 25, 0,
+                            62.0, 38.0, "SA 150/2 (25.0 ov)", "SA 150/2 (25.0 ov)",
+                        ),
+                        (
+                            "m_recent_done", "SA vs BAN 2nd ODI", "ODI", "SA", "BAN", "east_london",
+                            sched_iso, "COMPLETED", recent_iso, 357, 6, 50, 0,
+                            100.0, 0.0, "South Africa won by 80 runs", "South Africa won by 80 runs",
+                        ),
+                        (
+                            "m_expired_done", "SA vs BAN 1st ODI", "ODI", "SA", "BAN", "east_london",
+                            (live_now - timedelta(hours=12)).isoformat(), "COMPLETED", expired_iso, 280, 10, 48, 0,
+                            100.0, 0.0, "South Africa won by 40 runs", "South Africa won by 40 runs",
+                        ),
+                        (
+                            "m_legacy_done", "SA vs BAN Warmup ODI", "ODI", "SA", "BAN", "east_london",
+                            (live_now - timedelta(hours=12)).isoformat(), "COMPLETED", None, 250, 10, 45, 0,
+                            100.0, 0.0, "South Africa won by 10 runs", "South Africa won by 10 runs",
+                        ),
+                        (
+                            "m_replay_old", "Replay Fixture", "T20I", "SA", "BAN", "east_london",
+                            sched_iso, "LIVE_BALL_BY_BALL", None, 10, 0, 1, 0,
+                            50.0, 50.0, "Live", "Live",
+                        ),
+                    ]
+                    for r in rows:
+                        await conn.execute(
+                            """
+                            INSERT INTO matches (
+                                id, series_name, format, team_a_id, team_b_id, venue_id,
+                                scheduled_start, state, completed_at, current_score, current_wickets,
+                                current_overs, current_balls, p_team_a, p_team_b,
+                                match_status_text, last_event_description
+                            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                            """,
+                            r,
+                        )
+                    for mid in ("m_recent_done", "m_expired_done"):
+                        await conn.execute(
+                            "INSERT INTO match_squads (match_id, team_id, player_id, is_confirmed_xi, batting_order) VALUES (?, 'SA', 'p_test_1', 1, 1)",
+                            (mid,),
+                        )
+                        await conn.execute(
+                            "INSERT INTO facebook_publish_log (match_id, event_type, message) VALUES (?, 'MATCH_RESULT', 'Posted')",
+                            (mid,),
+                        )
+                    await conn.execute(
+                        "INSERT INTO facebook_publish_log (match_id, event_type, message) VALUES ('m_replay_old', 'PRE_MATCH', 'Replay')"
+                    )
+                    await conn.commit()
+
+                    # API should include LIVE + recent COMPLETED (<6h) and exclude expired/legacy COMPLETED even before purge
+                    import backend.main as main_mod
+                    main_mod.invalidate_match_response_cache(None)
+                    try:
+                        with mock.patch.object(main_mod, "get_db", side_effect=_open_tmp_db):
+                            public_list = await main_mod.get_matches(state=None, x_admin_auth=None, authorization=None)
+                    finally:
+                        main_mod.invalidate_match_response_cache(None)
+
+                    returned_ids = {m["id"]: m for m in public_list}
+                    self.assertIn("m_live_test", returned_ids)
+                    self.assertIn("m_recent_done", returned_ids)
+                    self.assertNotIn("m_expired_done", returned_ids)
+                    self.assertNotIn("m_legacy_done", returned_ids)
+                    self.assertEqual(returned_ids["m_recent_done"]["state"], "COMPLETED")
+                    self.assertTrue(returned_ids["m_recent_done"]["is_completed"])
+                    self.assertIn("South Africa won by 80 runs", returned_ids["m_recent_done"]["last_event_description"])
+
+                    # Purge should remove expired, legacy, and replay rows while preserving recent (<6h) and live matches
+                    purged = await purge_expired_completed_matches(conn, now_utc=live_now)
+                    await conn.commit()
+                    self.assertIn("m_expired_done", purged)
+                    self.assertIn("m_legacy_done", purged)
+                    self.assertIn("m_replay_old", purged)
+                    self.assertNotIn("m_recent_done", purged)
+                    self.assertNotIn("m_live_test", purged)
+
+                    async with conn.execute("SELECT id FROM matches") as cur:
+                        remaining = {row["id"] for row in await cur.fetchall()}
+                    self.assertEqual(remaining, {"m_live_test", "m_recent_done"})
+
+                    async with conn.execute("SELECT match_id FROM match_squads") as cur:
+                        remaining_sq = {row["match_id"] for row in await cur.fetchall()}
+                    self.assertEqual(remaining_sq, {"m_recent_done"})
+
+                    async with conn.execute("SELECT match_id FROM facebook_publish_log") as cur:
+                        remaining_fb = {row["match_id"] for row in await cur.fetchall()}
+                    self.assertEqual(remaining_fb, {"m_recent_done", "m_expired_done"})
+                finally:
+                    if conn is not None:
+                        await conn.close()
+                    db_mod.DB_PATH = orig_path
+
+        asyncio.run(_run_async_checks())
+
+        # 3. Frontend surfaces recently finished matches + completed_at type
+        repo_root = Path(__file__).resolve().parents[2]
+        page_txt = (repo_root / "frontend" / "app" / "page.tsx").read_text(encoding="utf-8")
+        self.assertIn("Recently Finished Matches", page_txt)
+        self.assertIn("filteredCompletedMatches", page_txt)
+        card_txt = (repo_root / "frontend" / "components" / "MatchCard.tsx").read_text(encoding="utf-8")
+        self.assertIn("completed_at?: string | null;", card_txt)
+
 
 if __name__ == "__main__":
     unittest.main()

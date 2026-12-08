@@ -134,6 +134,7 @@ CREATE TABLE IF NOT EXISTS matches (
     runs_needed_to_avoid_follow_on INTEGER DEFAULT NULL,
     stage3_frozen_json TEXT DEFAULT NULL,
     live_pitch_state_json TEXT DEFAULT NULL,
+    completed_at TEXT DEFAULT NULL,
     FOREIGN KEY(team_a_id) REFERENCES teams(id),
     FOREIGN KEY(team_b_id) REFERENCES teams(id),
     FOREIGN KEY(venue_id) REFERENCES venues(id)

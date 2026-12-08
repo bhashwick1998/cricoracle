@@ -272,16 +272,20 @@ export default function HomePage() {
     }
   };
 
-  // Marquee featured match (Live in-play matches first, then Stage 3 Confirmed Playing 11 & Toss Locked)
+  // Marquee featured match (Live in-play matches first, then recently completed, then Stage 3)
   const featuredMatch =
     matches.find((m) => m.state === "LIVE_BALL_BY_BALL" && !m.is_completed) ||
+    matches.find((m) => m.state === "COMPLETED" || Boolean(m.is_completed)) ||
     matches.find((m) => m.state === "XI_AND_TOSS_LOCKED") ||
     matches[0];
 
   // Live in-play matches (strictly active matches, excluding completed fixtures)
   const liveMatches = matches.filter((m) => m.state === "LIVE_BALL_BY_BALL" && !m.is_completed);
 
-  // Filtered & Sorted Matches
+  // Recently finished matches retained on the site for 6 hours after completion
+  const recentCompletedMatches = matches.filter((m) => m.state === "COMPLETED" || Boolean(m.is_completed));
+
+  // Filtered & Sorted Live Matches
   const filteredMatches = useMemo(() => {
     return matches
       .filter((m) => {
@@ -318,6 +322,38 @@ export default function HomePage() {
       });
   }, [matches, activeTab, formatFilter, searchQuery, sortBy]);
 
+  // Filtered & Sorted Recently Completed Matches (last 6 hours)
+  const filteredCompletedMatches = useMemo(() => {
+    return recentCompletedMatches
+      .filter((m) => {
+        if (formatFilter !== "ALL" && m.format !== formatFilter) {
+          return false;
+        }
+        if (searchQuery.trim()) {
+          const q = searchQuery.toLowerCase();
+          const matchText = `${m.team_a_name} ${m.team_a_short} ${m.team_b_name} ${m.team_b_short} ${m.series_name} ${m.venue_name} ${m.venue_city}`.toLowerCase();
+          if (!matchText.includes(q)) {
+            return false;
+          }
+        }
+        return true;
+      })
+      .sort((a, b) => {
+        if (sortBy === "edge") {
+          const edgeA = Math.abs(a.p_team_a - a.p_team_b);
+          const edgeB = Math.abs(b.p_team_a - b.p_team_b);
+          return edgeB - edgeA;
+        }
+        if (sortBy === "par") {
+          return b.par_score_projected - a.par_score_projected;
+        }
+        // Newest finished first
+        const timeA = a.completed_at ? new Date(a.completed_at).getTime() : new Date(a.scheduled_start).getTime();
+        const timeB = b.completed_at ? new Date(b.completed_at).getTime() : new Date(b.scheduled_start).getTime();
+        return timeB - timeA;
+      });
+  }, [recentCompletedMatches, formatFilter, searchQuery, sortBy]);
+
   const filteredStage3Matches = useMemo(() => {
     return stage3Matches.filter((m) => {
       if (formatFilter !== "ALL" && m.format !== formatFilter) return false;
@@ -350,7 +386,7 @@ export default function HomePage() {
 
       <main className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-5 sm:py-8 w-full flex-1">
 
-        {/* Mobile Quick-Navigation Category Pill */}
+        {/* Mobile Quick-Navigation Category Pills */}
         <div className="lg:hidden flex items-center gap-2 overflow-x-auto pb-3 -mx-3 px-3 sm:mx-0 sm:px-0 scrollbar-none mb-4">
           <button
             onClick={() => setActiveTab("LIVE")}
@@ -359,6 +395,15 @@ export default function HomePage() {
             <span className="w-2 h-2 rounded-full bg-rose-500 animate-ping inline-block" />
             <span>Live Now ({liveMatches.length})</span>
           </button>
+          {recentCompletedMatches.length > 0 && (
+            <a
+              href="#recent-results"
+              className="px-3.5 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition flex items-center gap-1.5 border shrink-0 bg-emerald-950/70 text-emerald-300 border-emerald-600/60 shadow-sm"
+            >
+              <Trophy className="w-3 h-3 text-emerald-400" />
+              <span>Recent Results ({recentCompletedMatches.length})</span>
+            </a>
+          )}
         </div>
 
         {/* Unified Filter & View Bar + Live Matches Hub */}
@@ -520,15 +565,24 @@ export default function HomePage() {
             ))}
           </div>
         ) : filteredMatches.length === 0 ? (
-          <div className="text-center py-16 bg-slate-900/40 rounded-3xl border border-slate-800">
-            <Radio className="w-12 h-12 text-slate-600 mx-auto mb-3" />
-            <h3 className="text-base font-bold text-slate-300">
-              No live international matches match your filter right now
-            </h3>
-            <p className="text-xs text-slate-500 mt-1">
-              Monitoring live international match feeds (TEST, ODI, T20I).
-            </p>
-          </div>
+          filteredCompletedMatches.length > 0 ? (
+            <div className="flex items-center gap-3 px-4 py-3 bg-slate-900/50 rounded-2xl border border-slate-800 text-xs text-slate-300">
+              <Radio className="w-4 h-4 text-slate-500 shrink-0" />
+              <span>
+                No live international matches in play right now — showing recently finished matches from the last 6 hours below.
+              </span>
+            </div>
+          ) : (
+            <div className="text-center py-16 bg-slate-900/40 rounded-3xl border border-slate-800">
+              <Radio className="w-12 h-12 text-slate-600 mx-auto mb-3" />
+              <h3 className="text-base font-bold text-slate-300">
+                No live international matches match your filter right now
+              </h3>
+              <p className="text-xs text-slate-500 mt-1">
+                Monitoring live international match feeds (TEST, ODI, T20I).
+              </p>
+            </div>
+          )
         ) : viewMode === "table" ? (
           <MatchScheduleTable matches={filteredMatches} />
         ) : (
@@ -549,6 +603,50 @@ export default function HomePage() {
               />
             ))}
           </div>
+        )}
+
+        {/* Recently Finished Matches (Retained for 6 hours after completion) */}
+        {!loading && filteredCompletedMatches.length > 0 && (
+          <section id="recent-results" className="mt-10 space-y-5">
+            <div className="flex items-center justify-between gap-4 flex-wrap">
+              <div>
+                <div className="flex items-center gap-2.5 flex-wrap">
+                  <Trophy className="w-5 h-5 text-emerald-400 shrink-0" />
+                  <h2 className="text-xl font-black text-white tracking-tight">
+                    Recently Finished Matches
+                  </h2>
+                  <span className="text-xs font-bold text-emerald-300 bg-emerald-950/80 px-2.5 py-0.5 rounded-full border border-emerald-700/80">
+                    {filteredCompletedMatches.length} {filteredCompletedMatches.length === 1 ? "Match" : "Matches"} • Last 6 Hours
+                  </span>
+                </div>
+                <p className="text-xs text-slate-400 mt-1">
+                  Completed international matches remain visible with final scores, results &amp; match center analytics for 6 hours after conclusion.
+                </p>
+              </div>
+            </div>
+
+            {viewMode === "table" ? (
+              <MatchScheduleTable matches={filteredCompletedMatches} />
+            ) : (
+              <div className={`grid gap-6 ${
+                filteredCompletedMatches.length === 1
+                  ? "grid-cols-1 max-w-3xl mx-auto"
+                  : filteredCompletedMatches.length === 2
+                  ? "grid-cols-1 md:grid-cols-2"
+                  : "grid-cols-1 md:grid-cols-2 lg:grid-cols-3"
+              }`}>
+                {filteredCompletedMatches.map((match) => (
+                  <MatchCard
+                    key={match.id}
+                    match={match}
+                    onStateChange={handleStateChange}
+                    onStepDelivery={handleStepDelivery}
+                    sandboxMode={sandboxMode}
+                  />
+                ))}
+              </div>
+            )}
+          </section>
         )}
 
         {/* Stage 3 Pre-Match Confirmed Playing 11 & Venue (CricAPI Schedule + 11v11 + Venue) */}

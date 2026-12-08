@@ -1200,9 +1200,11 @@ class CricApiSquadProvider:
                             p_a_fin, p_b_fin, p_d_fin = 50.0, 50.0, 0.0
                     except Exception:
                         pass
+                    completed_iso = datetime.now(timezone.utc).isoformat()
                     await conn.execute("""
                         UPDATE matches SET
                             state = 'COMPLETED',
+                            completed_at = COALESCE(completed_at, ?),
                             is_stumps = 0,
                             stumps_label = NULL,
                             p_team_a = ?,
@@ -1211,7 +1213,7 @@ class CricApiSquadProvider:
                             match_status_text = ?,
                             last_event_description = ?
                         WHERE id = ?
-                    """, (p_a_fin, p_b_fin, p_d_fin, status_text, status_text, mid))
+                    """, (completed_iso, p_a_fin, p_b_fin, p_d_fin, status_text, status_text, mid))
                     try:
                         from ...engine.cricsheet_pitch_intelligence import record_completed_match_result_async
                         from ...engine.self_learning_engine import process_completed_match_learning
@@ -2028,9 +2030,11 @@ class CricApiSquadProvider:
                             p_b_end = float(row_dict["p_team_b"]) if row_dict.get("p_team_b") is not None else round(100.0 - p_a_end, 1)
                             p_d_end = float(row_dict["p_draw"]) if (row_dict.get("format") == "TEST" and row_dict.get("p_draw") is not None) else 0.0
                         logger.info(f"Match {r_id} ({r_a} vs {r_b}) is no longer live on CricAPI. Marking COMPLETED ({st_txt}).")
+                        completed_iso = datetime.now(timezone.utc).isoformat()
                         await conn.execute("""
                             UPDATE matches SET
                                 state = 'COMPLETED',
+                                completed_at = COALESCE(completed_at, ?),
                                 is_stumps = 0,
                                 stumps_label = NULL,
                                 match_status_text = COALESCE(?, match_status_text),
@@ -2039,7 +2043,7 @@ class CricApiSquadProvider:
                                 p_team_b = ?,
                                 p_draw = ?
                             WHERE id = ?
-                        """, (st_txt, st_txt, p_a_end, p_b_end, p_d_end, r_id))
+                        """, (completed_iso, st_txt, st_txt, p_a_end, p_b_end, p_d_end, r_id))
                         try:
                             from ...engine.cricsheet_pitch_intelligence import record_completed_match_result_async
                             from ...engine.self_learning_engine import process_completed_match_learning

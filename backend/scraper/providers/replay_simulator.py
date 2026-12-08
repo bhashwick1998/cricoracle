@@ -9,6 +9,7 @@ STATE 4: LIVE_BALL_BY_BALL (step-by-step ball trigger or autonomous playback loo
 
 import asyncio
 import random
+from datetime import datetime, timezone
 from typing import Dict, Any, List, Optional
 from ...engine.stage1_macro import calculate_stage1_macro
 from ...engine.stage2_squad import calculate_stage2_squad
@@ -378,7 +379,11 @@ class ReplaySimulator:
                 total_cnt = cnt_row[1] if cnt_row else 0
                 if total_cnt > 0 and unplayed_cnt == 0:
                     # All curated replay balls played -> match is complete!
-                    await db_conn.execute("UPDATE matches SET state = 'COMPLETED' WHERE id = ?", (match_id,))
+                    completed_iso = datetime.now(timezone.utc).isoformat()
+                    await db_conn.execute(
+                        "UPDATE matches SET state = 'COMPLETED', completed_at = COALESCE(completed_at, ?) WHERE id = ?",
+                        (completed_iso, match_id),
+                    )
                     await db_conn.commit()
                     match["state"] = "COMPLETED"
                     return {
@@ -851,9 +856,11 @@ class ReplaySimulator:
 
         last_desc = status_text if is_completed else (commentary[:180] if len(commentary) > 180 else commentary)
 
+        completed_iso = datetime.now(timezone.utc).isoformat() if is_completed else None
         await db_conn.execute("""
             UPDATE matches SET
                 state = ?,
+                completed_at = CASE WHEN ? = 'COMPLETED' THEN COALESCE(completed_at, ?) ELSE completed_at END,
                 current_innings = ?,
                 current_score = ?,
                 current_wickets = ?,
@@ -876,7 +883,7 @@ class ReplaySimulator:
                 match_status_text = ?
             WHERE id = ?
         """, (
-            new_state, inn, new_score, new_wickets, overs, balls, target,
+            new_state, new_state, completed_iso, inn, new_score, new_wickets, overs, balls, target,
             striker_id, non_striker_id, bowler_id,
             new_p_a, new_p_b, new_p_draw, wpa, last_desc,
             res.get("batting_tank_pct", 100.0), res.get("bowling_tank_pct", 100.0),

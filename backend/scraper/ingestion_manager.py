@@ -10,8 +10,10 @@ import re
 import time
 import logging
 import aiosqlite
+from datetime import datetime, timezone
 from typing import Dict, Any, List, Optional
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
+from ..database.db import purge_expired_completed_matches
 
 from .providers.cric_json_provider import CricJsonProvider
 from .providers.html_scraper import HtmlScraper
@@ -742,12 +744,17 @@ class IngestionManager:
         """
         import httpx
         from bs4 import BeautifulSoup
-        from datetime import datetime
 
         conn = await self.db_factory()
         conn.row_factory = aiosqlite.Row
         updated_match_ids = []
         try:
+            # Step 0: Prune COMPLETED matches only after the 6-hour post-match retention window expires
+            purged_expired = await purge_expired_completed_matches(conn)
+            if purged_expired:
+                await conn.commit()
+                logger.info(f"Pruned {len(purged_expired)} expired completed match(es) past 6h retention: {purged_expired}")
+
             # Step 1: Clean up completed matches in DB whose status text or score indicates match has concluded
             async with conn.execute("""
                 SELECT m.*, ta.name AS team_a_name, tb.name AS team_b_name
@@ -766,14 +773,16 @@ class IngestionManager:
                 if is_finished:
                     logger.info(f"Auto-transitioning completed match {m['id']} to COMPLETED (status: {m.get('match_status_text')})")
                     res_text = comp_eval.get("result_description") or m.get("match_status_text") or m.get("last_event_description")
+                    completed_iso = datetime.now(timezone.utc).isoformat()
                     await conn.execute("""
                         UPDATE matches SET
                             state = 'COMPLETED',
+                            completed_at = COALESCE(completed_at, ?),
                             is_stumps = 0,
                             stumps_label = NULL,
                             match_status_text = COALESCE(?, match_status_text)
                         WHERE id = ?
-                    """, (res_text, m['id']))
+                    """, (completed_iso, res_text, m['id']))
                     try:
                         from ..engine.cricsheet_pitch_intelligence import record_completed_match_result_async
                         from ..engine.self_learning_engine import process_completed_match_learning
@@ -1493,9 +1502,11 @@ class IngestionManager:
             if live_data.get("pitch_report"):
                 await conn.execute("UPDATE matches SET pitch_report = ? WHERE id = ?", (live_data["pitch_report"], match_id))
 
+            completed_iso_ca = datetime.now(timezone.utc).isoformat() if new_state == "COMPLETED" else None
             await conn.execute("""
                 UPDATE matches SET
                     state = ?,
+                    completed_at = CASE WHEN ? = 'COMPLETED' THEN COALESCE(completed_at, ?) ELSE completed_at END,
                     current_innings = ?,
                     current_score = ?,
                     current_wickets = ?,
@@ -1522,6 +1533,8 @@ class IngestionManager:
                 WHERE id = ?
             """, (
                 new_state,
+                new_state,
+                completed_iso_ca,
                 live_data["current_innings"],
                 live_data["current_score"],
                 live_data["current_wickets"],
@@ -2733,9 +2746,11 @@ class IngestionManager:
             overs_lost_val = float(restrictions_data.get("restrictions", {}).get("overs_lost") or match.get("overs_lost") or 0.0) if restrictions_data.get("restrictions") else float(match.get("overs_lost") or 0.0)
             dls_target_val = restrictions_data.get("revised_target") or match.get("dls_target")
 
+            completed_iso_cb = datetime.now(timezone.utc).isoformat() if new_state == "COMPLETED" else None
             await conn.execute("""
                 UPDATE matches SET
                     state = ?,
+                    completed_at = CASE WHEN ? = 'COMPLETED' THEN COALESCE(completed_at, ?) ELSE completed_at END,
                     format = ?,
                     current_innings = ?,
                     current_score = ?,
@@ -2790,6 +2805,8 @@ class IngestionManager:
                 WHERE id = ?
             """, (
                 new_state,
+                new_state,
+                completed_iso_cb,
                 match_format,
                 inn_val,
                 runs, wickets, overs, balls,

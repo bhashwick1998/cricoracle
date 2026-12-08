@@ -36,7 +36,13 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from pydantic import BaseModel
 
-from .database.db import get_db, init_db, get_db_write_lock
+from .database.db import (
+    get_db,
+    init_db,
+    get_db_write_lock,
+    is_completed_match_within_retention,
+    purge_expired_completed_matches,
+)
 from .database.seed_data import seed_database
 from .scraper.ingestion_manager import IngestionManager
 from .engine.stage1_macro import calculate_stage1_macro
@@ -457,15 +463,10 @@ async def lifespan(app: FastAPI):
                 WHERE id = 'm_ban_sa_2026_test_1' OR series_name LIKE '%Centurion%' OR series_name LIKE '%SuperSport%'
             """)
 
-            # Purge any stale completed matches and removed temporary replay fixtures from database
-            await conn.execute("DELETE FROM match_deliveries WHERE match_id IN (SELECT id FROM matches WHERE state = 'COMPLETED' OR id LIKE 'm_replay_%' OR id = 'm_nz_ind_2026_test_2')")
-            await conn.execute("DELETE FROM match_squads WHERE match_id IN (SELECT id FROM matches WHERE state = 'COMPLETED' OR id LIKE 'm_replay_%' OR id = 'm_nz_ind_2026_test_2')")
-            await conn.execute("DELETE FROM concussion_substitutions WHERE match_id IN (SELECT id FROM matches WHERE state = 'COMPLETED' OR id LIKE 'm_replay_%' OR id = 'm_nz_ind_2026_test_2')")
-            try:
-                await conn.execute("DELETE FROM facebook_publish_log WHERE match_id LIKE 'm_replay_%' OR match_id = 'm_nz_ind_2026_test_2'")
-            except Exception:
-                pass
-            await conn.execute("DELETE FROM matches WHERE state = 'COMPLETED' OR id LIKE 'm_replay_%' OR id = 'm_nz_ind_2026_test_2'")
+            # Purge only expired completed matches (>6h past completion) and removed replay fixtures
+            purged_startup = await purge_expired_completed_matches(conn)
+            if purged_startup:
+                logger.info(f"Startup purge removed {len(purged_startup)} expired/legacy match(es).")
             await conn.commit()
         finally:
             await conn.close()
@@ -968,15 +969,16 @@ async def get_matches(
             query += " AND m.state = ?"
             params.append(state)
         else:
-            # Only serve live in-play matches (extracted from CricAPI) by default
-            query += " AND m.state = 'LIVE_BALL_BY_BALL'"
+            # Serve live in-play matches plus recently completed matches (retained for 6 hours)
+            query += " AND m.state IN ('LIVE_BALL_BY_BALL', 'COMPLETED')"
 
         query += " ORDER BY CASE m.state " \
                  "WHEN 'LIVE_BALL_BY_BALL' THEN 1 " \
-                 "WHEN 'XI_AND_TOSS_LOCKED' THEN 2 " \
-                 "WHEN 'SQUAD_ANNOUNCED' THEN 3 " \
-                 "WHEN 'UPCOMING_NO_SQUAD' THEN 4 " \
-                 "ELSE 5 END, m.scheduled_start ASC"
+                 "WHEN 'COMPLETED' THEN 2 " \
+                 "WHEN 'XI_AND_TOSS_LOCKED' THEN 3 " \
+                 "WHEN 'SQUAD_ANNOUNCED' THEN 4 " \
+                 "WHEN 'UPCOMING_NO_SQUAD' THEN 5 " \
+                 "ELSE 6 END, m.scheduled_start ASC"
 
         # Batch-load deliveries for matches that have delivery telemetry
         deliveries_by_match: Dict[str, List[Dict[str, Any]]] = {}
@@ -1309,8 +1311,21 @@ async def get_matches(
                 # Official ICC Match Completion Evaluation (Ends ODI/T20/Test matches when rules met)
                 completion_eval = evaluate_match_completion(m)
                 if completion_eval["is_completed"] or m.get("state") == "COMPLETED":
+                    was_not_completed = (m.get("state") != "COMPLETED")
                     m["state"] = "COMPLETED"
                     m["is_completed"] = True
+                    if was_not_completed and not m.get("completed_at"):
+                        comp_now_iso = datetime.now(timezone.utc).isoformat()
+                        m["completed_at"] = comp_now_iso
+                        try:
+                            async with get_db_write_lock():
+                                await conn.execute(
+                                    "UPDATE matches SET state = 'COMPLETED', completed_at = COALESCE(completed_at, ?) WHERE id = ?",
+                                    (comp_now_iso, m["id"]),
+                                )
+                            _dirty_stage3_freeze_commit = True
+                        except Exception:
+                            pass
                     m["result_description"] = m.get("result_description") or completion_eval.get("result_description") or m.get("match_status_text")
                     m["winning_team_id"] = m.get("winning_team_id") or completion_eval.get("winning_team_id")
                     m["winning_team_name"] = m.get("winning_team_name") or completion_eval.get("winning_team_name")
@@ -1633,8 +1648,8 @@ async def get_matches(
                 async with get_db_write_lock():
                     await conn.commit()
 
-            # Strict ICC International Match Filter: Exclude all non-international, A-team, domestic & youth fixtures, and strictly purge completed matches
-            enriched_matches = [m for m in enriched_matches if is_official_international_match(m) and m.get("state") != "COMPLETED"]
+            # Strict ICC International Match Filter: Exclude all non-international, A-team, domestic & youth fixtures
+            enriched_matches = [m for m in enriched_matches if is_official_international_match(m)]
             
         from datetime import timezone
         now_utc = datetime.now(timezone.utc)
@@ -1660,6 +1675,12 @@ async def get_matches(
                 m["is_cricdata_sourced"] = False
             st = str(m.get("state") or "").upper()
 
+            if st == "COMPLETED":
+                # Retain finished international matches on the site for at least 6 hours after completion
+                if is_completed_match_within_retention(m, now_utc=now_utc):
+                    filtered_matches.append(m)
+                continue
+
             sch_iso = m.get("scheduled_start")
             if not sch_iso:
                 continue
@@ -1679,19 +1700,11 @@ async def get_matches(
                 else:
                     match_duration = 4 * 3600
 
-                # User Rule: Strictly only show finished matches for 2 days (48 hours)
-                # The 48-hour window is counted after the match concludes
-                max_past_window = 2 * 86400
-
                 # 1. LIVE matches are kept if actively underway or stumps
                 # Exclude stale "live" records whose match duration has already passed by more than 24 hours
                 if st == "LIVE_BALL_BY_BALL" or bool(m.get("is_stumps")):
                     if (diff_sec + match_duration) >= -86400:
                         filtered_matches.append(m)
-                    continue
-
-                if st == "COMPLETED":
-                    # User requirement: Keep only live matches, remove all other types of matches inside match results, including match result text.
                     continue
                 elif st in ("XI_AND_TOSS_LOCKED", "SQUAD_ANNOUNCED", "UPCOMING_NO_SQUAD"):
                     # Upcoming fixtures (Stage 1 Macro, Stage 2 Squad, Stage 3 XI Locked)
@@ -1700,6 +1713,33 @@ async def get_matches(
                         filtered_matches.append(m)
             except Exception:
                 pass
+
+        _state_rank = {
+            "LIVE_BALL_BY_BALL": 1,
+            "COMPLETED": 2,
+            "XI_AND_TOSS_LOCKED": 3,
+            "SQUAD_ANNOUNCED": 4,
+            "UPCOMING_NO_SQUAD": 5,
+        }
+
+        def _match_sort_key(item: Dict[str, Any]):
+            st_k = str(item.get("state") or "").upper()
+            rank = _state_rank.get(st_k, 6)
+            if st_k == "COMPLETED":
+                comp_ts = 0.0
+                raw_c = item.get("completed_at")
+                if raw_c:
+                    try:
+                        dt_c = datetime.fromisoformat(str(raw_c).strip().replace("Z", "+00:00"))
+                        if dt_c.tzinfo is None:
+                            dt_c = dt_c.replace(tzinfo=timezone.utc)
+                        comp_ts = dt_c.timestamp()
+                    except Exception:
+                        comp_ts = 0.0
+                return (rank, -comp_ts, str(item.get("scheduled_start") or ""))
+            return (rank, 0.0, str(item.get("scheduled_start") or ""))
+
+        filtered_matches.sort(key=_match_sort_key)
 
         _set_cached_response(cache_key, filtered_matches)
         return filtered_matches if is_admin_req else [_redact_match_summary_for_public(m) for m in filtered_matches]
@@ -3168,12 +3208,29 @@ async def get_match_detail(
             match_data["p0_pre_match"] = 57.1
             match_data["match_status_text"] = "Stage 1 Macro Prediction (AUS 57.1% vs ENG 42.9%) • Sydney Cricket Ground • Squads TBA"
             match_data["last_event_description"] = "Stage 1 Macro Prediction (AUS 57.1% vs ENG 42.9%) • Sydney Cricket Ground • Squads TBA"
-        elif completion_eval["is_completed"]:
+        elif completion_eval["is_completed"] or match_data.get("state") == "COMPLETED":
+            was_not_completed = (match_data.get("state") != "COMPLETED")
             match_data["state"] = "COMPLETED"
             match_data["is_completed"] = True
-            match_data["result_description"] = completion_eval["result_description"]
-            match_data["winning_team_id"] = completion_eval["winning_team_id"]
-            match_data["winning_team_name"] = completion_eval["winning_team_name"]
+            if was_not_completed and not match_data.get("completed_at"):
+                comp_now_iso = datetime.now(timezone.utc).isoformat()
+                match_data["completed_at"] = comp_now_iso
+                try:
+                    async with get_db_write_lock():
+                        await conn.execute(
+                            "UPDATE matches SET state = 'COMPLETED', completed_at = COALESCE(completed_at, ?) WHERE id = ?",
+                            (comp_now_iso, match_id),
+                        )
+                        await conn.commit()
+                except Exception:
+                    pass
+            match_data["result_description"] = (
+                match_data.get("result_description")
+                or completion_eval.get("result_description")
+                or match_data.get("match_status_text")
+            )
+            match_data["winning_team_id"] = match_data.get("winning_team_id") or completion_eval.get("winning_team_id")
+            match_data["winning_team_name"] = match_data.get("winning_team_name") or completion_eval.get("winning_team_name")
             match_data["is_stopped"] = False
             match_data["stoppage_reason"] = None
             match_data["stoppage_label"] = None

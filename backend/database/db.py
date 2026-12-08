@@ -2,13 +2,91 @@ import os
 import asyncio
 import logging
 import aiosqlite
+from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any, Dict, List, Optional
 from contextlib import asynccontextmanager
 
 logger = logging.getLogger("cricoracle.db")
 
+COMPLETED_MATCH_RETENTION_HOURS = 6.0
+
 DB_PATH = Path(__file__).parent.parent / "cricoracle.db"
 SCHEMA_PATH = Path(__file__).parent / "schema.sql"
+
+
+def is_completed_match_within_retention(
+    match_row: Dict[str, Any],
+    now_utc: Optional[datetime] = None,
+    retention_hours: float = COMPLETED_MATCH_RETENTION_HOURS,
+) -> bool:
+    """Returns True iff a COMPLETED match finished within the last `retention_hours` (default 6h)."""
+    raw_ts = match_row.get("completed_at")
+    if not raw_ts:
+        return False
+    try:
+        completed_dt = datetime.fromisoformat(str(raw_ts).strip().replace("Z", "+00:00"))
+        if completed_dt.tzinfo is None:
+            completed_dt = completed_dt.replace(tzinfo=timezone.utc)
+        now = now_utc or datetime.now(timezone.utc)
+        if now.tzinfo is None:
+            now = now.replace(tzinfo=timezone.utc)
+        age_sec = (now - completed_dt).total_seconds()
+        return age_sec <= float(retention_hours) * 3600.0
+    except Exception:
+        return False
+
+
+async def purge_expired_completed_matches(
+    conn,
+    now_utc: Optional[datetime] = None,
+    retention_hours: float = COMPLETED_MATCH_RETENTION_HOURS,
+) -> List[str]:
+    """
+    Deletes COMPLETED matches ONLY after `retention_hours` (6 hours) have elapsed since `completed_at`,
+    plus legacy replay/removed fixtures. Keeps recently finished matches intact on the site.
+    """
+    now = now_utc or datetime.now(timezone.utc)
+    expired_ids: List[str] = []
+    replay_or_legacy_ids: List[str] = []
+
+    try:
+        async with conn.execute(
+            "SELECT id, state, completed_at FROM matches "
+            "WHERE state = 'COMPLETED' OR id LIKE 'm_replay_%' OR id = 'm_nz_ind_2026_test_2'"
+        ) as cur:
+            rows = await cur.fetchall()
+    except Exception:
+        return []
+
+    for row in rows:
+        r_dict = dict(row) if not isinstance(row, tuple) else {"id": row[0], "state": row[1], "completed_at": row[2]}
+        mid = str(r_dict.get("id") or "")
+        if not mid:
+            continue
+        if mid.startswith("m_replay_") or mid == "m_nz_ind_2026_test_2":
+            expired_ids.append(mid)
+            replay_or_legacy_ids.append(mid)
+        elif not is_completed_match_within_retention(r_dict, now_utc=now, retention_hours=retention_hours):
+            expired_ids.append(mid)
+
+    if not expired_ids:
+        return []
+
+    placeholders = ",".join("?" for _ in expired_ids)
+    for tbl in ("match_deliveries", "match_squads", "concussion_substitutions"):
+        try:
+            await conn.execute(f"DELETE FROM {tbl} WHERE match_id IN ({placeholders})", expired_ids)
+        except Exception:
+            pass
+    if replay_or_legacy_ids:
+        r_ph = ",".join("?" for _ in replay_or_legacy_ids)
+        try:
+            await conn.execute(f"DELETE FROM facebook_publish_log WHERE match_id IN ({r_ph})", replay_or_legacy_ids)
+        except Exception:
+            pass
+    await conn.execute(f"DELETE FROM matches WHERE id IN ({placeholders})", expired_ids)
+    return expired_ids
 
 _db_write_lock = asyncio.Lock()
 
@@ -93,6 +171,7 @@ async def init_db():
         await add_col("matches", "day_start_overs", "REAL DEFAULT NULL")
         await add_col("matches", "stage3_frozen_json", "TEXT DEFAULT NULL")
         await add_col("matches", "live_pitch_state_json", "TEXT DEFAULT NULL")
+        await add_col("matches", "completed_at", "TEXT DEFAULT NULL")
         await add_col("matches", "innings_1_declared", "INTEGER DEFAULT 0")
         await add_col("matches", "innings_2_declared", "INTEGER DEFAULT 0")
         await add_col("matches", "innings_3_declared", "INTEGER DEFAULT 0")
