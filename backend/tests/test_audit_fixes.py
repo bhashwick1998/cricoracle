@@ -721,5 +721,43 @@ class TestBatch3ScrapersAndParsers(unittest.TestCase):
         self.assertEqual((p2["runs"], p2["wickets"], p2["overs"], p2["balls"]), (310, 10, 98, 2))
 
 
+class TestProductionReadinessFixes(unittest.TestCase):
+    def test_piml_engine_loads_native_boosters_without_sklearn(self):
+        import sys
+        from unittest import mock
+        import xgboost as xgb
+        from backend.engine.piml_engine import CricketPIMLEngine
+
+        eng = CricketPIMLEngine()
+        # Simulate Render production environment where scikit-learn is absent
+        with mock.patch.dict(sys.modules, {"sklearn": None}):
+            eng.train_or_load_models(force_retrain=False)
+            for fmt in ("TEST", "ODI", "T20"):
+                self.assertIn(fmt, eng.regressors)
+                self.assertIn(fmt, eng.classifiers)
+                self.assertIsInstance(eng.regressors[fmt], xgb.Booster)
+                self.assertIsInstance(eng.classifiers[fmt], xgb.Booster)
+            res = eng.predict_piml(
+                score=120, overs=22.0, wickets=2, fmt="ODI",
+                pitch_archetype="balanced", team_a="SA", team_b="BAN",
+            )
+            self.assertGreaterEqual(res["proj_final"], 120)
+            self.assertAlmostEqual(res["prob_a"] + res["prob_b"], 100.0, delta=0.2)
+
+    def test_frontend_worker_canonical_url_www_redirect_and_api_head(self):
+        from pathlib import Path
+        repo_root = Path(__file__).resolve().parents[2]
+        wrangler_txt = (repo_root / "frontend" / "wrangler.jsonc").read_text(encoding="utf-8")
+        self.assertIn('"NEXT_PUBLIC_SITE_URL": "https://cricoracle.site"', wrangler_txt)
+        self.assertNotIn('"NEXT_PUBLIC_SITE_URL": "https://www.cricoracle.site"', wrangler_txt)
+
+        worker_txt = (repo_root / "frontend" / "worker.mjs").read_text(encoding="utf-8")
+        self.assertIn("www.cricoracle.site", worker_txt)
+        self.assertIn("Response.redirect", worker_txt)
+
+        route_txt = (repo_root / "frontend" / "app" / "api" / "[...path]" / "route.ts").read_text(encoding="utf-8")
+        self.assertIn("export async function HEAD(", route_txt)
+
+
 if __name__ == "__main__":
     unittest.main()

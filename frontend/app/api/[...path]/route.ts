@@ -113,7 +113,7 @@ async function proxyRequest(
       responseHeaders["ETag"] = etag;
     }
 
-    const isNullBodyStatus = [101, 204, 205, 304].includes(upstreamRes.status);
+    const isNullBodyStatus = [101, 204, 205, 304].includes(upstreamRes.status) || req.method === "HEAD";
     return new NextResponse(isNullBodyStatus ? null : body, {
       status: upstreamRes.status,
       headers: responseHeaders,
@@ -127,6 +127,10 @@ async function proxyRequest(
 }
 
 export async function GET(req: NextRequest, context: { params: Promise<{ path: string[] }> }) {
+  return proxyRequest(req, context);
+}
+
+export async function HEAD(req: NextRequest, context: { params: Promise<{ path: string[] }> }) {
   return proxyRequest(req, context);
 }
 

@@ -20,6 +20,6 @@
   "vars": {
     "NEXT_PUBLIC_API_URL": "https://cricoracle-backend-xzcw.onrender.com",
     "BACKEND_URL": "https://cricoracle-backend-xzcw.onrender.com",
-    "NEXT_PUBLIC_SITE_URL": "https://www.cricoracle.site"
+    "NEXT_PUBLIC_SITE_URL": "https://cricoracle.site"
   }
 }

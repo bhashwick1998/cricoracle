@@ -238,11 +238,26 @@ FEATURE_NAMES = [
 class CricketPIMLEngine:
     """
     Manages format-specific XGBoost regressors and classifiers with physics-informed wrapping.
+    Uses native sklearn-free `xgb.Booster` + `xgb.DMatrix` so production inference and warmup
+    run cleanly without `scikit-learn` installed.
     """
     def __init__(self):
-        self.regressors: Dict[str, xgb.XGBRegressor] = {}
-        self.classifiers: Dict[str, xgb.XGBClassifier] = {}
+        self.regressors: Dict[str, Any] = {}
+        self.classifiers: Dict[str, Any] = {}
         self.trained_formats: List[str] = []
+
+    @staticmethod
+    def _predict_reg(model: Any, X_in: np.ndarray) -> float:
+        if isinstance(model, xgb.Booster):
+            return float(model.predict(xgb.DMatrix(X_in))[0])
+        return float(model.predict(X_in)[0])
+
+    @staticmethod
+    def _predict_clf_pos_proba(model: Any, X_in: np.ndarray) -> float:
+        if isinstance(model, xgb.Booster):
+            pred = np.asarray(model.predict(xgb.DMatrix(X_in)), dtype=float).ravel()
+            return float(pred[0]) if pred.size else 0.5
+        return float(model.predict_proba(X_in)[0][1])
 
     def train_or_load_models(self, force_retrain: bool = False):
         formats = ["TEST", "ODI", "T20"]
@@ -251,10 +266,10 @@ class CricketPIMLEngine:
             clf_path = os.path.join(MODELS_DIR, f"piml_clf_{fmt.lower()}.json")
 
             if not force_retrain and os.path.exists(reg_path) and os.path.exists(clf_path):
-                # Load pre-trained models
-                reg = xgb.XGBRegressor()
+                # Load pre-trained native XGBoost boosters (zero scikit-learn dependency)
+                reg = xgb.Booster()
                 reg.load_model(reg_path)
-                clf = xgb.XGBClassifier()
+                clf = xgb.Booster()
                 clf.load_model(clf_path)
                 self.regressors[fmt] = reg
                 self.classifiers[fmt] = clf
@@ -318,38 +333,38 @@ class CricketPIMLEngine:
             self._train_format_piml(f_key, reg_path, clf_path)
             return
 
-        reg = xgb.XGBRegressor(
-            n_estimators=75,
-            max_depth=2,
-            learning_rate=0.05,
-            min_child_weight=6,
-            reg_lambda=18.0,
-            reg_alpha=3.0,
-            subsample=0.80,
-            colsample_bytree=0.80,
-            random_state=42,
-            n_jobs=2
-        )
-        reg.fit(X, y_rem)
+        reg_params = {
+            "objective": "reg:squarederror",
+            "max_depth": 2,
+            "eta": 0.05,
+            "min_child_weight": 6,
+            "lambda": 18.0,
+            "alpha": 3.0,
+            "subsample": 0.80,
+            "colsample_bytree": 0.80,
+            "seed": 42,
+            "nthread": 2,
+        }
+        reg = xgb.train(reg_params, xgb.DMatrix(X, label=y_rem), num_boost_round=75)
         self.regressors[f_key] = reg
 
         mask = w_win > 0.5
         X_clf = X[mask] if np.sum(mask) >= 12 else X
         y_clf = (y_win[mask] >= 0.5).astype(np.float32) if np.sum(mask) >= 12 else (y_win >= 0.5).astype(np.float32)
-        clf = xgb.XGBClassifier(
-            n_estimators=65,
-            max_depth=2,
-            learning_rate=0.04,
-            min_child_weight=7,
-            reg_lambda=20.0,
-            reg_alpha=2.0,
-            subsample=0.80,
-            colsample_bytree=0.75,
-            random_state=42,
-            n_jobs=2,
-            eval_metric="logloss"
-        )
-        clf.fit(X_clf, y_clf)
+        clf_params = {
+            "objective": "binary:logistic",
+            "eval_metric": "logloss",
+            "max_depth": 2,
+            "eta": 0.04,
+            "min_child_weight": 7,
+            "lambda": 20.0,
+            "alpha": 2.0,
+            "subsample": 0.80,
+            "colsample_bytree": 0.75,
+            "seed": 42,
+            "nthread": 2,
+        }
+        clf = xgb.train(clf_params, xgb.DMatrix(X_clf, label=y_clf), num_boost_round=65)
         self.classifiers[f_key] = clf
 
         if f_key not in self.trained_formats:
@@ -418,32 +433,32 @@ class CricketPIMLEngine:
             p_win = 1.0 / (1.0 + math.exp(-((p0 - 50.0) / 18.0 + win_score_edge)))
             y_win[i] = 1 if np.random.rand() < p_win else 0
 
-        # Fit XGBoost Regressor (predicting remaining runs)
-        reg = xgb.XGBRegressor(
-            n_estimators=120,
-            max_depth=4,
-            learning_rate=0.06,
-            subsample=0.85,
-            colsample_bytree=0.85,
-            random_state=42,
-            n_jobs=2
-        )
-        reg.fit(X, y_rem)
+        # Fit XGBoost Regressor (predicting remaining runs) via native sklearn-free Booster
+        reg_params = {
+            "objective": "reg:squarederror",
+            "max_depth": 4,
+            "eta": 0.06,
+            "subsample": 0.85,
+            "colsample_bytree": 0.85,
+            "seed": 42,
+            "nthread": 2,
+        }
+        reg = xgb.train(reg_params, xgb.DMatrix(X, label=y_rem), num_boost_round=120)
         reg.save_model(reg_path)
         self.regressors[fmt] = reg
 
-        # Fit XGBoost Classifier (predicting win)
-        clf = xgb.XGBClassifier(
-            n_estimators=100,
-            max_depth=3,
-            learning_rate=0.05,
-            subsample=0.85,
-            colsample_bytree=0.85,
-            random_state=42,
-            n_jobs=2,
-            eval_metric="logloss"
-        )
-        clf.fit(X, y_win)
+        # Fit XGBoost Classifier (predicting win) via native sklearn-free Booster
+        clf_params = {
+            "objective": "binary:logistic",
+            "eval_metric": "logloss",
+            "max_depth": 3,
+            "eta": 0.05,
+            "subsample": 0.85,
+            "colsample_bytree": 0.85,
+            "seed": 42,
+            "nthread": 2,
+        }
+        clf = xgb.train(clf_params, xgb.DMatrix(X, label=y_win), num_boost_round=100)
         clf.save_model(clf_path)
         self.classifiers[fmt] = clf
 
@@ -502,7 +517,7 @@ class CricketPIMLEngine:
 
         # 1. XGBoost Raw Remaining Runs Prediction
         X_in = fv.reshape(1, -1)
-        pred_rem_runs = float(reg.predict(X_in)[0])
+        pred_rem_runs = self._predict_reg(reg, X_in)
 
         # PIML Constraint 1: Strict Monotonicity (Remaining runs >= 0)
         rem_overs = max(0.0, max_overs - overs)
@@ -533,7 +548,7 @@ class CricketPIMLEngine:
         piml_milestone_score = int(round(score + (ms_rem_ov * rem_rpo * 0.98)))
 
         # 2. XGBoost Win Probability & Smooth Calibration
-        win_proba_raw = float(clf.predict_proba(X_in)[0][1]) * 100.0
+        win_proba_raw = self._predict_clf_pos_proba(clf, X_in) * 100.0
         prog_ratio = overs / max_overs
         prob_a_adj = max(2.0, min(98.0, win_proba_raw))
         prob_a, prob_b = calibrate_isotonic_win_prob(prob_a_adj, prog_ratio, model_key, team_a=team_a, team_b=team_b, pitch_archetype=pitch)

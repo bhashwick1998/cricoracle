@@ -43,7 +43,18 @@ export async function pingRenderHealth(env) {
 }
 
 const worker = {
-  fetch: openNextHandler.fetch,
+  async fetch(request, env, ctx) {
+    try {
+      const url = new URL(request.url);
+      if (url.hostname.toLowerCase() === "www.cricoracle.site") {
+        url.hostname = "cricoracle.site";
+        return Response.redirect(url.toString(), 301);
+      }
+    } catch {
+      // Fall through to OpenNext handler if URL parsing fails
+    }
+    return openNextHandler.fetch(request, env, ctx);
+  },
   async scheduled(controller, env, ctx) {
     const task = pingRenderHealth(env);
     if (ctx && typeof ctx.waitUntil === "function") {
