@@ -1754,37 +1754,21 @@ def run_live_vectorized_monte_carlo(
     max_balls = int(revised_match_overs * 6)
     balls_remaining = int(max(0, max_balls - int(balls_bowled)))
 
-    if wickets_remaining == 0 or balls_remaining <= 0:
-        if innings == 1:
-            projected_target = current_score + 1
-            from .cricsheet_pitch_intelligence import canonicalize_pitch_type
-            canon_p = canonicalize_pitch_type(live_pitch_type)
-            if canon_p == "flat":
-                par = 300.0 if fmt == "ODI" else 195.0
-            elif canon_p == "dusty":
-                par = 255.0 if fmt == "ODI" else 152.0
-            elif canon_p == "green":
-                par = 265.0 if fmt == "ODI" else 162.0
-            elif canon_p == "bouncy":
-                par = 285.0 if fmt == "ODI" else 172.0
-            else:
-                par = 275.0 if fmt == "ODI" else 168.0
-            chase_difficulty = (projected_target - par) / (40.0 if fmt == "ODI" else 28.0)
-            p_defending = 1.0 / (1.0 + math.exp(-chase_difficulty))
-            return round((p_defending if team_a_batting else (1.0 - p_defending)) * 100.0, 1), round((1.0 - (p_defending if team_a_batting else (1.0 - p_defending))) * 100.0, 1), 0.0
+    if innings != 1 and (wickets_remaining == 0 or balls_remaining <= 0):
+        eff_tgt = target_runs if target_runs is not None else ((innings_1_score + 1) if innings_1_score is not None else (275 if fmt == "ODI" else 169))
+        if current_score >= eff_tgt:
+            return (100.0 if team_a_batting else 0.0), (0.0 if team_a_batting else 100.0), 0.0
+        elif current_score == eff_tgt - 1:
+            return 50.0, 50.0, 0.0
         else:
-            eff_tgt = target_runs if target_runs is not None else ((innings_1_score + 1) if innings_1_score is not None else (275 if fmt == "ODI" else 169))
-            if current_score >= eff_tgt:
-                return (100.0 if team_a_batting else 0.0), (0.0 if team_a_batting else 100.0), 0.0
-            elif current_score == eff_tgt - 1:
-                return 50.0, 50.0, 0.0
-            else:
-                return (0.0 if team_a_batting else 100.0), (100.0 if team_a_batting else 0.0), 0.0
+            return (0.0 if team_a_batting else 100.0), (100.0 if team_a_batting else 0.0), 0.0
 
     if innings == 1:
         # Unified 1st-Innings Projection Distribution + Coupled Match-Day Pace Chase Model
+        # (Continuous all the way through 49.5 -> 50.0 overs, 19.5 -> 20.0 overs, and 10th-wicket all-out)
         pitch_type = canonicalize_pitch_type(live_pitch_type)
         curr_ov_float = float(current_overs) + float(current_balls) / 6.0
+        inn1_complete = (wickets_remaining == 0 or balls_remaining <= 0)
 
         bat_t = team_a if team_a_batting else team_b
         bowl_t = team_b if team_a_batting else team_a
@@ -1796,54 +1780,6 @@ def run_live_vectorized_monte_carlo(
         chase_par = chase_phase_rates["par"]
         if resolved_v_par > 0:
             chase_par = 0.55 * chase_par + 0.45 * resolved_v_par
-
-        from .player_projections import predict_live_innings_score_monte_carlo
-        mc_live = predict_live_innings_score_monte_carlo(
-            fmt=fmt,
-            curr_score=current_score,
-            curr_wkts=current_wickets,
-            curr_overs=float(current_overs),
-            curr_balls=current_balls,
-            batting_squad=list(batting_squad or []),
-            bowling_squad=list(bowling_squad or []),
-            ground_arch=pitch_type,
-            match_data={
-                "id": f"{team_a}_{team_b}_{fmt}",
-                "batting_team": bat_t,
-                "bowling_team": bowl_t,
-                "team_a": team_a,
-                "team_b": team_b,
-                "historical_venue_par": resolved_v_par if resolved_v_par > 0 else None,
-                "venue": venue_name,
-                "is_day_night": 1 if is_day_night else 0,
-                "dew_factor": float(dew_factor),
-                "current_innings": 1,
-                "scheduled_overs": revised_match_overs if fmt != "TEST" else None,
-                "overs_lost": float(overs_lost or 0.0),
-            },
-            weather_report={"overs_lost": float(overs_lost or 0.0)} if overs_lost else None,
-            n_sims=400
-        )
-
-        bq_lo_mult = max(0.95, min(1.05, batting_quality_mult)) if batting_squad else max(0.88, min(1.12, batting_quality_mult))
-        mu_1st = float(mc_live["proj_final"]) * bq_lo_mult
-        if death_bowlers_exhausted and fmt != "ODI":
-            mu_1st *= (1.02 if batting_squad else 1.04)
-        if finisher_count >= 1 and fmt != "ODI" and not batting_squad:
-            mu_1st *= 1.03
-
-        if pitch_sweat_index > 0.0:
-            mu_1st *= (1.0 - min(0.10, (pitch_sweat_index / 10.0) * 0.10))
-        if outfield_friction_pct > 0.0:
-            mu_1st *= (1.0 - min(0.07, (outfield_friction_pct / 100.0) * 0.07))
-
-        # Calibrated empirical conditional spread at match progress (never narrow 8.9-run variance!)
-        prog_rem = math.sqrt(max(0.04, balls_remaining / max_balls))
-        sd_1st = max(8.0, (46.0 if fmt == "ODI" else 23.0) * prog_rem)
-        total_1st_scores = np.maximum(
-            float(current_score),
-            rng.normal(loc=mu_1st, scale=sd_1st, size=n_sims) + duel_edge * 0.6
-        )
 
         # Shared Match-Day Latent Pitch Pace Coupling:
         # High PP scoring driven purely by flat/fast deck pace (beyond wicket preservation) lifts
@@ -1865,8 +1801,70 @@ def run_live_vectorized_monte_carlo(
             chasing_tactical_bias = 0.0
 
         expected_chase_loc = chase_par + shared_pitch_shift + dew_chase_boost + chasing_tactical_bias
-        chase_scores = rng.normal(loc=expected_chase_loc, scale=(50.0 if fmt == "ODI" else 28.0), size=n_sims)
-        p_batting_wins = max(0.02, min(0.98, float(np.mean(total_1st_scores > chase_scores))))
+        chase_sd = 50.0 if fmt == "ODI" else 28.0
+
+        if inn1_complete:
+            # Innings 1 total is finalized (exact current_score); evaluate analytically against the exact
+            # same chasing distribution before applying the identical P0 Bayesian Log-Odds fusion below.
+            z_def = (float(current_score) - expected_chase_loc) / (chase_sd * math.sqrt(2.0))
+            p_batting_wins = max(0.02, min(0.98, 0.5 * (1.0 + math.erf(z_def))))
+        else:
+            from .player_projections import predict_live_innings_score_monte_carlo
+            mc_live = predict_live_innings_score_monte_carlo(
+                fmt=fmt,
+                curr_score=current_score,
+                curr_wkts=current_wickets,
+                curr_overs=float(current_overs),
+                curr_balls=current_balls,
+                batting_squad=list(batting_squad or []),
+                bowling_squad=list(bowling_squad or []),
+                ground_arch=pitch_type,
+                match_data={
+                    "id": f"{team_a}_{team_b}_{fmt}",
+                    "batting_team": bat_t,
+                    "bowling_team": bowl_t,
+                    "team_a": team_a,
+                    "team_b": team_b,
+                    "historical_venue_par": resolved_v_par if resolved_v_par > 0 else None,
+                    "venue": venue_name,
+                    "is_day_night": 1 if is_day_night else 0,
+                    "dew_factor": float(dew_factor),
+                    "current_innings": 1,
+                    "scheduled_overs": revised_match_overs if fmt != "TEST" else None,
+                    "overs_lost": float(overs_lost or 0.0),
+                },
+                weather_report={"overs_lost": float(overs_lost or 0.0)} if overs_lost else None,
+                n_sims=400
+            )
+
+            # Scale quality/condition multipliers strictly on remaining expected runs (never runs already scored)
+            exp_rem_1st = max(0.0, float(mc_live["proj_final"]) - float(current_score))
+            bq_lo_mult = max(0.95, min(1.05, batting_quality_mult)) if batting_squad else max(0.88, min(1.12, batting_quality_mult))
+            exp_rem_1st *= bq_lo_mult
+            if death_bowlers_exhausted and fmt != "ODI":
+                exp_rem_1st *= (1.02 if batting_squad else 1.04)
+            if finisher_count >= 1 and fmt != "ODI" and not batting_squad:
+                exp_rem_1st *= 1.03
+
+            if pitch_sweat_index > 0.0:
+                exp_rem_1st *= (1.0 - min(0.10, (pitch_sweat_index / 10.0) * 0.10))
+            if outfield_friction_pct > 0.0:
+                exp_rem_1st *= (1.0 - min(0.07, (outfield_friction_pct / 100.0) * 0.07))
+
+            duel_decay = min(1.0, float(balls_remaining) / 12.0)
+            mu_1st = float(current_score) + exp_rem_1st + (duel_edge * 0.6 * duel_decay)
+
+            # Calibrated empirical conditional spread that shrinks smoothly to 0 as balls_remaining -> 0
+            prog_rem = math.sqrt(max(0.0, float(balls_remaining) / max(1.0, float(max_balls))))
+            sd_raw = (46.0 if fmt == "ODI" else 23.0) * prog_rem
+            sd_1st = max(8.0, sd_raw) if balls_remaining >= 18 else min(sd_raw, 2.2 * math.sqrt(float(balls_remaining)))
+
+            # Exact closed-form normal-difference probability P(Total_1st > Chase) eliminates
+            # Monte Carlo seed jitter and floor-truncation seams across the entire 1st innings
+            # (including 47.5 -> 48.0 -> 49.5 -> 50.0 in ODI and 17.5 -> 19.5 -> 20.0 in T20I).
+            comb_sd = math.sqrt(sd_1st * sd_1st + chase_sd * chase_sd)
+            z_live = (mu_1st - expected_chase_loc) / (comb_sd * math.sqrt(2.0))
+            p_batting_wins = max(0.02, min(0.98, 0.5 * (1.0 + math.erf(z_live))))
     else:
         # 2nd innings chase
         effective_target = target_runs if target_runs is not None else ((innings_1_score + 1) if innings_1_score is not None else (275 if fmt == "ODI" else 169))
@@ -2065,7 +2063,7 @@ def run_live_vectorized_monte_carlo(
 
     # Log-Odds Bayesian Prior Fusion & Innings Continuity
     if innings == 1:
-        match_progress = balls_bowled / max_balls
+        match_progress = min(1.0, float(balls_bowled) / max(1.0, float(max_balls)))
         p0_batting = max(0.02, min(0.98, (p0_pre_match / 100.0) if team_a_batting else (1.0 - (p0_pre_match / 100.0))))
         p_sim = max(0.02, min(0.98, float(p_batting_wins)))
 
@@ -2978,9 +2976,11 @@ def calculate_stage4_live(
         }
         par_proj = proj_chase_final
 
-    # First-over bridge from pre-match P0 and 1-ball non-wicket continuity guard (limited overs)
-    is_terminal_state = (int(wickets) >= 10) or (
-        int(innings) == 2 and target is not None and int(score) >= int(target)
+    # First-over bridge from pre-match P0 and 1-ball continuity guard (limited overs)
+    # Note: Innings 1 all-out is NOT match-terminal (Innings 2 has not started yet).
+    is_terminal_state = (int(innings) == 2) and (
+        int(wickets) >= 10
+        or (target is not None and int(score) >= int(target))
     )
     if fmt_upper != "TEST" and not bool(is_stumps) and not is_terminal_state:
         if int(innings) == 1 and 0.0 < curr_ov_float < 1.0 and int(wickets) == 0 and int(score) < 20:
@@ -2996,32 +2996,45 @@ def calculate_stage4_live(
             and prev_wickets is not None
             and prev_overs is not None
             and prev_balls is not None
-            and int(wickets) == int(prev_wickets)
             and int(score) >= int(prev_score)
+            and int(wickets) >= int(prev_wickets)
         ):
             curr_b_tot = int(overs) * 6 + int(balls)
             prev_b_tot = int(prev_overs) * 6 + int(prev_balls)
             balls_elapsed = curr_b_tot - prev_b_tot
+            wkts_elapsed = int(wickets) - int(prev_wickets)
             if 0 <= balls_elapsed <= 2:
                 r_step = int(score) - int(prev_score)
                 rem_b_tot = max(0, int(round((resolved_sched_ov or std_ov_div) * 6)) - curr_b_tot)
                 prev_pa_f = float(previous_p_team_a)
-                delta_pa = float(p_team_a_live) - prev_pa_f
+                pre_guard_pa = float(p_team_a_live)
+                delta_pa = pre_guard_pa - prev_pa_f
                 is_t20_f = "T20" in fmt_upper
-                if r_step <= 2 and (int(innings) == 1 or rem_b_tot > 12):
-                    max_q = 3.5 if is_t20_f else 2.5
+                if wkts_elapsed == 0:
+                    if r_step <= 2 and (int(innings) == 1 or rem_b_tot > 12):
+                        max_q = 3.5 if is_t20_f else 2.5
+                        if abs(delta_pa) > max_q:
+                            p_team_a_live = round(max(0.5, min(99.5, prev_pa_f + (max_q if delta_pa > 0 else -max_q))), 1)
+                    elif int(innings) == 1 and 3 <= r_step <= 7:
+                        max_q = 6.5 if is_t20_f else 4.5
+                        if abs(delta_pa) > max_q:
+                            p_team_a_live = round(max(0.5, min(99.5, prev_pa_f + (max_q if delta_pa > 0 else -max_q))), 1)
+                    elif int(innings) == 2 and rem_b_tot <= 12:
+                        if r_step == 0 and abs(delta_pa) > 5.5:
+                            p_team_a_live = round(max(0.5, min(99.5, prev_pa_f + (5.5 if delta_pa > 0 else -5.5))), 1)
+                        elif r_step in (1, 2) and target is not None:
+                            max_neg = 1.5 if (int(target) - int(score)) <= rem_b_tot * 1.5 else 3.5
+                            bat_delta = delta_pa if team_a_batting else -delta_pa
+                            if bat_delta < -max_neg:
+                                adj_pa = (prev_pa_f - max_neg) if team_a_batting else (prev_pa_f + max_neg)
+                                p_team_a_live = round(max(0.5, min(99.5, adj_pa)), 1)
+                elif int(innings) == 1 and wkts_elapsed == 1 and rem_b_tot <= 18:
+                    max_q = 7.0 if is_t20_f else 5.0
                     if abs(delta_pa) > max_q:
                         p_team_a_live = round(max(0.5, min(99.5, prev_pa_f + (max_q if delta_pa > 0 else -max_q))), 1)
-                elif int(innings) == 2 and rem_b_tot <= 12:
-                    if r_step == 0 and abs(delta_pa) > 5.5:
-                        p_team_a_live = round(max(0.5, min(99.5, prev_pa_f + (5.5 if delta_pa > 0 else -5.5))), 1)
-                    elif r_step in (1, 2) and target is not None:
-                        max_neg = 1.5 if (int(target) - int(score)) <= rem_b_tot * 1.5 else 3.5
-                        bat_delta = delta_pa if team_a_batting else -delta_pa
-                        if bat_delta < -max_neg:
-                            adj_pa = (prev_pa_f - max_neg) if team_a_batting else (prev_pa_f + max_neg)
-                            p_team_a_live = round(max(0.5, min(99.5, adj_pa)), 1)
                 p_team_b_live = round(100.0 - p_team_a_live, 1)
+                if float(p_team_a_live) != pre_guard_pa:
+                    wpa = round(float(p_team_a_live) - prev_pa_f, 1)
 
         if int(innings) == 2 and "eff_target" in locals() and int(score) < int(eff_target):
             chase_win_p_sync = float(p_team_a_live if team_a_batting else p_team_b_live) / 100.0

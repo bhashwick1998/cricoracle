@@ -758,6 +758,100 @@ class TestProductionReadinessFixes(unittest.TestCase):
         route_txt = (repo_root / "frontend" / "app" / "api" / "[...path]" / "route.ts").read_text(encoding="utf-8")
         self.assertIn("export async function HEAD(", route_txt)
 
+    def test_stage4_innings1_end_of_innings_continuity_odi_and_t20i(self):
+        from backend.engine.stage4_live import calculate_stage4_live, run_live_vectorized_monte_carlo
+
+        bat = {"id": "b1", "name": "Mustafizur Rahman", "role": "Bowler", "balls_faced": 5}
+        ns = {"id": "b2", "name": "Taskin Ahmed", "role": "Bowler", "balls_faced": 8}
+        bowl = {"id": "bw1", "name": "Kagiso Rabada", "role": "Bowler", "bowling_style": "Right-arm fast"}
+
+        # 1. SA vs BAN ODI 49.5 -> 50.0 across pitches (stateless + step, +1/+4/+6/WKT)
+        for pitch, venue in (("balanced", "east_london"), ("green", "johannesburg"), ("dusty", "east_london")):
+            mc_495, _, _ = run_live_vectorized_monte_carlo(
+                innings=1, current_score=270, current_wickets=9, current_overs=49, current_balls=5,
+                target_runs=None, p0_pre_match=24.0, team_a_batting=True, team_a="BAN", team_b="SA",
+                match_format="ODI", live_pitch_type=pitch, venue_name=venue, is_day_night=True,
+            )
+            mc_500_1, _, _ = run_live_vectorized_monte_carlo(
+                innings=1, current_score=271, current_wickets=9, current_overs=50, current_balls=0,
+                target_runs=None, p0_pre_match=24.0, team_a_batting=True, team_a="BAN", team_b="SA",
+                match_format="ODI", live_pitch_type=pitch, venue_name=venue, is_day_night=True,
+            )
+            mc_500_4, _, _ = run_live_vectorized_monte_carlo(
+                innings=1, current_score=274, current_wickets=9, current_overs=50, current_balls=0,
+                target_runs=None, p0_pre_match=24.0, team_a_batting=True, team_a="BAN", team_b="SA",
+                match_format="ODI", live_pitch_type=pitch, venue_name=venue, is_day_night=True,
+            )
+            mc_500_wkt, _, _ = run_live_vectorized_monte_carlo(
+                innings=1, current_score=270, current_wickets=10, current_overs=50, current_balls=0,
+                target_runs=None, p0_pre_match=24.0, team_a_batting=True, team_a="BAN", team_b="SA",
+                match_format="ODI", live_pitch_type=pitch, venue_name=venue, is_day_night=True,
+            )
+            self.assertLessEqual(abs(mc_500_1 - mc_495), 2.0, f"{pitch}: 49.5->50.0 (+1) cliff: {mc_495}->{mc_500_1}")
+            self.assertLessEqual(abs(mc_500_4 - mc_495), 3.5, f"{pitch}: 49.5->50.0 (+4) cliff: {mc_495}->{mc_500_4}")
+            # A wicket on 49.5 (0 runs added) must never increase batting team's win probability
+            self.assertLessEqual(mc_500_wkt, mc_495 + 0.2, f"{pitch}: 49.5->50.0 (WKT) rose: {mc_495}->{mc_500_wkt}")
+
+            r_495 = calculate_stage4_live(
+                innings=1, score=270, wickets=9, overs=49, balls=5, target=None,
+                striker=bat, non_striker=ns, bowler=bowl, team_a_batting=True,
+                p0_pre_match=24.0, previous_p_team_a=mc_495, dugout_players=[], bowlers_list=[bowl],
+                team_a="BAN", team_b="SA", match_format="ODI", live_pitch_type=pitch, venue_name=venue,
+                is_day_night=True,
+            )
+            r_500 = calculate_stage4_live(
+                innings=1, score=271, wickets=9, overs=50, balls=0, target=None,
+                striker=bat, non_striker=ns, bowler=bowl, team_a_batting=True,
+                p0_pre_match=24.0, previous_p_team_a=r_495["p_team_a"], dugout_players=[], bowlers_list=[bowl],
+                team_a="BAN", team_b="SA", match_format="ODI", live_pitch_type=pitch, venue_name=venue,
+                is_day_night=True, prev_innings=1, prev_score=270, prev_wickets=9, prev_overs=49, prev_balls=5,
+            )
+            self.assertLessEqual(abs(r_500["p_team_a"] - r_495["p_team_a"]), 2.0)
+            self.assertLessEqual(abs(r_500["raw_p_team_a"] - r_495["raw_p_team_a"]), 2.0)
+            self.assertLessEqual(abs(r_500["wpa"]), 2.0)
+
+        # 2. Early ODI all-out (42.2 220/9 -> 42.3 220/10) must drop (not jump up) batting prob
+        r_422 = calculate_stage4_live(
+            innings=1, score=220, wickets=9, overs=42, balls=2, target=None,
+            striker=bat, non_striker=ns, bowler=bowl, team_a_batting=True,
+            p0_pre_match=24.0, previous_p_team_a=20.0, dugout_players=[], bowlers_list=[bowl],
+            team_a="BAN", team_b="SA", match_format="ODI", live_pitch_type="balanced", venue_name="east_london",
+        )
+        r_423_out = calculate_stage4_live(
+            innings=1, score=220, wickets=10, overs=42, balls=3, target=None,
+            striker=bat, non_striker=ns, bowler=bowl, team_a_batting=True,
+            p0_pre_match=24.0, previous_p_team_a=r_422["p_team_a"], dugout_players=[], bowlers_list=[bowl],
+            team_a="BAN", team_b="SA", match_format="ODI", live_pitch_type="balanced", venue_name="east_london",
+            prev_innings=1, prev_score=220, prev_wickets=9, prev_overs=42, prev_balls=2,
+        )
+        self.assertLess(r_423_out["p_team_a"], r_422["p_team_a"])
+        self.assertLessEqual(abs(r_423_out["p_team_a"] - r_422["p_team_a"]), 8.0)
+
+        # 3. T20I 19.5 -> 20.0 and curtailed ODI 35.5 -> 36.0 continuity
+        t20_195, _, _ = run_live_vectorized_monte_carlo(
+            innings=1, current_score=174, current_wickets=8, current_overs=19, current_balls=5,
+            target_runs=None, p0_pre_match=28.0, team_a_batting=True, team_a="SL", team_b="IND",
+            match_format="T20I", live_pitch_type="flat", venue_name="mumbai",
+        )
+        t20_200, _, _ = run_live_vectorized_monte_carlo(
+            innings=1, current_score=175, current_wickets=8, current_overs=20, current_balls=0,
+            target_runs=None, p0_pre_match=28.0, team_a_batting=True, team_a="SL", team_b="IND",
+            match_format="T20I", live_pitch_type="flat", venue_name="mumbai",
+        )
+        self.assertLessEqual(abs(t20_200 - t20_195), 2.5)
+
+        curt_355, _, _ = run_live_vectorized_monte_carlo(
+            innings=1, current_score=216, current_wickets=7, current_overs=35, current_balls=5,
+            target_runs=None, p0_pre_match=24.0, team_a_batting=True, team_a="BAN", team_b="SA",
+            match_format="ODI", live_pitch_type="balanced", venue_name="east_london", scheduled_overs=36.0,
+        )
+        curt_360, _, _ = run_live_vectorized_monte_carlo(
+            innings=1, current_score=217, current_wickets=7, current_overs=36, current_balls=0,
+            target_runs=None, p0_pre_match=24.0, team_a_batting=True, team_a="BAN", team_b="SA",
+            match_format="ODI", live_pitch_type="balanced", venue_name="east_london", scheduled_overs=36.0,
+        )
+        self.assertLessEqual(abs(curt_360 - curt_355), 2.5)
+
 
 if __name__ == "__main__":
     unittest.main()
