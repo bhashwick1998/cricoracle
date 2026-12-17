@@ -1034,6 +1034,223 @@ class TestProductionReadinessFixes(unittest.TestCase):
         card_txt = (repo_root / "frontend" / "components" / "MatchCard.tsx").read_text(encoding="utf-8")
         self.assertIn("completed_at?: string | null;", card_txt)
 
+    def test_weekly_retrain_workflow_uses_node24_actions(self):
+        from pathlib import Path
+        repo_root = Path(__file__).resolve().parents[2]
+        wf_txt = (repo_root / ".github" / "workflows" / "weekly_retrain.yml").read_text(encoding="utf-8")
+        self.assertIn("actions/checkout@v7", wf_txt)
+        self.assertIn("actions/setup-python@v7", wf_txt)
+        self.assertIn("actions/cache@v6", wf_txt)
+        self.assertNotIn("actions/checkout@v4", wf_txt)
+        self.assertNotIn("actions/setup-python@v5", wf_txt)
+        self.assertNotIn("actions/cache@v4", wf_txt)
+
+    def test_stage3_pretoss_symmetry_and_zero_drift_on_opt_to_bowl(self):
+        from backend.engine.stage3_xi_locked import calculate_stage3_xi_locked
+        from backend.engine.stage3_ground_pitch_model import compute_stage3_dual_first_innings_projections
+
+        xi_sa = [
+            {"id": f"sa_{i}", "name": f"SA Player {i}", "role": "batter" if i <= 6 else "bowler", "batting_order": i}
+            for i in range(1, 12)
+        ]
+        xi_ban = [
+            {"id": f"ban_{i}", "name": f"BAN Player {i}", "role": "batter" if i <= 6 else "bowler", "batting_order": i}
+            for i in range(1, 12)
+        ]
+        venue = {"id": "centurion", "name": "SuperSport Park", "city": "Centurion", "country": "South Africa", "dew_factor": 0.35}
+
+        # Pre-toss must be strictly symmetric across team ordering and match dual calibrated p0 exactly
+        res_ab = calculate_stage3_xi_locked(
+            confirmed_xi_a=xi_sa, confirmed_xi_b=xi_ban,
+            toss_winner_id="", toss_decision="",
+            venue=venue, team_a_id="SA", team_b_id="BAN", match_format="T20I",
+        )
+        res_ba = calculate_stage3_xi_locked(
+            confirmed_xi_a=xi_ban, confirmed_xi_b=xi_sa,
+            toss_winner_id="", toss_decision="",
+            venue=venue, team_a_id="BAN", team_b_id="SA", match_format="T20I",
+        )
+        dual_ab = compute_stage3_dual_first_innings_projections(
+            fmt="T20I", team_a_id="SA", team_b_id="BAN",
+            xi_a=xi_sa, xi_b=xi_ban, venue_name=venue["name"], city=venue["city"], venue_id=venue["id"],
+        )
+        self.assertEqual(res_ab["cricsheet_toss_edge_pct"], 0.0)
+        self.assertAlmostEqual(res_ab["p_team_a"], dual_ab["p0_team_a"], places=1)
+        self.assertAlmostEqual(res_ab["p_team_a"] + res_ba["p_team_a"], 100.0, delta=0.2)
+
+        # Opt to bowl: deterministic across repeated calls (no continuous fluctuation)
+        res_toss_1 = calculate_stage3_xi_locked(
+            confirmed_xi_a=xi_sa, confirmed_xi_b=xi_ban,
+            toss_winner_id="SA", toss_decision="bowl",
+            venue=venue, team_a_id="SA", team_b_id="BAN", match_format="T20I",
+        )
+        res_toss_2 = calculate_stage3_xi_locked(
+            confirmed_xi_a=xi_sa, confirmed_xi_b=xi_ban,
+            toss_winner_id="SA", toss_decision="bowl",
+            venue=venue, team_a_id="SA", team_b_id="BAN", match_format="T20I",
+        )
+        self.assertEqual(res_toss_1["p_team_a"], res_toss_2["p_team_a"])
+        self.assertEqual(res_toss_1["p_team_b"], res_toss_2["p_team_b"])
+
+    def test_resource_tank_at_9_wickets_down_realistic_ceiling(self):
+        from backend.engine.stage4_live import evaluate_quality_resource_tanks
+
+        # Case 1: 9 wickets down with 1 recognized batter (#5) stranded with #11 — must never report 21%
+        squad_one_rec = [
+            {"id": f"aus_{i}", "name": f"AUS {i}", "role": "top_order_batter" if i <= 7 else "frontline_pacer",
+             "is_confirmed_xi": 1, "batting_order": i,
+             "is_out": 0 if i in (5, 11) else 1,
+             "dismissal": "batting" if i in (5, 11) else "c Latham b Henry",
+             "bat_score": 78.0 if i <= 6 else 22.0, "overall_avg": 52.0 if i <= 6 else 10.0}
+            for i in range(1, 12)
+        ]
+        res_one_rec = evaluate_quality_resource_tanks(
+            wickets=9, dugout_players=squad_one_rec, bowlers=[], overs_bowled=82.0,
+            match_format="TEST", live_pitch_type="balanced", current_innings=1,
+        )
+        self.assertEqual(res_one_rec["recognized_batters_left"], 1)
+        self.assertLessEqual(res_one_rec["batting_tank_pct"], 11.0)
+        self.assertGreater(res_one_rec["batting_tank_pct"], 1.0)
+
+        # Case 2: 9 wickets down with partial dismissal flags + stale balls_faced on top-order batters
+        squad_unflagged = [
+            {"id": f"aus_{i}", "name": f"AUS {i}", "role": "top_order_batter" if i <= 7 else "frontline_pacer",
+             "is_confirmed_xi": 1, "batting_order": i,
+             "is_out": 1 if i in (1, 2, 3) else 0,
+             "dismissal": "batting" if i in (10, 11) else ("b Henry" if i <= 3 else ""),
+             "balls_faced": 45 if i <= 7 else 10,
+             "bat_score": 75.0 if i <= 6 else 20.0}
+            for i in range(1, 12)
+        ]
+        res_tail = evaluate_quality_resource_tanks(
+            wickets=9, dugout_players=squad_unflagged, bowlers=[], overs_bowled=82.0,
+            match_format="TEST", live_pitch_type="balanced", current_innings=1,
+        )
+        self.assertEqual(res_tail["recognized_batters_left"], 0)
+        self.assertLessEqual(res_tail["batting_tank_pct"], 6.0)
+
+    def test_ongoing_test_match_not_falsely_completed_on_feed_gap_and_self_heals(self):
+        import asyncio
+        import tempfile
+        from datetime import datetime, timedelta, timezone
+        from pathlib import Path
+        from unittest.mock import patch
+        import aiosqlite
+        from backend.scraper.providers.cricapi_provider import CricApiSquadProvider
+
+        class _MockResp:
+            def __init__(self, payload):
+                self.status_code = 200
+                self._payload = payload
+            def json(self):
+                return self._payload
+
+        class _MockClient:
+            def __init__(self, payload):
+                self._payload = payload
+            def __enter__(self):
+                return self
+            def __exit__(self, *a):
+                return False
+            def get(self, *a, **kw):
+                return _MockResp(self._payload)
+
+        async def _scenario():
+            with tempfile.TemporaryDirectory() as tmpdir:
+                tmp_db = Path(tmpdir) / "aus_nz_test.db"
+                orig_path = db_mod.DB_PATH
+                db_mod.DB_PATH = tmp_db
+                conn = None
+                try:
+                    await db_mod.init_db()
+                    conn = await aiosqlite.connect(str(tmp_db))
+                    conn.row_factory = aiosqlite.Row
+                    await conn.execute(
+                        "INSERT INTO teams (id, name, short_name, color) VALUES "
+                        "('AUS', 'Australia', 'AUS', '#eab308'), ('NZ', 'New Zealand', 'NZ', '#111827')"
+                    )
+                    await conn.execute(
+                        "INSERT INTO venues (id, name, city, country, region_cluster, pitch_type) "
+                        "VALUES ('perth', 'Perth Stadium', 'Perth', 'Australia', 'sena', 'bouncy')"
+                    )
+                    sched_2d_ago = (datetime.now(timezone.utc) - timedelta(days=2)).isoformat()
+                    mid = "m_cricapi_aus_nz_1111222233334444"
+                    await conn.execute(
+                        """
+                        INSERT INTO matches (
+                            id, series_name, format, team_a_id, team_b_id, venue_id,
+                            scheduled_start, state, current_innings, current_score, current_wickets,
+                            current_overs, current_balls, innings_1_team_id, innings_1_score,
+                            p_team_a, p_team_b, p_draw, match_status_text
+                        ) VALUES (
+                            ?, 'New Zealand tour of Australia 2026 - 1st Test', 'TEST', 'AUS', 'NZ', 'perth',
+                            ?, 'LIVE_BALL_BY_BALL', 1, 295, 9, 86, 2, 'AUS', 295,
+                            55.0, 32.0, 13.0, 'Day 2: Stumps - Australia 295/9'
+                        )
+                        """,
+                        (mid, sched_2d_ago),
+                    )
+                    await conn.commit()
+
+                    provider = CricApiSquadProvider(api_key="paid-key-test", fallback_key="free-key")
+                    empty_payload = {"status": "success", "info": {"hitsToday": 10, "hitsLimit": 2000}, "data": []}
+
+                    # Even after 15 consecutive empty polls (e.g. overnight Stumps), Test must stay LIVE
+                    with patch(
+                        "backend.scraper.providers.cricapi_provider.httpx.Client",
+                        side_effect=lambda *a, **kw: _MockClient(empty_payload),
+                    ):
+                        for _ in range(15):
+                            provider._cached_live_scores_time = 0.0
+                            await provider.sync_live_senior_mens_matches(conn)
+
+                    async with conn.execute("SELECT state FROM matches WHERE id = ?", (mid,)) as cur:
+                        st_after_gap = (await cur.fetchone())[0]
+                    self.assertEqual(st_after_gap, "LIVE_BALL_BY_BALL")
+
+                    # Now simulate a previously falsely-COMPLETED Test (without official result phrase)
+                    await conn.execute(
+                        "UPDATE matches SET state = 'COMPLETED', completed_at = ? WHERE id = ?",
+                        (datetime.now(timezone.utc).isoformat(), mid),
+                    )
+                    await conn.commit()
+
+                    live_resume_payload = {
+                        "status": "success",
+                        "info": {"hitsToday": 11, "hitsLimit": 2000},
+                        "data": [
+                            {
+                                "id": "1111222233334444-abcd",
+                                "series": "New Zealand tour of Australia 2026 - 1st Test",
+                                "matchType": "test",
+                                "ms": "live",
+                                "status": "Day 3: Session 1 - Australia lead by 142 runs",
+                                "dateTimeGMT": sched_2d_ago,
+                                "t1": "Australia [AUS]",
+                                "t2": "New Zealand [NZ]",
+                                "t1s": "312/10 (91.4)",
+                                "t2s": "170/4 (52.0)",
+                            }
+                        ],
+                    }
+                    with patch(
+                        "backend.scraper.providers.cricapi_provider.httpx.Client",
+                        side_effect=lambda *a, **kw: _MockClient(live_resume_payload),
+                    ):
+                        provider._cached_live_scores_time = 0.0
+                        await provider.sync_live_senior_mens_matches(conn)
+
+                    async with conn.execute("SELECT state, completed_at FROM matches WHERE id = ?", (mid,)) as cur:
+                        reopened = await cur.fetchone()
+                    self.assertEqual(reopened["state"], "LIVE_BALL_BY_BALL")
+                    self.assertIsNone(reopened["completed_at"])
+                finally:
+                    if conn is not None:
+                        await conn.close()
+                    db_mod.DB_PATH = orig_path
+
+        asyncio.run(_scenario())
+
 
 if __name__ == "__main__":
     unittest.main()

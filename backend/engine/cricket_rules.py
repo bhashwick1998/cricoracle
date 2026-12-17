@@ -303,9 +303,14 @@ def evaluate_match_completion(match: Dict[str, Any]) -> Dict[str, Any]:
         except Exception:
             pass
 
-    # Guard 0: An in-progress Test match at Stumps (Day Close) is NEVER completed unless 5 days have elapsed!
+    # Guard 0: An in-progress Test match at Stumps (Day Close) is NEVER completed unless >5.6 days have elapsed
+    # (and never while status text still indicates active Day 1-5 play unless >= 6.5 days elapsed)!
+    is_active_test_play_status = any(
+        k in combined_status for k in ("trail by", "lead by", "need ", "session", "lunch", "tea", "drinks", "stumps")
+    ) or bool(re.search(r"\bday\s*[1-5]\b", combined_status))
     if is_stumps_indicator and not has_explicit_conclusion:
-        if test_days_elapsed >= 5.2:
+        stumps_cutoff_days = 6.5 if is_active_test_play_status else 5.6
+        if test_days_elapsed >= stumps_cutoff_days:
             return {
                 "is_completed": True,
                 "result_description": match.get("match_status_text") if "drawn" in match_status else "Match Drawn (5-day match duration elapsed)",
@@ -700,7 +705,7 @@ def evaluate_match_completion(match: Dict[str, Any]) -> Dict[str, Any]:
             inn2_team_id = match.get("innings_2_team_id") or t_b_id
             batting_team_id = match.get("batting_team_id") or match.get("innings_3_team_id") or inn2_team_id
 
-            if inn1_score is not None and inn2_score is not None:
+            if inn1_score is not None and inn2_score is not None and int(inn1_score) > 0 and int(inn2_score) > 0:
                 deficit = 0
                 bowling_team_id = None
                 if batting_team_id == inn2_team_id and (int(inn2_score) + cur_score) < int(inn1_score):
@@ -770,7 +775,9 @@ def evaluate_match_completion(match: Dict[str, Any]) -> Dict[str, Any]:
                     }
 
         # Case C: Test match maximum duration (5 days) elapsed
-        if test_days_elapsed >= 5.2:
+        # Avoid falsely marking an active Day 5 Test match finished due to timezone offsets or reserve days
+        case_c_cutoff_days = 6.5 if is_active_test_play_status else 5.6
+        if test_days_elapsed >= case_c_cutoff_days:
             nlp_win_m = re.search(r"([A-Za-z\s]+)\s+won\s+by\s+((?:an\s+innings\s+and\s+)?\d+\s+(?:runs?|wickets?))", combined_status, re.IGNORECASE)
             if nlp_win_m:
                 c_team = nlp_win_m.group(1).strip()

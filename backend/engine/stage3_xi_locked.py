@@ -562,15 +562,22 @@ def calculate_stage3_xi_locked(
     # -----------------------------------------------------------------
     # 6. Toss Determination & Cricsheet Historical Rates
     # -----------------------------------------------------------------
-    toss_won_by_a = (toss_winner_id == team_a_id)
+    toss_known = bool(
+        toss_winner_id and str(toss_winner_id).strip()
+        and toss_decision and str(toss_decision).strip()
+    )
+    toss_won_by_a = (toss_winner_id == team_a_id) if toss_known else False
     toss_winner_bats = str(toss_decision or "").strip().lower() in ("bat", "batting", "bat first")
-    team_a_bats_first = toss_winner_bats if toss_won_by_a else (not toss_winner_bats)
+    team_a_bats_first = (toss_winner_bats if toss_won_by_a else (not toss_winner_bats)) if toss_known else True
 
     toss_factors = CRICSHEET_TOSS_FACTORS.get(pitch_archetype, {}).get(fmt, {"bat_first_win_pct": 0.50, "field_first_win_pct": 0.50})
     bat_first_win_pct = toss_factors.get("bat_first_win_pct", 0.50)
     field_first_win_pct = toss_factors.get("field_first_win_pct", 0.50)
 
-    if team_a_bats_first:
+    if not toss_known:
+        team_a_toss_win_pct = 0.50
+        team_b_toss_win_pct = 0.50
+    elif team_a_bats_first:
         team_a_toss_win_pct = bat_first_win_pct
         team_b_toss_win_pct = field_first_win_pct
     else:
@@ -711,7 +718,7 @@ def calculate_stage3_xi_locked(
     if fmt == "TEST":
         tail_delta = format_vars.get("test_specific", {}).get("tail_runs_delta", 0.0)
         fourth_chase_hazard = format_vars.get("test_specific", {}).get("fourth_innings_chase_hazard_pct", 15.0)
-        chase_penalty_a = fourth_chase_hazard * 0.15 if team_a_bats_first else -fourth_chase_hazard * 0.15
+        chase_penalty_a = (fourth_chase_hazard * 0.15 if team_a_bats_first else -fourth_chase_hazard * 0.15) if toss_known else 0.0
         format_adjustment_delta = tail_delta * 0.40 + chase_penalty_a + (momentum_delta * 0.08)
     elif fmt == "ODI":
         odi_vars = format_vars.get("odi_specific", {})
@@ -730,26 +737,73 @@ def calculate_stage3_xi_locked(
     # 12. 5,000-Run Vectorized Monte Carlo Rollout
     # -----------------------------------------------------------------
     country_adapt_delta = float(country_a_details.get("composite_score", 75.0)) - float(country_b_details.get("composite_score", 75.0))
-    p_a_mc, par_proj, par_min, par_max = run_vectorized_pre_match_simulation(
-        base_par=base_par,
-        dew_factor=dew_factor,
-        team_a_bat=team_a_bat_strength,
-        team_a_bowl=team_a_bowl_strength,
-        team_b_bat=team_b_bat_strength,
-        team_b_bowl=team_b_bowl_strength,
-        team_a_pitch_adapt=team_a_pitch_adapt,
-        team_b_pitch_adapt=team_b_pitch_adapt,
-        cricsheet_toss_edge=cricsheet_toss_edge_a,
-        team_a_bats_first=team_a_bats_first,
-        boundary_factor=boundary_multiplier,
-        n_sims=5000,
-        match_format=fmt,
-        format_adjustment_delta=format_adjustment_delta,
-        vulnerability_delta=net_hazard_advantage_a,
-        positional_delta=pos_edge_a,
-        top_duel_delta=avg_top_duel_delta,
-        country_adapt_delta=country_adapt_delta
-    )
+    if toss_known:
+        p_a_mc, par_proj, par_min, par_max = run_vectorized_pre_match_simulation(
+            base_par=base_par,
+            dew_factor=dew_factor,
+            team_a_bat=team_a_bat_strength,
+            team_a_bowl=team_a_bowl_strength,
+            team_b_bat=team_b_bat_strength,
+            team_b_bowl=team_b_bowl_strength,
+            team_a_pitch_adapt=team_a_pitch_adapt,
+            team_b_pitch_adapt=team_b_pitch_adapt,
+            cricsheet_toss_edge=cricsheet_toss_edge_a,
+            team_a_bats_first=team_a_bats_first,
+            boundary_factor=boundary_multiplier,
+            n_sims=5000,
+            match_format=fmt,
+            format_adjustment_delta=format_adjustment_delta,
+            vulnerability_delta=net_hazard_advantage_a,
+            positional_delta=pos_edge_a,
+            top_duel_delta=avg_top_duel_delta,
+            country_adapt_delta=country_adapt_delta
+        )
+    else:
+        # Exact pre-toss symmetry: average both batting-first scenarios so pre-toss has 0% order bias
+        p_a_mc_bat, par_proj_a, par_min_a, par_max_a = run_vectorized_pre_match_simulation(
+            base_par=base_par,
+            dew_factor=dew_factor,
+            team_a_bat=team_a_bat_strength,
+            team_a_bowl=team_a_bowl_strength,
+            team_b_bat=team_b_bat_strength,
+            team_b_bowl=team_b_bowl_strength,
+            team_a_pitch_adapt=team_a_pitch_adapt,
+            team_b_pitch_adapt=team_b_pitch_adapt,
+            cricsheet_toss_edge=0.0,
+            team_a_bats_first=True,
+            boundary_factor=boundary_multiplier,
+            n_sims=5000,
+            match_format=fmt,
+            format_adjustment_delta=format_adjustment_delta,
+            vulnerability_delta=net_hazard_advantage_a,
+            positional_delta=pos_edge_a,
+            top_duel_delta=avg_top_duel_delta,
+            country_adapt_delta=country_adapt_delta
+        )
+        p_a_mc_bowl, par_proj_b, par_min_b, par_max_b = run_vectorized_pre_match_simulation(
+            base_par=base_par,
+            dew_factor=dew_factor,
+            team_a_bat=team_a_bat_strength,
+            team_a_bowl=team_a_bowl_strength,
+            team_b_bat=team_b_bat_strength,
+            team_b_bowl=team_b_bowl_strength,
+            team_a_pitch_adapt=team_a_pitch_adapt,
+            team_b_pitch_adapt=team_b_pitch_adapt,
+            cricsheet_toss_edge=0.0,
+            team_a_bats_first=False,
+            boundary_factor=boundary_multiplier,
+            n_sims=5000,
+            match_format=fmt,
+            format_adjustment_delta=format_adjustment_delta,
+            vulnerability_delta=net_hazard_advantage_a,
+            positional_delta=pos_edge_a,
+            top_duel_delta=avg_top_duel_delta,
+            country_adapt_delta=country_adapt_delta
+        )
+        p_a_mc = round(0.5 * (p_a_mc_bat + p_a_mc_bowl), 1)
+        par_proj = int(round(0.5 * (par_proj_a + par_proj_b)))
+        par_min = int(round(0.5 * (par_min_a + par_min_b)))
+        par_max = int(round(0.5 * (par_max_a + par_max_b)))
 
     score_model_details = None
     dual_first_innings_scenarios = None
@@ -818,21 +872,23 @@ def calculate_stage3_xi_locked(
 
     if fmt == "TEST":
         base_draw = round(venue.get("test_draw_pct", 0.11) * 100.0, 1)
-        p_draw = round(0.5 * base_draw + 0.5 * float(calibrated_p0_draw), 1) if calibrated_p0_draw is not None else base_draw
-        decisive_pool = 100.0 - p_draw
         if calibrated_p0_a is not None:
-            cal_share = min(96.0, max(4.0, (float(calibrated_p0_a) / max(1.0, decisive_pool)) * 100.0))
-            p_a_decisive = 0.65 * cal_share + 0.35 * p_a_mc
+            p_draw = round(float(calibrated_p0_draw), 1) if calibrated_p0_draw is not None else base_draw
+            decisive_pool = 100.0 - p_draw
+            p_a_final = round(min(decisive_pool - 1.0, max(1.0, float(calibrated_p0_a))), 1)
+            p_b_final = round(decisive_pool - p_a_final, 1)
         else:
+            p_draw = base_draw
+            decisive_pool = 100.0 - p_draw
             p2_decisive_share = min(99.5, max(0.5, (p2_squad_prob_a / max(1.0, decisive_pool)) * 100.0))
             p_a_decisive = 0.25 * p2_decisive_share + 0.75 * p_a_mc
-        p_a_final = round((p_a_decisive / 100.0) * decisive_pool, 1)
-        p_b_final = round(decisive_pool - p_a_final, 1)
+            p_a_final = round((p_a_decisive / 100.0) * decisive_pool, 1)
+            p_b_final = round(decisive_pool - p_a_final, 1)
     else:
         p_draw = 0.0
-        # Align Stage 3 probability with 6-signal calibrated par/adaptability/duels + MC simulation
+        # Use calibrated 6-signal + MOV-Elo Stage 3 p0 directly so Homepage, Detail, and Frozen Snapshot match 100%
         if calibrated_p0_a is not None:
-            p_a_final = round(0.65 * float(calibrated_p0_a) + 0.35 * p_a_mc, 1)
+            p_a_final = round(float(calibrated_p0_a), 1)
         else:
             p_a_final = round(0.25 * p2_squad_prob_a + 0.75 * p_a_mc, 1)
         p_b_final = round(100.0 - p_a_final, 1)

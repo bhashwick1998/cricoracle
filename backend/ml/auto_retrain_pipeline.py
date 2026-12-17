@@ -104,8 +104,25 @@ def download_cricsheet_archives(
                 if meta.get("last_modified"):
                     headers["If-Modified-Since"] = meta["last_modified"]
 
+            last_err = None
+            resp = None
+            for attempt in range(3):
+                try:
+                    resp = client.get(url, headers=headers)
+                    if resp.status_code in (200, 304):
+                        last_err = None
+                        break
+                    last_err = f"http_{resp.status_code}"
+                except Exception as exc:
+                    last_err = str(exc)
+                if attempt < 2:
+                    import time as _time
+                    _time.sleep(2.0 * (attempt + 1))
+
             try:
-                resp = client.get(url, headers=headers)
+                if last_err is not None or resp is None:
+                    summary["failed"].append(f"{zname}:{last_err}")
+                    continue
                 if resp.status_code == 304:
                     summary["unchanged"].append(zname)
                     continue

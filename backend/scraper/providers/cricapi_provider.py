@@ -1074,7 +1074,25 @@ class CricApiSquadProvider:
             if exact_row:
                 exact_dict = dict(exact_row)
                 if exact_dict.get("state") == "COMPLETED":
-                    continue
+                    _ex_st_low = str(exact_dict.get("match_status_text") or "").lower()
+                    _has_official_result = any(
+                        k in _ex_st_low for k in (
+                            "won by", "win by", "won the match", "take the game by", "takes the game by",
+                            "match drawn", "drawn", "match tied", "tied", "abandoned", "no result", "concluded",
+                        )
+                    )
+                    if is_finished or _has_official_result:
+                        continue
+                    # Self-heal: CricAPI reports the match is still LIVE and DB has no official result phrase
+                    logger.warning(
+                        f"Re-opening falsely COMPLETED match {cricapi_mid} ({status_text}) back to LIVE_BALL_BY_BALL."
+                    )
+                    await conn.execute(
+                        "UPDATE matches SET state = 'LIVE_BALL_BY_BALL', completed_at = NULL WHERE id = ?",
+                        (cricapi_mid,),
+                    )
+                    exact_dict["state"] = "LIVE_BALL_BY_BALL"
+                    exact_dict["completed_at"] = None
                 db_m = exact_dict
 
             # 2. Only fall back to canonical existing non-completed DB fixture if exact ID did not match
@@ -1427,10 +1445,19 @@ class CricApiSquadProvider:
                             if inn_2_sc else db_m.get("innings_2_overs")
                         )
 
-                    # Apply verified venue, toss & format from match_info_meta when available
+                    # Apply verified venue, toss & format from match_info_meta (with status_text fallback)
                     mi_vid = match_info_meta.get("venue_id")
                     mi_tw_raw = str(match_info_meta.get("toss_winner") or "").strip().lower()
                     mi_tc_raw = str(match_info_meta.get("toss_choice") or "").strip().lower()
+                    if not mi_tw_raw and st_low:
+                        m_toss_st = re.search(r"([a-z\s]{2,30}?)\s+(?:won the toss|opt to|opted to|chose to|elected to)", st_low)
+                        if m_toss_st:
+                            mi_tw_raw = m_toss_st.group(1).strip()
+                    if not mi_tc_raw and st_low:
+                        if any(k in st_low for k in ("opt to bat", "opted to bat", "chose to bat", "elected to bat", "bat first")):
+                            mi_tc_raw = "bat"
+                        elif any(k in st_low for k in ("opt to bowl", "opted to bowl", "opt to field", "opted to field", "chose to bowl", "chose to field", "elected to bowl", "bowl first")):
+                            mi_tc_raw = "bowl"
                     mi_tw_code = None
                     if mi_tw_raw:
                         from ...engine.cricsheet_pitch_intelligence import normalize_team_code as _norm_tc
@@ -1614,7 +1641,21 @@ class CricApiSquadProvider:
                         )
                     )
 
-                    if newly_created or score_changed or wicket_fell or innings_changed or status_changed or stumps_changed or missing_live_stats:
+                    is_pre_ball_one_ca = (
+                        int(inn_val or 1) == 1
+                        and int(runs or 0) == 0
+                        and int(wkts or 0) == 0
+                        and float(ovs or 0.0) == 0.0
+                        and int(balls or 0) == 0
+                    )
+                    if is_pre_ball_one_ca:
+                        # Pre-ball-1 (e.g., right after toss "opt to bowl"): never drift Stage 4 probabilities;
+                        # keep p_team_a/p_team_b/p_draw locked to Stage 3 pre-match baseline until ball 1 is bowled.
+                        await conn.execute(
+                            "UPDATE matches SET last_wpa_swing = 0.0 WHERE id = ?",
+                            (mid,),
+                        )
+                    elif newly_created or score_changed or wicket_fell or innings_changed or status_changed or stumps_changed or missing_live_stats:
                         try:
                             from ...engine.stage4_live import calculate_stage4_live
                             from ...engine.cricsheet_pitch_intelligence import get_country_pitch_adaptability, resolve_venue_dossier_context
@@ -1994,7 +2035,7 @@ class CricApiSquadProvider:
 
                         if not explicitly_ended:
                             if not match_has_started:
-                                if miss_count >= 2:
+                                if miss_count >= 10:
                                     logger.info(
                                         f"Pre-play match {r_id} ({r_a} vs {r_b}) absent from live feed; "
                                         "keeping visible in XI_AND_TOSS_LOCKED instead of COMPLETED."
@@ -2006,12 +2047,36 @@ class CricApiSquadProvider:
                                     self._missing_live_poll_counts.pop(r_id, None)
                                     updated_matches.append(r_id)
                                 continue
-                            if miss_count < 12:
-                                logger.debug(
-                                    f"Match {r_id} ({r_a} vs {r_b}) temporarily absent from CricAPI live feed "
-                                    f"(miss {miss_count}/12); deferring prune to prevent flicker."
-                                )
-                                continue
+
+                            # Compute elapsed hours since scheduled_start before ever pruning an unconfirmed disappearance
+                            r_fmt_up = str(row_dict.get("format") or "T20I").upper()
+                            elapsed_hrs_prune = 0.0
+                            if row_dict.get("scheduled_start"):
+                                try:
+                                    _dt_s = datetime.fromisoformat(str(row_dict["scheduled_start"]).replace("Z", "+00:00"))
+                                    if _dt_s.tzinfo is None:
+                                        _dt_s = _dt_s.replace(tzinfo=timezone.utc)
+                                    elapsed_hrs_prune = (datetime.now(timezone.utc) - _dt_s).total_seconds() / 3600.0
+                                except Exception:
+                                    elapsed_hrs_prune = 0.0
+
+                            if r_fmt_up == "TEST":
+                                # NEVER falsely mark an ongoing 5-day Test match COMPLETED just because CricAPI
+                                # dropped it during overnight Stumps, Lunch/Tea, Rain, or a temporary feed gap.
+                                if elapsed_hrs_prune < (5.6 * 24.0):
+                                    logger.debug(
+                                        f"Test match {r_id} ({r_a} vs {r_b}) absent from CricAPI live feed "
+                                        f"(miss {miss_count}, elapsed {elapsed_hrs_prune:.1f}h < 5.6d); keeping LIVE."
+                                    )
+                                    continue
+                            else:
+                                min_elapsed_prune = 9.5 if r_fmt_up == "ODI" else 5.0
+                                if miss_count < 12 or elapsed_hrs_prune < min_elapsed_prune:
+                                    logger.debug(
+                                        f"Match {r_id} ({r_a} vs {r_b}) temporarily absent from CricAPI live feed "
+                                        f"(miss {miss_count}/12, elapsed {elapsed_hrs_prune:.1f}h/{min_elapsed_prune}h); deferring prune."
+                                    )
+                                    continue
 
                         self._missing_live_poll_counts.pop(r_id, None)
                         st_txt = comp.get("result_description") or row_dict.get("match_status_text")

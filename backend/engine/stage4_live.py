@@ -772,12 +772,21 @@ def evaluate_quality_resource_tanks(
             surviving = [(p, o) for p, o in xi_slots if not _is_batter_dismissed(p)]
             unflagged_wkts = max(0, int(wickets) - dismissed_cnt)
             if unflagged_wkts > 0 and len(surviving) > wickets_left:
-                crease_ids = {
+                # Only at most 2 batters can be at the crease; prioritize explicit 'batting'/'not out'
+                # tags so stale balls_faced from unflagged dismissed top-order batters never leak into surviving slots.
+                explicit_crease = [
                     id(p) for p, _ in surviving
-                    if int(p.get("balls_faced") or 0) > 0
-                    or int(p.get("current_match_runs") or 0) > 0
-                    or str(p.get("dismissal") or "").strip().lower() in ("batting", "not out")
-                }
+                    if str(p.get("dismissal") or "").strip().lower() in ("batting", "not out")
+                ]
+                crease_ids = set(explicit_crease[:2])
+                if len(crease_ids) < 2:
+                    inferred_crease = [
+                        id(p) for p, _ in reversed(surviving)
+                        if id(p) not in crease_ids
+                        and (int(p.get("balls_faced") or 0) > 0 or int(p.get("current_match_runs") or 0) > 0)
+                    ]
+                    for cid in inferred_crease[: max(0, 2 - len(crease_ids))]:
+                        crease_ids.add(cid)
                 kept: List[Tuple[Dict[str, Any], int]] = []
                 dropped = 0
                 for pair in surviving:
@@ -786,6 +795,8 @@ def evaluate_quality_resource_tanks(
                         continue
                     kept.append(pair)
                 surviving = kept
+            # At 9 wickets down (wickets_left == 1), 2 batters remain at the crease; if a recognized batter
+            # is stranded with #11, partnership life is constrained by the weaker partner.
             remaining_slots = surviving[:wickets_left]
         elif len(xi_slots) > wickets_left:
             start_idx = min(wickets, max(0, len(xi_slots) - wickets_left))
@@ -821,7 +832,22 @@ def evaluate_quality_resource_tanks(
     elif wickets_left <= 0:
         batting_tank_pct = 0.0
     else:
-        batting_tank_pct = round(min(100.0, max(0.0, (total_quality_points / max(1.0, baseline_team_quality)) * 100.0)), 1)
+        eff_quality_pts = total_quality_points
+        # Last-wicket partnership (9 down, 1 wicket left): partnership survival is heavily bounded
+        # by the weaker tailend partner even when 1 recognized batter remains at the crease.
+        if wickets_left == 1 and recognized_batters >= 1:
+            eff_quality_pts *= 0.50
+        raw_tank_pct = (eff_quality_pts / max(1.0, baseline_team_quality)) * 100.0
+        # Enforce physically realistic cricket / DLS late-wicket resource ceilings
+        if wickets_left == 1:
+            wkt_cap = 11.0 if recognized_batters >= 1 else 6.0
+            raw_tank_pct = min(raw_tank_pct, wkt_cap)
+        elif wickets_left == 2:
+            wkt_cap = 22.0 if recognized_batters >= 1 else 14.0
+            raw_tank_pct = min(raw_tank_pct, wkt_cap)
+        elif wickets_left == 3:
+            raw_tank_pct = min(raw_tank_pct, 35.0)
+        batting_tank_pct = round(min(100.0, max(0.0, raw_tank_pct)), 1)
 
     batting_quality_mult = round(max(0.62, min(1.45, 0.62 + 0.45 * (batting_tank_pct / 100.0))), 2)
 

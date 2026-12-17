@@ -29,16 +29,16 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up Python 3.11
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: "3.11"
           cache: "pip"
 
       - name: Cache Cricsheet JSON archives
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: backend/data/cricsheet_cache
           key: cricsheet-zips-${{ github.run_id }}
@@ -48,17 +48,25 @@ jobs:
       - name: Install runtime and training dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt scikit-learn
+          pip install -r requirements.txt "scikit-learn>=1.4.0,<2.0.0"
 
       - name: Run automated OOS-gated retraining pipeline
         run: |
           CUTOFF="${{ github.event.inputs.cutoff_date || 'auto' }}"
           DAYS="${{ github.event.inputs.rolling_holdout_days || '120' }}"
+          set +e
           python -m backend.ml.auto_retrain_pipeline --cutoff-date "$CUTOFF" --rolling-holdout-days "$DAYS"
+          RC=$?
+          set -e
+          if [ "$RC" -eq 2 ]; then
+            echo "::warning::OOS regression gate rolled back candidate artifacts; keeping verified baseline."
+            exit 0
+          fi
+          exit "$RC"
 
       - name: Run full backend test suite on newly trained models
         run: |
-          python -m unittest discover -s backend/tests -v
+          python -m unittest discover -s backend/tests -p "test_*.py" -v
 
       - name: Commit and push updated model artifacts if changed
         run: |

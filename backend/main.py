@@ -1261,10 +1261,20 @@ async def get_matches(
                         _dirty_stage3_freeze_commit = True
                 if isinstance(frozen_s3, dict):
                     m["stage3_frozen"] = frozen_s3
-                    if _p0_needs_stage3_sync(m, p0_a_frozen):
+                    if should_write_s3 or _p0_needs_stage3_sync(m, p0_a_frozen):
                         m["p0_pre_match"] = float(p0_a_frozen)
-                    _cur_pa_m = float(m["p_team_a"]) if m.get("p_team_a") is not None else 50.0
-                    if m.get("state") in ("SQUAD_ANNOUNCED", "UPCOMING_NO_SQUAD", "XI_AND_TOSS_LOCKED") and frozen_s3.get("p0_team_a") is not None and abs(_cur_pa_m - 50.0) < 0.05:
+                    _is_pre_ball_one_m = (
+                        m.get("state") in ("SQUAD_ANNOUNCED", "UPCOMING_NO_SQUAD", "XI_AND_TOSS_LOCKED")
+                        or (
+                            m.get("state") == "LIVE_BALL_BY_BALL"
+                            and int(m.get("current_innings") or 1) == 1
+                            and int(m.get("current_score") or 0) == 0
+                            and int(m.get("current_wickets") or 0) == 0
+                            and float(m.get("current_overs") or 0.0) == 0.0
+                            and int(m.get("current_balls") or 0) == 0
+                        )
+                    )
+                    if _is_pre_ball_one_m and frozen_s3.get("p0_team_a") is not None:
                         m["p_team_a"] = float(frozen_s3["p0_team_a"])
                         m["p_team_b"] = float(frozen_s3.get("p0_team_b", round(100.0 - m["p_team_a"], 1)))
                         m["p_draw"] = float(frozen_s3.get("p0_draw", 0.0)) if m_fmt == "TEST" else 0.0
@@ -1833,10 +1843,33 @@ async def _persist_frozen_stage3_column(
     commit: bool = False,
 ) -> bool:
     """Writes stage3_frozen_json (only when frozen_str is provided) and calibrates stale pre-Stage-3 p0_pre_match."""
-    update_p0 = _p0_needs_stage3_sync(existing_row, p0_a_frozen)
-    if frozen_str is not None and update_p0:
+    update_p0 = (frozen_str is not None and p0_a_frozen is not None) or _p0_needs_stage3_sync(existing_row, p0_a_frozen)
+    is_pre_play = bool(
+        existing_row is not None
+        and str(existing_row.get("state") or "").upper() not in ("LIVE_BALL_BY_BALL", "COMPLETED")
+        and float(existing_row.get("current_overs") or 0.0) == 0.0
+        and int(existing_row.get("current_score") or 0) == 0
+    )
+    if frozen_str is not None and update_p0 and is_pre_play:
+        p_a_val = float(p0_a_frozen)
+        p_d_val = 0.0
+        p_b_val = round(100.0 - p_a_val, 1)
+        try:
+            _fobj = json.loads(frozen_str)
+            if isinstance(_fobj, dict):
+                if str(existing_row.get("format") or "").upper() == "TEST" and _fobj.get("p0_draw") is not None:
+                    p_d_val = float(_fobj["p0_draw"])
+                if _fobj.get("p0_team_b") is not None:
+                    p_b_val = float(_fobj["p0_team_b"])
+                else:
+                    p_b_val = round(max(0.0, 100.0 - p_d_val - p_a_val), 1)
+        except Exception:
+            pass
+        sql = "UPDATE matches SET stage3_frozen_json = ?, p0_pre_match = ?, p_team_a = ?, p_team_b = ?, p_draw = ? WHERE id = ?"
+        params: Any = (frozen_str, p_a_val, p_a_val, p_b_val, p_d_val, match_id)
+    elif frozen_str is not None and update_p0:
         sql = "UPDATE matches SET stage3_frozen_json = ?, p0_pre_match = ? WHERE id = ?"
-        params: Any = (frozen_str, float(p0_a_frozen), match_id)
+        params = (frozen_str, float(p0_a_frozen), match_id)
     elif frozen_str is not None:
         sql = "UPDATE matches SET stage3_frozen_json = ? WHERE id = ?"
         params = (frozen_str, match_id)
@@ -2858,10 +2891,20 @@ async def get_match_detail(
                 match_data.get("dual_first_innings_scenarios")
                 or frozen_s3_detail.get("dual_first_innings_scenarios")
             )
-            if _p0_needs_stage3_sync(match_data, p0_a_detail):
+            if should_write_s3_det or _p0_needs_stage3_sync(match_data, p0_a_detail):
                 match_data["p0_pre_match"] = float(p0_a_detail)
-            _cur_pa_det = float(match_data["p_team_a"]) if match_data.get("p_team_a") is not None else 50.0
-            if match_data.get("state") in ("SQUAD_ANNOUNCED", "UPCOMING_NO_SQUAD", "XI_AND_TOSS_LOCKED") and frozen_s3_detail.get("p0_team_a") is not None and abs(_cur_pa_det - 50.0) < 0.05:
+            _is_pre_ball_one_det = (
+                match_data.get("state") in ("SQUAD_ANNOUNCED", "UPCOMING_NO_SQUAD", "XI_AND_TOSS_LOCKED")
+                or (
+                    match_data.get("state") == "LIVE_BALL_BY_BALL"
+                    and int(match_data.get("current_innings") or 1) == 1
+                    and int(match_data.get("current_score") or 0) == 0
+                    and int(match_data.get("current_wickets") or 0) == 0
+                    and float(match_data.get("current_overs") or 0.0) == 0.0
+                    and int(match_data.get("current_balls") or 0) == 0
+                )
+            )
+            if _is_pre_ball_one_det and frozen_s3_detail.get("p0_team_a") is not None:
                 match_data["p_team_a"] = float(frozen_s3_detail["p0_team_a"])
                 match_data["p_team_b"] = float(frozen_s3_detail.get("p0_team_b", round(100.0 - match_data["p_team_a"], 1)))
                 match_data["p_draw"] = float(frozen_s3_detail.get("p0_draw", 0.0)) if m_format == "TEST" else 0.0
