@@ -107,32 +107,24 @@ class IngestionManager:
                 team_a = f.get("team_a")
                 team_b = f.get("team_b")
                 fmt = f.get("format", "ODI")
-                v_id = f.get("venue_id")
+                series_name = f.get("series_name", f"{team_a} vs {team_b} {fmt}")
+                v_name_raw = str(f.get("venue_name") or "").strip()
+                v_id = f.get("venue_id") or cricapi_provider.resolve_venue_from_text(v_name_raw)
+                host_cc = cricapi_provider.infer_host_country_from_series(series_name)
+                if not v_id and v_name_raw:
+                    slug_v = re.sub(r"[^a-z0-9]+", "_", v_name_raw.lower().split(",")[0]).strip("_")
+                    if slug_v and slug_v not in ("tba", "tbd", "unknown"):
+                        v_id = slug_v
                 if not v_id:
-                    v_name = f.get("venue_name", "").lower()
-                    if "perth" in v_name:
-                        v_id = "perth"
-                    elif "wellington" in v_name or "sky stadium" in v_name:
-                        v_id = "wellington"
-                    elif "seddon" in v_name:
-                        v_id = "seddon_park"
-                    elif "bay oval" in v_name:
-                        v_id = "bay_oval"
-                    elif "sharjah" in v_name:
-                        v_id = "sharjah"
-                    elif "rawalpindi" in v_name:
-                        v_id = "rawalpindi"
-                    elif "lahore" in v_name:
-                        v_id = "lahore"
-                    elif "adelaide" in v_name:
-                        v_id = "adelaide"
-                    elif "mcg" in v_name or "melbourne" in v_name:
-                        v_id = "mcg"
-                    else:
-                        v_id = "wellington"
+                    v_id = (
+                        cricapi_provider.resolve_venue_from_text(series_name)
+                        or cricapi_provider.resolve_host_home_venue(host_cc)
+                        or cricapi_provider.resolve_host_home_venue(team_a)
+                        or "wellington"
+                    )
+                await cricapi_provider.ensure_venue_row(conn, v_id, venue_name=v_name_raw or None, host_country=host_cc)
 
                 scheduled = f.get("scheduled_start")
-                series_name = f.get("series_name", f"{team_a} vs {team_b} {fmt}")
                 is_dn = f.get("is_day_night", 0)
 
                 async with conn.execute("SELECT id, state FROM matches WHERE id = ?", (m_id,)) as c:
@@ -276,8 +268,25 @@ class IngestionManager:
                     fmt = fx.get("format") or "T20I"
                 raw_cid = re.sub(r"[^a-zA-Z0-9_-]", "", cid)
                 local_mid = f"m_cricapi_{c1.lower()}_{c2.lower()}_{raw_cid[:16]}"
+                ser_nm = fx.get("series_name") or f"{c1} vs {c2} {fmt}"
+                host_cc = cricapi_provider.infer_host_country_from_series(
+                    f"{toss_info.get('match_name') or ''} {ser_nm}"
+                )
                 v_name = str(toss_info.get("venue_name") or "").strip()
-                v_id = toss_info.get("venue_id") or (re.sub(r"[^a-z0-9]+", "_", v_name.lower().split(",")[0]).strip("_") if v_name else "wellington")
+                authentic_v_id = toss_info.get("venue_id") or (
+                    cricapi_provider.resolve_venue_from_text(v_name) if v_name else None
+                )
+                if not authentic_v_id and v_name:
+                    slug_v = re.sub(r"[^a-z0-9]+", "_", v_name.lower().split(",")[0]).strip("_")
+                    if slug_v and slug_v not in ("tba", "tbd", "unknown"):
+                        authentic_v_id = slug_v
+                fallback_v_id = (
+                    cricapi_provider.resolve_venue_from_text(ser_nm)
+                    or cricapi_provider.resolve_host_home_venue(host_cc)
+                    or cricapi_provider.resolve_host_home_venue(c1)
+                    or "wellington"
+                )
+                v_id = authentic_v_id or fallback_v_id
 
                 # Ensure teams and venue rows exist before upserting match + XI
                 for code, tname in ((c1, teams_raw[0] if len(teams_raw) > 0 else c1), (c2, teams_raw[1] if len(teams_raw) > 1 else c2)):
@@ -286,12 +295,12 @@ class IngestionManager:
                         "INSERT OR IGNORE INTO teams (id, name, short_name, color) VALUES (?, ?, ?, '#3B82F6')",
                         (code, clean_tn, code),
                     )
-                if v_name or v_id:
-                    city_part = v_name.split(",", 1)[1].strip() if "," in v_name else "International"
-                    await conn.execute(
-                        "INSERT OR IGNORE INTO venues (id, name, city, country, region_cluster, pitch_type) "
-                        "VALUES (?, ?, ?, 'International', 'other', 'balanced')",
-                        (v_id, v_name or v_id, city_part),
+                if v_id:
+                    await cricapi_provider.ensure_venue_row(
+                        conn,
+                        v_id,
+                        venue_name=v_name or None,
+                        host_country=host_cc,
                     )
 
                 async with conn.execute("""
@@ -311,7 +320,6 @@ class IngestionManager:
                 target_mid = existing["id"] if existing else local_mid
                 if not existing:
                     sched = fx.get("scheduled_start") or "2026-11-27T14:00:00Z"
-                    ser_nm = fx.get("series_name") or f"{c1} vs {c2} {fmt}"
                     from ..engine.cricsheet_pitch_intelligence import get_country_pitch_adaptability, get_ground_pitch_archetype
                     init_arch = get_ground_pitch_archetype(v_id or "", fmt)
                     ad_a = get_country_pitch_adaptability(c1, fmt, init_arch)
@@ -333,8 +341,10 @@ class IngestionManager:
                             p1_macro, p2_squad, p0_pre_match, par_score_projected, last_event_description
                         ) VALUES (?, ?, ?, ?, ?, ?, ?, 1, 'SQUAD_ANNOUNCED', ?, ?, ?, ?, ?, ?, ?, ?)
                     """, (target_mid, ser_nm, fmt, c1, c2, v_id, sched, init_pa, init_pb, init_draw, init_pa, init_pa, init_pa, 330 if fmt == "TEST" else (275 if fmt == "ODI" else 170), f"Scheduled {fmt} via CricAPI"))
-                elif existing["state"] not in ("LIVE_BALL_BY_BALL", "COMPLETED") and v_id:
-                    await conn.execute("UPDATE matches SET venue_id = COALESCE(?, venue_id) WHERE id = ?", (v_id, target_mid))
+                elif existing["state"] != "COMPLETED" and authentic_v_id:
+                    # Only update an existing match's venue when CricAPI provides an authentic venue_id
+                    # (never overwrite a real ground with a fallback).
+                    await conn.execute("UPDATE matches SET venue_id = ? WHERE id = ?", (authentic_v_id, target_mid))
                 await conn.commit()
 
                 if xi_res.get("status") == "success" and xi_res.get("teams"):
@@ -344,7 +354,7 @@ class IngestionManager:
                             **xi_res,
                             "toss_winner": toss_info.get("toss_winner"),
                             "toss_choice": toss_info.get("toss_choice"),
-                            "venue_id": v_id,
+                            "venue_id": authentic_v_id or v_id,
                             "venue_name": v_name,
                         }
                         await self.apply_cricapi_playing_xi(target_mid, merged_payload)

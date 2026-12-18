@@ -1251,6 +1251,158 @@ class TestProductionReadinessFixes(unittest.TestCase):
 
         asyncio.run(_scenario())
 
+    def test_venue_resolution_host_inference_and_adelaide_healing(self):
+        import asyncio
+        import tempfile
+        from datetime import datetime, timedelta, timezone
+        from pathlib import Path
+        from unittest.mock import patch
+        import aiosqlite
+        from backend.scraper.providers.cricapi_provider import CricApiSquadProvider
+
+        # 1. Host country inference from series naming
+        self.assertEqual(
+            CricApiSquadProvider.infer_host_country_from_series("New Zealand tour of Australia 2026 - 2nd Test"),
+            "AUS",
+        )
+        self.assertEqual(
+            CricApiSquadProvider.infer_host_country_from_series("Bangladesh tour of South Africa 2026"),
+            "SA",
+        )
+        self.assertEqual(
+            CricApiSquadProvider.infer_host_country_from_series("India in England 2026"),
+            "ENG",
+        )
+
+        class _MockResp:
+            def __init__(self, payload):
+                self.status_code = 200
+                self._payload = payload
+            def json(self):
+                return self._payload
+
+        class _MockClient:
+            def __init__(self, payload):
+                self._payload = payload
+            def __enter__(self):
+                return self
+            def __exit__(self, *a):
+                return False
+            def get(self, *a, **kw):
+                return _MockResp(self._payload)
+
+        async def _scenario():
+            with tempfile.TemporaryDirectory() as tmpdir:
+                tmp_db = Path(tmpdir) / "venue_heal.db"
+                orig_path = db_mod.DB_PATH
+                db_mod.DB_PATH = tmp_db
+                conn = None
+                try:
+                    await db_mod.init_db()
+                    conn = await aiosqlite.connect(str(tmp_db))
+                    conn.row_factory = aiosqlite.Row
+                    await conn.execute(
+                        "INSERT INTO teams (id, name, short_name, color) VALUES "
+                        "('NZ', 'New Zealand', 'NZ', '#111827'), ('AUS', 'Australia', 'AUS', '#eab308')"
+                    )
+                    await conn.execute(
+                        "INSERT INTO venues (id, name, city, country, region_cluster, pitch_type) VALUES "
+                        "('wellington', 'Sky Stadium', 'Wellington', 'New Zealand', 'sena', 'green'), "
+                        "('mcg', 'Melbourne Cricket Ground', 'Melbourne', 'Australia', 'sena', 'bouncy')"
+                    )
+                    await conn.commit()
+
+                    provider = CricApiSquadProvider(api_key="paid-key-venue", fallback_key="free-key")
+
+                    # 2. Brand-new NZ vs AUS match ("tour of Australia") without match_info venue must NOT default to Wellington
+                    new_row = await provider._ensure_and_insert_live_match(
+                        conn,
+                        {
+                            "series_name": "New Zealand tour of Australia 2026 - 2nd Test",
+                            "team_a_name": "New Zealand",
+                            "team_b_name": "Australia",
+                            "date_time_gmt": datetime.now(timezone.utc).isoformat(),
+                            "status_text": "Day 1: Session 1",
+                        },
+                        "NZ", "AUS", "TEST", "m_cricapi_nz_aus_noinfo_test",
+                    )
+                    self.assertIsNotNone(new_row)
+                    self.assertEqual(new_row["venue_id"], "mcg")
+                    self.assertNotEqual(new_row["venue_id"], "wellington")
+
+                    # 3. Existing live NZ vs AUS match wrongly stuck on 'wellington' heals to 'adelaide' from match_info
+                    real_uuid = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+                    mid_heal = f"m_cricapi_nz_aus_{real_uuid[:16]}"
+                    sched_now = (datetime.now(timezone.utc) - timedelta(hours=4)).isoformat()
+                    await conn.execute(
+                        """
+                        INSERT INTO matches (
+                            id, series_name, format, team_a_id, team_b_id, venue_id,
+                            scheduled_start, state, current_innings, current_score, current_wickets,
+                            current_overs, current_balls, p_team_a, p_team_b, p_draw,
+                            match_status_text, par_score_projected, batting_tank_pct
+                        ) VALUES (
+                            ?, 'New Zealand tour of Australia 2026 - 2nd Test', 'TEST', 'NZ', 'AUS', 'wellington',
+                            ?, 'LIVE_BALL_BY_BALL', 1, 210, 4, 65, 0, 38.0, 48.0, 14.0,
+                            'Day 1: Stumps - Australia 210/4', 340, 52.0
+                        )
+                        """,
+                        (mid_heal, sched_now),
+                    )
+                    await conn.commit()
+
+                    live_payload = {
+                        "status": "success",
+                        "info": {"hitsToday": 15, "hitsLimit": 2000},
+                        "data": [
+                            {
+                                "id": real_uuid,
+                                "series": "New Zealand tour of Australia 2026 - 2nd Test",
+                                "matchType": "test",
+                                "ms": "live",
+                                "status": "Day 1: Stumps - Australia 210/4",
+                                "dateTimeGMT": sched_now,
+                                "t1": "New Zealand [NZ]",
+                                "t2": "Australia [AUS]",
+                                "t1s": "",
+                                "t2s": "210/4 (65.0)",
+                            }
+                        ],
+                    }
+                    adelaide_info = {
+                        "status": "success",
+                        "cricapi_match_id": real_uuid,
+                        "match_name": "Australia vs New Zealand, 2nd Test",
+                        "match_type": "test",
+                        "venue_name": "Adelaide Oval, Adelaide",
+                        "venue_id": "adelaide",
+                        "toss_winner": "Australia",
+                        "toss_choice": "bat",
+                    }
+                    with patch(
+                        "backend.scraper.providers.cricapi_provider.httpx.Client",
+                        side_effect=lambda *a, **kw: _MockClient(live_payload),
+                    ), patch.object(
+                        provider, "fetch_match_toss_and_venue", return_value=adelaide_info
+                    ):
+                        provider._cached_live_scores_time = 0.0
+                        await provider.sync_live_senior_mens_matches(conn)
+
+                    async with conn.execute("SELECT venue_id FROM matches WHERE id = ?", (mid_heal,)) as cur:
+                        healed_vid = (await cur.fetchone())[0]
+                    self.assertEqual(healed_vid, "adelaide")
+
+                    async with conn.execute("SELECT id, name, country FROM venues WHERE id = 'adelaide'") as cur:
+                        v_row = await cur.fetchone()
+                    self.assertIsNotNone(v_row)
+                    self.assertEqual(v_row["country"], "Australia")
+                finally:
+                    if conn is not None:
+                        await conn.close()
+                    db_mod.DB_PATH = orig_path
+
+        asyncio.run(_scenario())
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -472,6 +472,83 @@ class CricApiSquadProvider:
                 return vid
         return None
 
+    @staticmethod
+    def infer_host_country_from_series(series_text: str) -> Optional[str]:
+        """
+        Infers the host team code from standard international series naming
+        (e.g., 'New Zealand tour of Australia 2026' -> 'AUS', 'India in England' -> 'ENG')
+        so fallback venue selection never picks the visiting team's home ground.
+        """
+        if not series_text:
+            return None
+        s_low = str(series_text).lower()
+        host_patterns = [
+            ("australia", "AUS"),
+            ("new zealand", "NZ"),
+            ("south africa", "SA"),
+            ("west indies", "WI"),
+            ("sri lanka", "SL"),
+            ("england", "ENG"),
+            ("india", "IND"),
+            ("pakistan", "PAK"),
+            ("bangladesh", "BAN"),
+            ("zimbabwe", "ZIM"),
+            ("ireland", "IRE"),
+            ("afghanistan", "AFG"),
+            ("united arab emirates", "UAE"),
+            ("uae", "UAE"),
+        ]
+        # Primary: explicit "tour of <Country>" or "in <Country>"
+        for name, code in host_patterns:
+            if f"tour of {name}" in s_low or re.search(rf"\bin\s+{re.escape(name)}\b", s_low):
+                return code
+        return None
+
+    @staticmethod
+    def resolve_host_home_venue(host_code: Optional[str]) -> Optional[str]:
+        home_venues = {
+            "IND": "wankhede", "AUS": "mcg", "ENG": "lords", "SA": "centurion",
+            "NZ": "wellington", "PAK": "rawalpindi", "SL": "premadasa",
+            "BAN": "mirpur", "WI": "kensington_oval", "AFG": "sharjah",
+            "ZIM": "harare", "IRE": "lords", "UAE": "dubai_dsc",
+        }
+        if not host_code:
+            return None
+        return home_venues.get(str(host_code).upper())
+
+    @staticmethod
+    async def ensure_venue_row(
+        conn,
+        venue_id: str,
+        venue_name: Optional[str] = None,
+        host_country: Optional[str] = None,
+    ) -> None:
+        """Ensures venue_id exists in the venues table before inserting/updating matches.venue_id."""
+        if not venue_id:
+            return
+        v_nm = (venue_name or "").strip() or venue_id.replace("_", " ").title()
+        city = v_nm.split(",", 1)[1].strip() if "," in v_nm else venue_id.replace("_", " ").title()
+        country_map = {
+            "AUS": ("Australia", "sena"),
+            "NZ": ("New Zealand", "sena"),
+            "ENG": ("England", "sena"),
+            "SA": ("South Africa", "sena"),
+            "IND": ("India", "subcontinent"),
+            "PAK": ("Pakistan", "subcontinent"),
+            "SL": ("Sri Lanka", "subcontinent"),
+            "BAN": ("Bangladesh", "subcontinent"),
+            "WI": ("West Indies", "caribbean"),
+            "ZIM": ("Zimbabwe", "other"),
+            "IRE": ("Ireland", "sena"),
+            "UAE": ("UAE", "other"),
+        }
+        country, region = country_map.get(str(host_country or "").upper(), ("International", "other"))
+        await conn.execute(
+            "INSERT OR IGNORE INTO venues (id, name, city, country, region_cluster, pitch_type) "
+            "VALUES (?, ?, ?, ?, ?, 'balanced')",
+            (venue_id, v_nm, city, country, region),
+        )
+
     def fetch_match_toss_and_venue(self, cricapi_match_id: str, force: bool = False) -> Dict[str, Any]:
         """
         Fetches official pre-match toss details and authentic venue from CricketData.org (/v1/match_info).
@@ -508,6 +585,10 @@ class CricApiSquadProvider:
             status_str = data.get("status", "")
             
             resolved_venue_id = self.resolve_venue_from_text(venue_str)
+            if not resolved_venue_id and venue_str and str(venue_str).strip():
+                slug_v = re.sub(r"[^a-z0-9]+", "_", str(venue_str).lower().split(",")[0]).strip("_")
+                if slug_v and slug_v not in ("tba", "tbd", "unknown"):
+                    resolved_venue_id = slug_v
 
             # Also parse toss from status string if tossWinner field is blank
             st_low = status_str.lower()
@@ -910,41 +991,52 @@ class CricApiSquadProvider:
 
         async with conn.execute("SELECT id, name, city FROM venues") as cur:
             venue_rows = await cur.fetchall()
-        if not venue_rows:
-            await conn.execute("""
-                INSERT OR IGNORE INTO venues (id, name, city, country, region_cluster, pitch_type)
-                VALUES ('wellington', 'International Ground', 'Wellington', 'International', 'sena', 'balanced')
-            """)
-            v_id = "wellington"
+        venue_ids = [r[0] for r in venue_rows]
+        ser_low = f"{m.get('series_name') or ''} {m.get('name') or ''} {m.get('venue') or ''} {m.get('venue_name') or ''}".lower()
+        host_cc = self.infer_host_country_from_series(ser_low)
+
+        explicit_vid = m.get("venue_id")
+        if explicit_vid:
+            if explicit_vid not in venue_ids:
+                await self.ensure_venue_row(
+                    conn,
+                    explicit_vid,
+                    venue_name=m.get("venue_name") or m.get("venue"),
+                    host_country=host_cc,
+                )
+            v_id = explicit_vid
         else:
-            venue_ids = [r[0] for r in venue_rows]
-            explicit_vid = m.get("venue_id")
-            if explicit_vid and explicit_vid in venue_ids:
-                v_id = explicit_vid
-            else:
-                ser_low = f"{m.get('series_name') or ''} {m.get('name') or ''} {m.get('venue') or ''} {m.get('venue_name') or ''}".lower()
-                # Explicit alias matching (e.g., Buffalo Park / East London / KuGompo City)
-                if any(k in ser_low for k in ("east london", "buffalo park", "kugompo", "kugumpo", "gompo")):
-                    await conn.execute("""
-                        INSERT OR IGNORE INTO venues (id, name, city, country, region_cluster, pitch_type, avg_first_innings_score_odi, avg_first_innings_score_t20, chase_win_pct, dew_factor, dimensions_avg_boundary_m)
-                        VALUES ('east_london', 'Buffalo Park', 'East London (KuGompo City)', 'South Africa', 'sena', 'balanced', 260, 165, 0.48, 0.20, 68.0)
-                    """)
-                    v_id = "east_london"
-                else:
-                    v_id = next(
-                        (
-                            r[0] for r in venue_rows
-                            if (r[2] and str(r[2]).lower() in ser_low)
-                            or (r[1] and str(r[1]).lower() in ser_low)
-                        ),
-                        None,
-                    )
-                if not v_id:
-                    if "south africa" in ser_low:
-                        candidate = "centurion"
+            resolved_from_text = self.resolve_venue_from_text(ser_low)
+            if resolved_from_text:
+                if resolved_from_text not in venue_ids:
+                    if resolved_from_text == "east_london":
+                        await conn.execute("""
+                            INSERT OR IGNORE INTO venues (id, name, city, country, region_cluster, pitch_type, avg_first_innings_score_odi, avg_first_innings_score_t20, chase_win_pct, dew_factor, dimensions_avg_boundary_m)
+                            VALUES ('east_london', 'Buffalo Park', 'East London (KuGompo City)', 'South Africa', 'sena', 'balanced', 260, 165, 0.48, 0.20, 68.0)
+                        """)
                     else:
-                        candidate = home_venues.get(c1) or home_venues.get(c2)
-                    v_id = candidate if candidate in venue_ids else venue_ids[0]
+                        await self.ensure_venue_row(
+                            conn,
+                            resolved_from_text,
+                            venue_name=m.get("venue_name") or m.get("venue"),
+                            host_country=host_cc,
+                        )
+                v_id = resolved_from_text
+            else:
+                v_id = next(
+                    (
+                        r[0] for r in venue_rows
+                        if (r[2] and str(r[2]).lower() in ser_low)
+                        or (r[1] and str(r[1]).lower() in ser_low)
+                    ),
+                    None,
+                )
+            if not v_id:
+                host_vid = self.resolve_host_home_venue(host_cc) if host_cc else None
+                candidate = host_vid or home_venues.get(c1) or home_venues.get(c2) or "wellington"
+                if candidate not in venue_ids:
+                    await self.ensure_venue_row(conn, candidate, host_country=host_cc or c1)
+                v_id = candidate
 
         series_name = m.get("series_name") or f"{c1} vs {c2} {fmt}"
         scheduled = m.get("date_time_gmt") or datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
@@ -1131,30 +1223,34 @@ class CricApiSquadProvider:
                     break
 
             # 3. Auto-insert brand-new live match from CricAPI so it is shown live
+            if is_real_uuid and (not match_info_meta or match_info_meta.get("status") != "success"):
+                match_info_meta = (await asyncio.to_thread(self.fetch_match_toss_and_venue, raw_cid)) or {}
+
+            if match_info_meta.get("venue_id"):
+                v_id_mi = match_info_meta["venue_id"]
+                v_nm_mi = (match_info_meta.get("venue_name") or "").strip() or None
+                host_cc_mi = self.infer_host_country_from_series(
+                    f"{match_info_meta.get('match_name') or ''} {m.get('series_name') or ''}"
+                )
+                await self.ensure_venue_row(conn, v_id_mi, venue_name=v_nm_mi, host_country=host_cc_mi)
+                m = {**m, "venue_id": v_id_mi, "venue_name": v_nm_mi or m.get("venue_name")}
+
             if not db_m and not is_finished:
-                if is_real_uuid and not match_info_meta:
-                    match_info_meta = self.fetch_match_toss_and_venue(raw_cid) or {}
-                if match_info_meta.get("venue_id") and (match_info_meta.get("venue_name") or "").strip():
-                    v_id_mi = match_info_meta["venue_id"]
-                    v_nm_mi = match_info_meta.get("venue_name") or v_id_mi
-                    city_mi = v_nm_mi.split(",", 1)[1].strip() if "," in v_nm_mi else "International"
-                    await conn.execute(
-                        "INSERT OR IGNORE INTO venues (id, name, city, country, region_cluster, pitch_type) "
-                        "VALUES (?, ?, ?, 'International', 'other', 'balanced')",
-                        (v_id_mi, v_nm_mi, city_mi),
-                    )
-                    m = {**m, "venue_id": v_id_mi}
                 if match_info_meta.get("match_name"):
                     m = {**m, "series_name": match_info_meta["match_name"]}
                 db_m = await self._ensure_and_insert_live_match(conn, m, c1, c2, fmt, cricapi_mid)
                 newly_created = bool(db_m)
-            elif db_m and is_real_uuid and (not db_m.get("toss_winner_id") or not match_info_meta):
-                if not match_info_meta:
-                    match_info_meta = self.fetch_match_toss_and_venue(raw_cid) or {}
 
             # --- Break-Aware API Hit Saving (only throttle unchanged already-live rows with valid Stage 4) ---
             prev_status_txt = str(db_m.get("match_status_text") or "").strip() if db_m else ""
             status_changed_pre = (prev_status_txt != str(status_text or "").strip()) if db_m else True
+            venue_mismatch_pre = bool(
+                db_m
+                and match_info_meta.get("venue_id")
+                and str(db_m.get("venue_id") or "") != str(match_info_meta.get("venue_id"))
+            )
+            if venue_mismatch_pre:
+                status_changed_pre = True
             _db_pa_pre = float(db_m["p_team_a"]) if (db_m and db_m.get("p_team_a") is not None) else 50.0
             _db_pb_pre = float(db_m["p_team_b"]) if (db_m and db_m.get("p_team_b") is not None) else 50.0
             missing_stats_pre = bool(
