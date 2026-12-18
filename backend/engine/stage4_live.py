@@ -739,9 +739,9 @@ def evaluate_quality_resource_tanks(
     is_curtailed = (max_overs < (std_overs - 0.5)) and (fmt != "TEST")
     ref_avg = 35.0 if fmt == "TEST" else (30.0 if fmt == "ODI" else 25.0)
 
-    # 1. Batting Dugout Quality (Unified 4-Layer Architecture with Rain Adaptation)
-    def _score_batting_slots(slot_pairs: List[Tuple[Dict[str, Any], int]], eval_overs: float) -> Tuple[float, int, int, int]:
-        pts = 0.0
+    # 1. Batting Dugout Quality (Unified 4-Layer Architecture with Joint Partnership Survival)
+    def _score_individual_batters(slot_pairs: List[Tuple[Dict[str, Any], int]], eval_overs: float) -> Tuple[List[float], int, int, int]:
+        q_vals: List[float] = []
         rec_c = 0
         tail_c = 0
         fin_c = 0
@@ -762,8 +762,25 @@ def evaluate_quality_resource_tanks(
                 tail_c += 1
             if is_fin:
                 fin_c += 1
-            pts += ref_avg * (w_layer * (0.75 + 0.25 * (_resolve_batter_avg(p, order, ref_avg) / max(1.0, ref_avg))))
-        return pts, rec_c, tail_c, fin_c
+            q_vals.append(ref_avg * (w_layer * (0.75 + 0.25 * (_resolve_batter_avg(p, order, ref_avg) / max(1.0, ref_avg)))))
+        return q_vals, rec_c, tail_c, fin_c
+
+    def _partnership_survival_total(q_vals: List[float]) -> float:
+        """
+        Models remaining batting resources via joint two-batter partnership survival:
+        With W wickets remaining there are W + 1 alive batters (2 at the crease + W - 1 in the dugout).
+        Each remaining partnership's expected run contribution is the geometric mean of the
+        strongest surviving anchor s_0 and partner s_k:
+            E[partnership_k] = sqrt(s_0 * s_k)
+        Naturally reflects partner-constrained survival at 8-9 wickets down with zero hardcoded caps.
+        """
+        if len(q_vals) < 2:
+            return float(q_vals[0]) if q_vals else 0.0
+        s = sorted((max(0.05, float(q)) for q in q_vals), reverse=True)
+        anchor = s[0]
+        return sum(math.sqrt(anchor * partner) for partner in s[1:])
+
+    alive_needed = wickets_left + 1 if wickets_left > 0 else 0
 
     if dugout_players:
         xi_slots, has_dismissals = _prepare_batting_xi(dugout_players)
@@ -771,7 +788,7 @@ def evaluate_quality_resource_tanks(
             dismissed_cnt = sum(1 for p, _ in xi_slots if _is_batter_dismissed(p))
             surviving = [(p, o) for p, o in xi_slots if not _is_batter_dismissed(p)]
             unflagged_wkts = max(0, int(wickets) - dismissed_cnt)
-            if unflagged_wkts > 0 and len(surviving) > wickets_left:
+            if unflagged_wkts > 0 and len(surviving) > alive_needed:
                 # Only at most 2 batters can be at the crease; prioritize explicit 'batting'/'not out'
                 # tags so stale balls_faced from unflagged dismissed top-order batters never leak into surviving slots.
                 explicit_crease = [
@@ -795,13 +812,14 @@ def evaluate_quality_resource_tanks(
                         continue
                     kept.append(pair)
                 surviving = kept
-            # At 9 wickets down (wickets_left == 1), 2 batters remain at the crease; if a recognized batter
-            # is stranded with #11, partnership life is constrained by the weaker partner.
+            alive_slots = surviving[:alive_needed]
             remaining_slots = surviving[:wickets_left]
-        elif len(xi_slots) > wickets_left:
-            start_idx = min(wickets, max(0, len(xi_slots) - wickets_left))
-            remaining_slots = xi_slots[start_idx : start_idx + wickets_left]
+        elif len(xi_slots) > alive_needed:
+            start_idx = min(wickets, max(0, len(xi_slots) - alive_needed))
+            alive_slots = xi_slots[start_idx : start_idx + alive_needed]
+            remaining_slots = alive_slots[:wickets_left]
         else:
+            alive_slots = xi_slots[:alive_needed]
             remaining_slots = xi_slots[:wickets_left]
 
         if len(remaining_slots) < wickets_left:
@@ -810,43 +828,44 @@ def evaluate_quality_resource_tanks(
                 ord_pad = min(11, max(1, next_ord))
                 remaining_slots.append(({"role": "bowler", "batting_order": ord_pad}, ord_pad))
                 next_ord += 1
+        if len(alive_slots) < alive_needed:
+            next_ord = (alive_slots[-1][1] + 1) if alive_slots else ((10 - wickets_left) + 1)
+            while len(alive_slots) < alive_needed:
+                ord_pad = min(11, max(1, next_ord))
+                alive_slots.append(({"role": "bowler", "batting_order": ord_pad}, ord_pad))
+                next_ord += 1
 
-        total_quality_points, recognized_batters, tailenders, finisher_count = _score_batting_slots(remaining_slots, float(overs_bowled))
-        baseline_slots = xi_slots[:10] if len(xi_slots) >= 10 else [
-            ({"bat_score": 50.0, "overall_avg": ref_avg}, idx + 1) for idx in range(10)
-        ]
+        _, recognized_batters, tailenders, finisher_count = _score_individual_batters(remaining_slots, float(overs_bowled))
+        alive_q, _, _, _ = _score_individual_batters(alive_slots, float(overs_bowled))
+        total_quality_points = _partnership_survival_total(alive_q)
+
+        baseline_slots = list(xi_slots[:11])
+        if len(baseline_slots) < 11:
+            baseline_slots = [
+                ({"bat_score": 50.0, "overall_avg": ref_avg}, idx + 1) for idx in range(11)
+            ]
     else:
-        pseudo_rem = [({"bat_score": 50.0, "overall_avg": ref_avg}, (10 - wickets_left) + idx + 1) for idx in range(wickets_left)]
-        total_quality_points, recognized_batters, tailenders, finisher_count = _score_batting_slots(pseudo_rem, float(overs_bowled))
-        baseline_slots = [({"bat_score": 50.0, "overall_avg": ref_avg}, idx + 1) for idx in range(10)]
+        pseudo_alive = [({"bat_score": 50.0, "overall_avg": ref_avg}, min(11, (10 - wickets_left) + idx + 1)) for idx in range(alive_needed)]
+        pseudo_rem = pseudo_alive[:wickets_left]
+        _, recognized_batters, tailenders, finisher_count = _score_individual_batters(pseudo_rem, float(overs_bowled))
+        alive_q, _, _, _ = _score_individual_batters(pseudo_alive, float(overs_bowled))
+        total_quality_points = _partnership_survival_total(alive_q)
+        baseline_slots = [({"bat_score": 50.0, "overall_avg": ref_avg}, idx + 1) for idx in range(11)]
 
-    # Full starting baseline quality across all 10 batting wickets (Initial Capital)
-    baseline_team_quality, _, _, _ = _score_batting_slots(baseline_slots, 0.0)
+    # Full starting baseline quality across all 10 partnerships (11 batters at over 0.0)
+    baseline_q, _, _, _ = _score_individual_batters(baseline_slots, 0.0)
+    baseline_team_quality = _partnership_survival_total(baseline_q)
 
     if baseline_team_quality <= 1.0:
         baseline_team_quality = ref_avg * 5.5
 
-    # Resource Tank Normalization (Layer 4)
+    # Resource Tank Normalization (Layer 4 — purely ratio-driven, zero hardcoded ceilings)
     if wickets == 0 or wickets_left >= 10:
         batting_tank_pct = 100.0
     elif wickets_left <= 0:
         batting_tank_pct = 0.0
     else:
-        eff_quality_pts = total_quality_points
-        # Last-wicket partnership (9 down, 1 wicket left): partnership survival is heavily bounded
-        # by the weaker tailend partner even when 1 recognized batter remains at the crease.
-        if wickets_left == 1 and recognized_batters >= 1:
-            eff_quality_pts *= 0.50
-        raw_tank_pct = (eff_quality_pts / max(1.0, baseline_team_quality)) * 100.0
-        # Enforce physically realistic cricket / DLS late-wicket resource ceilings
-        if wickets_left == 1:
-            wkt_cap = 11.0 if recognized_batters >= 1 else 6.0
-            raw_tank_pct = min(raw_tank_pct, wkt_cap)
-        elif wickets_left == 2:
-            wkt_cap = 22.0 if recognized_batters >= 1 else 14.0
-            raw_tank_pct = min(raw_tank_pct, wkt_cap)
-        elif wickets_left == 3:
-            raw_tank_pct = min(raw_tank_pct, 35.0)
+        raw_tank_pct = (total_quality_points / max(1.0, baseline_team_quality)) * 100.0
         batting_tank_pct = round(min(100.0, max(0.0, raw_tank_pct)), 1)
 
     batting_quality_mult = round(max(0.62, min(1.45, 0.62 + 0.45 * (batting_tank_pct / 100.0))), 2)
