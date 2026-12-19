@@ -1581,12 +1581,17 @@ class CricApiSquadProvider:
                         match_format=fmt or db_m.get("format")
                     )
 
+                    _fmt_up_tgt = (fmt or db_m.get("format") or "").upper()
                     tgt_runs = ctx.revised_target or ctx.target_runs or db_m.get("target_runs")
-                    if (fmt or db_m.get("format") or "").upper() == "TEST" and inn_val == 4 and not tgt_runs:
+                    if _fmt_up_tgt == "TEST" and inn_val == 4 and not tgt_runs:
                         if i1_runs is not None and i2_runs is not None and db_m.get("innings_3_score") is not None:
                             tgt_runs = int(i1_runs) + int(db_m.get("innings_3_score")) - int(i2_runs) + 1
-                    elif (fmt or db_m.get("format") or "").upper() in ("ODI", "T20", "T20I") and inn_val == 2 and not tgt_runs and i1_runs is not None:
-                        tgt_runs = int(i1_runs) + 1
+                    elif _fmt_up_tgt in ("ODI", "T20", "T20I") and inn_val == 2 and i1_runs is not None and int(i1_runs) > 0:
+                        # Non-DLS limited-overs 2nd innings target is ALWAYS innings_1_score + 1
+                        if not ctx.is_dls_applied:
+                            tgt_runs = int(i1_runs) + 1
+                        elif not tgt_runs:
+                            tgt_runs = int(i1_runs) + 1
                     dls_tgt = ctx.revised_target if ctx.is_dls_applied else db_m.get("dls_target")
                     ov_lost = max(0.0, ctx.standard_max_overs - ctx.revised_max_overs) if ctx.is_reduced_overs else float(db_m.get("overs_lost") or 0.0)
                     weather_cond = "RAIN_DELAY" if (ctx.is_interrupted and not ctx.is_abandoned) else ("WASHED_OUT" if ctx.is_abandoned else (db_m.get("weather_condition") or "CLEAR"))
@@ -1611,17 +1616,39 @@ class CricApiSquadProvider:
                     db_balls_pre = int(db_m.get("current_balls") or 0)
                     db_runs_pre = int(db_m.get("current_score") or 0)
                     db_wkts_pre = int(db_m.get("current_wickets") or 0)
+                    prev_inn_s_raw = db_m.get(f"innings_{db_inn_pre}_score")
+                    prev_inn_w_raw = db_m.get(f"innings_{db_inn_pre}_wickets")
                     prev_inn_o_raw = db_m.get(f"innings_{db_inn_pre}_overs")
                     prev_inn_o_int = int(prev_inn_o_raw or 0)
                     prev_inn_b_int = int(round((float(prev_inn_o_raw or 0) - prev_inn_o_int) * 10))
-                    db_balls_total = max(db_ovs_pre * 6 + db_balls_pre, prev_inn_o_int * 6 + prev_inn_b_int)
-                    db_runs_ref = max(db_runs_pre, int(db_m.get(f"innings_{db_inn_pre}_score") or 0))
-                    db_wkts_ref = max(db_wkts_pre, int(db_m.get(f"innings_{db_inn_pre}_wickets") or 0))
+
+                    # Detect poisoned carry-over where current_score/wickets still holds Innings 1's total
+                    # after moving to Innings 2+ (e.g. SL 311/5 stuck on IND's 2nd innings chase 223/1,
+                    # or NZ 384/10 stuck on NZ's 3rd innings). Never block healing updates in that state!
+                    db_i1_sc_pre = db_m.get("innings_1_score")
+                    db_score_poisoned = bool(
+                        db_inn_pre >= 2
+                        and db_i1_sc_pre is not None
+                        and db_runs_pre == int(db_i1_sc_pre)
+                        and (
+                            (prev_inn_s_raw is not None and int(prev_inn_s_raw) != db_runs_pre)
+                            or (db_wkts_pre >= 10 and db_inn_pre >= 3)
+                        )
+                    )
+                    if db_score_poisoned:
+                        db_balls_total = prev_inn_o_int * 6 + prev_inn_b_int
+                        db_runs_ref = int(prev_inn_s_raw or 0)
+                        db_wkts_ref = int(prev_inn_w_raw or 0)
+                    else:
+                        db_balls_total = max(db_ovs_pre * 6 + db_balls_pre, prev_inn_o_int * 6 + prev_inn_b_int)
+                        db_runs_ref = max(db_runs_pre, int(prev_inn_s_raw or 0))
+                        db_wkts_ref = max(db_wkts_pre, int(prev_inn_w_raw or 0))
                     cricapi_balls_total = int(ovs or 0) * 6 + int(balls or 0)
                     db_has_progress = (db_inn_pre > 1 or db_balls_total > 0 or db_runs_ref > 0)
                     has_valid_prior_inn = (db_inn_pre > 1 and int(db_m.get("innings_1_score") or 0) > 0)
                     cricapi_behind_db = (
                         not newly_created
+                        and not db_score_poisoned
                         and db_has_progress
                         and (
                             (has_valid_prior_inn and int(inn_val or 1) < db_inn_pre)

@@ -926,6 +926,54 @@ def _apply_realtime_test_weather_draw_probs(
     return pa_f, pb_f, pd_f
 
 
+def _reconcile_live_innings_score(match_row: Dict[str, Any]) -> None:
+    """
+    Self-heals poisoned Innings 1 carry-over on Innings 2+ live/completed rows
+    (e.g. current_score still holding SL 311/5 while innings_2_score is IND 223/1)
+    and enforces non-DLS limited-overs 2nd innings target = innings_1_score + 1.
+    """
+    if not isinstance(match_row, dict):
+        return
+    if str(match_row.get("state") or "").upper() not in ("LIVE_BALL_BY_BALL", "COMPLETED"):
+        return
+    cur_inn = int(match_row.get("current_innings") or 1)
+    if cur_inn < 2:
+        return
+    i1_sc = match_row.get("innings_1_score")
+    cur_sc = match_row.get("current_score")
+    inn_sc = match_row.get(f"innings_{cur_inn}_score")
+    inn_wk = match_row.get(f"innings_{cur_inn}_wickets")
+    inn_ov = match_row.get(f"innings_{cur_inn}_overs")
+    if (
+        i1_sc is not None
+        and cur_sc is not None
+        and inn_sc is not None
+        and int(cur_sc) == int(i1_sc)
+        and int(inn_sc) != int(i1_sc)
+    ):
+        match_row["current_score"] = int(inn_sc)
+        if inn_wk is not None:
+            match_row["current_wickets"] = int(inn_wk)
+        if inn_ov is not None and float(inn_ov) > 0:
+            ov_i = int(float(inn_ov))
+            bl_i = int(round((float(inn_ov) - ov_i) * 10))
+            if int(match_row.get("current_overs") or 0) == int(float(match_row.get("innings_1_overs") or -1)):
+                match_row["current_overs"] = ov_i
+                match_row["current_balls"] = min(5, max(0, bl_i))
+
+    fmt_u = str(match_row.get("format") or "").upper()
+    st_l = str(match_row.get("match_status_text") or "").lower()
+    if (
+        fmt_u in ("ODI", "T20", "T20I")
+        and cur_inn == 2
+        and i1_sc is not None
+        and int(i1_sc) > 0
+        and "dls" not in st_l
+        and not match_row.get("dls_target")
+    ):
+        match_row["target_runs"] = int(i1_sc) + 1
+
+
 @app.get("/api/matches")
 async def get_matches(
     state: Optional[str] = None,
@@ -1085,6 +1133,8 @@ async def get_matches(
                     if cur_inn_num >= 4 and not m.get("innings_3_declared"):
                         if m.get("innings_3_wickets") is None or int(m.get("innings_3_wickets") or 0) == 0:
                             m["innings_3_wickets"] = 10
+
+                _reconcile_live_innings_score(m)
 
                 m_fmt = m.get("format", "T20I")
                 v_profile = get_historical_venue_profile(m.get("venue_id", ""), m_fmt)
@@ -2230,7 +2280,9 @@ async def get_match_detail(
         ):
             if match_data.get("format") != "TEST":
                 logger.info(f"Self-healed format to TEST for {match_id} (was {match_data.get('format')})")
-                match_data["format"] = "TEST" 
+                match_data["format"] = "TEST"
+
+        _reconcile_live_innings_score(match_data)
 
         # Resolve active batting & bowling teams
         tw = match_data.get("toss_winner_id")

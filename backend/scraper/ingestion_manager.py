@@ -2018,19 +2018,37 @@ class IngestionManager:
                 prev_inn_overs = match.get(f"innings_{inn_val}_overs")
                 prev_inn_wkts = match.get(f"innings_{inn_val}_wickets")
 
+                # Detect poisoned carry-over where current_score/wickets still holds Innings 1's total
+                # after transitioning to Innings 2+ (e.g. SL 311/5 stuck on IND's 2nd innings 223/1).
+                i1_db_sc = match.get("innings_1_score")
+                cur_score_poisoned = bool(
+                    cur_inn >= 2
+                    and i1_db_sc is not None
+                    and cur_score_db == int(i1_db_sc)
+                    and (
+                        (prev_inn_score is not None and int(prev_inn_score) != cur_score_db)
+                        or (cur_wkts_db >= 10 and cur_inn >= 3)
+                    )
+                )
+
                 prev_o = int(prev_inn_overs or 0)
                 prev_b = int(round((float(prev_inn_overs or 0) - prev_o) * 10))
                 cur_db_balls_tot = cur_ov_db * 6 + cur_bl_db
                 prev_inn_balls_tot = prev_o * 6 + prev_b
-                if prev_inn_balls_tot >= cur_db_balls_tot:
+                if cur_score_poisoned:
                     ref_o, ref_b, ref_balls_tot = prev_o, prev_b, prev_inn_balls_tot
+                    ref_r = int(prev_inn_score or 0)
+                    ref_w = int(prev_inn_wkts or 0)
                 else:
-                    ref_o, ref_b, ref_balls_tot = cur_ov_db, cur_bl_db, cur_db_balls_tot
-                ref_r = max(cur_score_db, int(prev_inn_score or 0))
-                ref_w = max(cur_wkts_db, int(prev_inn_wkts or 0))
+                    if prev_inn_balls_tot >= cur_db_balls_tot:
+                        ref_o, ref_b, ref_balls_tot = prev_o, prev_b, prev_inn_balls_tot
+                    else:
+                        ref_o, ref_b, ref_balls_tot = cur_ov_db, cur_bl_db, cur_db_balls_tot
+                    ref_r = max(cur_score_db, int(prev_inn_score or 0))
+                    ref_w = max(cur_wkts_db, int(prev_inn_wkts or 0))
 
                 inc_balls_tot = int(overs or 0) * 6 + int(balls or 0)
-                if (ref_balls_tot > 0 or ref_r > 0) and (
+                if not cur_score_poisoned and (ref_balls_tot > 0 or ref_r > 0) and (
                     inc_balls_tot < ref_balls_tot
                     or runs < ref_r
                     or (inc_balls_tot == ref_balls_tot and wickets < ref_w)
@@ -2078,7 +2096,10 @@ class IngestionManager:
                     inn_val = 1
                 elif m_need:
                     runs_needed = int(m_need.group(1))
-                    target_val = runs + runs_needed
+                    if inn_1_score is not None and int(inn_1_score) > 0 and "dls" not in st_low and not match.get("dls_target"):
+                        target_val = int(inn_1_score) + 1
+                    else:
+                        target_val = runs + runs_needed
                     inn_val = 2
                 elif m_target:
                     target_val = int(m_target.group(1))

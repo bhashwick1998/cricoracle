@@ -1403,6 +1403,146 @@ class TestProductionReadinessFixes(unittest.TestCase):
 
         asyncio.run(_scenario())
 
+    def test_poisoned_innings1_carryover_heals_chase_score_and_target(self):
+        """Reproduces IND vs SL ODI where current_score stayed stuck at SL's 311/5 while IND was 223/1 (need 89)."""
+        import asyncio
+        import tempfile
+        from datetime import datetime, timedelta, timezone
+        from pathlib import Path
+        from unittest.mock import patch
+        import aiosqlite
+        from backend.main import _reconcile_live_innings_score
+        from backend.scraper.providers.cricapi_provider import CricApiSquadProvider
+
+        # 1. Read-time self-healing immediately fixes poisoned DB row
+        poisoned_row = {
+            "state": "LIVE_BALL_BY_BALL",
+            "format": "ODI",
+            "current_innings": 2,
+            "current_score": 311,
+            "current_wickets": 5,
+            "current_overs": 33,
+            "current_balls": 0,
+            "innings_1_team_id": "SL",
+            "innings_1_score": 311,
+            "innings_1_wickets": 5,
+            "innings_1_overs": 50.0,
+            "innings_2_team_id": "IND",
+            "innings_2_score": 223,
+            "innings_2_wickets": 1,
+            "innings_2_overs": 33.0,
+            "target_runs": 400,
+            "match_status_text": "India need 89 runs",
+        }
+        _reconcile_live_innings_score(poisoned_row)
+        self.assertEqual(poisoned_row["current_score"], 223)
+        self.assertEqual(poisoned_row["current_wickets"], 1)
+        self.assertEqual(poisoned_row["target_runs"], 312)
+
+        # 2. CricAPI sync must NOT skip updating a poisoned row (223 < 311) and must set target=312
+        class _MockResp:
+            def __init__(self, payload):
+                self.status_code = 200
+                self._payload = payload
+            def json(self):
+                return self._payload
+
+        class _MockClient:
+            def __init__(self, payload):
+                self._payload = payload
+            def __enter__(self):
+                return self
+            def __exit__(self, *a):
+                return False
+            def get(self, *a, **kw):
+                return _MockResp(self._payload)
+
+        async def _scenario():
+            with tempfile.TemporaryDirectory() as tmpdir:
+                tmp_db = Path(tmpdir) / "ind_sl_chase.db"
+                orig_path = db_mod.DB_PATH
+                db_mod.DB_PATH = tmp_db
+                conn = None
+                try:
+                    await db_mod.init_db()
+                    conn = await aiosqlite.connect(str(tmp_db))
+                    conn.row_factory = aiosqlite.Row
+                    await conn.execute(
+                        "INSERT INTO teams (id, name, short_name, color) VALUES "
+                        "('IND', 'India', 'IND', '#0284c7'), ('SL', 'Sri Lanka', 'SL', '#1d4ed8')"
+                    )
+                    await conn.execute(
+                        "INSERT INTO venues (id, name, city, country, region_cluster, pitch_type) "
+                        "VALUES ('wankhede', 'Wankhede Stadium', 'Mumbai', 'India', 'subcontinent', 'flat')"
+                    )
+                    cid = "03a16c03-ea25-4b11-9999-111122223333"
+                    mid = f"m_cricapi_ind_sl_{cid[:16]}"
+                    sched = (datetime.now(timezone.utc) - timedelta(hours=5)).isoformat()
+                    await conn.execute(
+                        """
+                        INSERT INTO matches (
+                            id, series_name, format, team_a_id, team_b_id, venue_id,
+                            scheduled_start, state, current_innings, current_score, current_wickets,
+                            current_overs, current_balls, target_runs,
+                            innings_1_team_id, innings_1_score, innings_1_wickets, innings_1_overs,
+                            innings_2_team_id, innings_2_score, innings_2_wickets, innings_2_overs,
+                            p_team_a, p_team_b, match_status_text
+                        ) VALUES (
+                            ?, 'Sri Lanka tour of India, 2026', 'ODI', 'IND', 'SL', 'wankhede',
+                            ?, 'LIVE_BALL_BY_BALL', 2, 311, 5, 33, 0, 400,
+                            'SL', 311, 5, 50.0, 'IND', 223, 1, 33.0,
+                            75.0, 25.0, 'India need 89 runs'
+                        )
+                        """,
+                        (mid, sched),
+                    )
+                    await conn.commit()
+
+                    provider = CricApiSquadProvider(api_key="paid-key-chase", fallback_key="free-key")
+                    payload = {
+                        "status": "success",
+                        "info": {"hitsToday": 20, "hitsLimit": 2000},
+                        "data": [
+                            {
+                                "id": cid,
+                                "series": "Sri Lanka tour of India, 2026",
+                                "matchType": "odi",
+                                "ms": "live",
+                                "status": "India need 85 runs",
+                                "dateTimeGMT": sched,
+                                "t1": "India [IND]",
+                                "t2": "Sri Lanka [SL]",
+                                "t1s": "227/1 (33.4)",
+                                "t2s": "311/5 (50)",
+                            }
+                        ],
+                    }
+                    with patch(
+                        "backend.scraper.providers.cricapi_provider.httpx.Client",
+                        side_effect=lambda *a, **kw: _MockClient(payload),
+                    ), patch.object(
+                        provider, "fetch_match_toss_and_venue", return_value={"status": "success", "venue_id": "wankhede", "venue_name": "Wankhede Stadium, Mumbai"}
+                    ):
+                        provider._cached_live_scores_time = 0.0
+                        await provider.sync_live_senior_mens_matches(conn)
+
+                    async with conn.execute(
+                        "SELECT current_score, current_wickets, current_overs, current_balls, target_runs FROM matches WHERE id = ?",
+                        (mid,),
+                    ) as cur:
+                        row = await cur.fetchone()
+                    self.assertEqual(row["current_score"], 227)
+                    self.assertEqual(row["current_wickets"], 1)
+                    self.assertEqual(row["current_overs"], 33)
+                    self.assertEqual(row["current_balls"], 4)
+                    self.assertEqual(row["target_runs"], 312)
+                finally:
+                    if conn is not None:
+                        await conn.close()
+                    db_mod.DB_PATH = orig_path
+
+        asyncio.run(_scenario())
+
 
 if __name__ == "__main__":
     unittest.main()
