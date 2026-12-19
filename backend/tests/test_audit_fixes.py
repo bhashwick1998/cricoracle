@@ -1234,6 +1234,9 @@ class TestProductionReadinessFixes(unittest.TestCase):
                         ],
                     }
                     with patch(
+                        "backend.scraper.providers.cricapi_provider.ENABLE_TEST_MATCH_PREDICTIONS",
+                        True,
+                    ), patch(
                         "backend.scraper.providers.cricapi_provider.httpx.Client",
                         side_effect=lambda *a, **kw: _MockClient(live_resume_payload),
                     ):
@@ -1380,6 +1383,9 @@ class TestProductionReadinessFixes(unittest.TestCase):
                         "toss_choice": "bat",
                     }
                     with patch(
+                        "backend.scraper.providers.cricapi_provider.ENABLE_TEST_MATCH_PREDICTIONS",
+                        True,
+                    ), patch(
                         "backend.scraper.providers.cricapi_provider.httpx.Client",
                         side_effect=lambda *a, **kw: _MockClient(live_payload),
                     ), patch.object(
@@ -1560,6 +1566,153 @@ class TestProductionReadinessFixes(unittest.TestCase):
                     db_mod.DB_PATH = orig_path
 
         asyncio.run(_scenario())
+
+    def test_test_matches_disabled_by_default_to_save_api_quota(self):
+        """TEST matches must be excluded by default across CricAPI fixtures, live sync (0 match_info calls), and GET /api/matches."""
+        import asyncio
+        import tempfile
+        from datetime import datetime, timezone
+        from pathlib import Path
+        from unittest.mock import patch, MagicMock
+        import aiosqlite
+        from fastapi.testclient import TestClient
+        import backend.main as main_mod
+        from backend.scraper.providers import cricapi_provider as cap_mod
+
+        self.assertFalse(cap_mod.ENABLE_TEST_MATCH_PREDICTIONS)
+
+        class _MockResp:
+            def __init__(self, payload):
+                self.status_code = 200
+                self._payload = payload
+            def json(self):
+                return self._payload
+
+        class _MockClient:
+            def __init__(self, payload):
+                self._payload = payload
+            def __enter__(self):
+                return self
+            def __exit__(self, *a):
+                return False
+            def get(self, *a, **kw):
+                return _MockResp(self._payload)
+
+        now_iso = datetime.now(timezone.utc).isoformat()
+        mixed_payload = {
+            "status": "success",
+            "info": {"hitsToday": 20, "hitsLimit": 2000},
+            "data": [
+                {
+                    "id": "aaaaaaaa-1111-2222-3333-444444444444",
+                    "series": "New Zealand tour of Australia 2026 - 2nd Test",
+                    "matchType": "test",
+                    "ms": "live",
+                    "status": "Day 2: Session 1 - Australia lead by 40 runs",
+                    "dateTimeGMT": now_iso,
+                    "t1": "Australia [AUS]",
+                    "t2": "New Zealand [NZ]",
+                    "t1s": "250/6 (78.0)",
+                    "t2s": "210/10 (65.0)",
+                },
+                {
+                    "id": "bbbbbbbb-1111-2222-3333-444444444444",
+                    "series": "Sri Lanka tour of India 2026 - 1st ODI",
+                    "matchType": "odi",
+                    "ms": "live",
+                    "status": "India need 74 runs",
+                    "dateTimeGMT": now_iso,
+                    "t1": "India [IND]",
+                    "t2": "Sri Lanka [SL]",
+                    "t1s": "238/1 (36.0)",
+                    "t2s": "311/5 (50)",
+                },
+            ],
+        }
+
+        provider = cap_mod.CricApiSquadProvider(api_key="paid-key-test", fallback_key="free-key")
+        with patch(
+            "backend.scraper.providers.cricapi_provider.requests.get",
+            return_value=_MockResp(mixed_payload),
+        ), patch(
+            "backend.scraper.providers.cricapi_provider.httpx.Client",
+            side_effect=lambda *a, **kw: _MockClient(mixed_payload),
+        ):
+            fixtures = provider.sync_senior_international_fixtures(force=True)
+            self.assertEqual(len(fixtures), 1)
+            self.assertEqual(fixtures[0]["format"], "ODI")
+
+            live_scores = provider.fetch_live_senior_scores(force=True)
+            self.assertEqual(len(live_scores), 1)
+            self.assertEqual(live_scores[0]["match_type"], "odi")
+
+        async def _check_sync_and_api():
+            with tempfile.TemporaryDirectory() as tmpdir:
+                tmp_db = Path(tmpdir) / "no_test.db"
+                orig_path = db_mod.DB_PATH
+                db_mod.DB_PATH = tmp_db
+                conn = None
+                try:
+                    await db_mod.init_db()
+                    conn = await aiosqlite.connect(str(tmp_db))
+                    conn.row_factory = aiosqlite.Row
+                    await conn.execute(
+                        "INSERT INTO teams (id, name, short_name, color) VALUES "
+                        "('AUS', 'Australia', 'AUS', '#eab308'), ('NZ', 'New Zealand', 'NZ', '#111827'), "
+                        "('IND', 'India', 'IND', '#2563eb'), ('SL', 'Sri Lanka', 'SL', '#1d4ed8')"
+                    )
+                    await conn.execute(
+                        "INSERT INTO venues (id, name, city, country, region_cluster, pitch_type) VALUES "
+                        "('adelaide', 'Adelaide Oval', 'Adelaide', 'Australia', 'sena', 'bouncy'), "
+                        "('ahmedabad', 'Narendra Modi Stadium', 'Ahmedabad', 'India', 'subcontinent', 'bouncy')"
+                    )
+                    # Pre-seed one TEST and one ODI live match in DB
+                    await conn.execute(
+                        "INSERT INTO matches (id, series_name, format, team_a_id, team_b_id, venue_id, scheduled_start, state, p_team_a, p_team_b) VALUES "
+                        "('m_test_1', 'AUS vs NZ Test', 'TEST', 'AUS', 'NZ', 'adelaide', ?, 'LIVE_BALL_BY_BALL', 55.0, 30.0), "
+                        "('m_odi_1', 'IND vs SL ODI', 'ODI', 'IND', 'SL', 'ahmedabad', ?, 'LIVE_BALL_BY_BALL', 72.0, 28.0)",
+                        (now_iso, now_iso),
+                    )
+                    await conn.commit()
+
+                    # Verify sync_live_senior_mens_matches makes ZERO match_info calls for TEST matches
+                    mock_info = MagicMock(return_value={})
+                    test_only_live = [
+                        {
+                            "cricapi_id": "aaaaaaaa-1111-2222-3333-444444444444",
+                            "series_name": "New Zealand tour of Australia 2026 - 2nd Test",
+                            "team_a_code": "AUS",
+                            "team_b_code": "NZ",
+                            "team_a_name": "Australia [AUS]",
+                            "team_b_name": "New Zealand [NZ]",
+                            "team_a_score": {"runs": 250, "wickets": 6, "overs": 78, "balls": 0},
+                            "team_b_score": {"runs": 210, "wickets": 10, "overs": 65, "balls": 0},
+                            "status_text": "Day 2: Session 1 - Australia lead by 40 runs",
+                            "match_type": "test",
+                            "date_time_gmt": now_iso,
+                            "ms": "live",
+                        }
+                    ]
+                    with patch.object(provider, "fetch_live_senior_scores", return_value=test_only_live), \
+                         patch.object(provider, "fetch_match_toss_and_venue", mock_info):
+                        updated = await provider.sync_live_senior_mens_matches(conn)
+                    self.assertEqual(updated, [])
+                    mock_info.assert_not_called()
+                finally:
+                    if conn is not None:
+                        await conn.close()
+
+                # Verify GET /api/matches excludes TEST matches
+                main_mod._RESPONSE_CACHE.clear()
+                client = TestClient(main_mod.app)
+                resp = client.get("/api/matches")
+                self.assertEqual(resp.status_code, 200)
+                ids = [m["id"] for m in resp.json()]
+                self.assertIn("m_odi_1", ids)
+                self.assertNotIn("m_test_1", ids)
+                db_mod.DB_PATH = orig_path
+
+        asyncio.run(_check_sync_and_api())
 
 
 if __name__ == "__main__":

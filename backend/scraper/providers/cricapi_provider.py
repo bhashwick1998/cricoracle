@@ -20,6 +20,9 @@ from ...engine.cricapi_match_parser import parse_cricapi_match_state, MatchState
 
 logger = logging.getLogger("cricapi_provider")
 
+# Test matches are disabled by default to conserve CricAPI daily rate limits (ODI & T20I only).
+ENABLE_TEST_MATCH_PREDICTIONS = os.environ.get("CRICORACLE_ENABLE_TEST_MATCHES", "0").strip().lower() in ("1", "true", "yes")
+
 # Wall-clock Test rain/bad-light halt timer (15 overs/hr = 0.25 overs/min)
 _RAIN_HALT_TIMERS: Dict[str, Dict[str, Any]] = {}
 
@@ -682,6 +685,8 @@ class CricApiSquadProvider:
                         fmt = "ODI"
                     else:
                         fmt = "T20I" 
+                    if fmt == "TEST" and not ENABLE_TEST_MATCH_PREDICTIONS:
+                        continue
                     is_live = bool(m.get("ms") == "live" or "live" in str(m.get("status") or "").lower())
                     
                     intl_fixtures.append({
@@ -796,6 +801,13 @@ class CricApiSquadProvider:
                     ms = (m.get("ms") or "").strip().lower()
                     status_text = m.get("status") or ""
                     st_low = status_text.lower()
+                    mt_low = str(m.get("matchType") or "").strip().lower()
+                    if not ENABLE_TEST_MATCH_PREDICTIONS and (
+                        "test" in mt_low
+                        or "test" in ser_up.lower()
+                        or any(k in st_low for k in ("day 1", "day 2", "day 3", "day 4", "day 5", "trail by", "lead by", "follow-on", "stumps"))
+                    ):
+                        continue
 
                     is_result = (ms == "result") or any(k in st_low for k in FINISHED_KEYWORDS)
                     if is_result:
@@ -1123,6 +1135,16 @@ class CricApiSquadProvider:
             ser_low = str(m.get("series_name") or "").strip().lower()
             raw_cid = re.sub(r"[^a-zA-Z0-9_-]", "", str(m.get("cricapi_id") or ""))
             is_real_uuid = bool(re.match(r"^[0-9a-f]{8}-[0-9a-f]{4}-", raw_cid, re.I))
+            max_ov_seen = max(float(t1_sc.get("overs") or 0), float(t2_sc.get("overs") or 0))
+
+            # Early skip for TEST matches BEFORE calling /v1/match_info to conserve daily CricAPI quota
+            if not ENABLE_TEST_MATCH_PREDICTIONS and (
+                "test" in mt_low
+                or "test" in ser_low
+                or any(k in st_low for k in ("day 1", "day 2", "day 3", "day 4", "day 5", "trail by", "lead by", "follow-on", "stumps", "session"))
+                or max_ov_seen > 50.0
+            ):
+                continue
 
             # When cricScore omits matchType / venue / toss, consult cached /v1/match_info for real CricAPI fixtures
             match_info_meta: Dict[str, Any] = {}
@@ -1135,7 +1157,6 @@ class CricApiSquadProvider:
 
             mi_name_low = str(match_info_meta.get("match_name") or "").lower()
             mi_type_low = str(match_info_meta.get("match_type") or "").lower()
-            max_ov_seen = max(float(t1_sc.get("overs") or 0), float(t2_sc.get("overs") or 0))
 
             if "test" in mt_low or "test" in mi_type_low or "test" in ser_low or "test" in mi_name_low or any(
                 k in st_low for k in ("day 1", "day 2", "day 3", "day 4", "day 5", "trail by", "lead by", "follow-on", "stumps", "session")
@@ -1147,6 +1168,9 @@ class CricApiSquadProvider:
                 fmt = "ODI"
             else:
                 fmt = "TEST" if "opt to " in st_low and max_ov_seen >= 50.0 else "ODI"
+
+            if fmt == "TEST" and not ENABLE_TEST_MATCH_PREDICTIONS:
+                continue
 
             cricapi_mid = (
                 f"m_cricapi_{c1.lower()}_{c2.lower()}_{raw_cid[:16]}"

@@ -443,16 +443,6 @@ export default function HomePage() {
                   All
                 </button>
                 <button
-                  onClick={() => setFormatFilter("TEST")}
-                  className={`px-3 py-1 rounded-lg transition ${
-                    formatFilter === "TEST"
-                      ? "bg-cyan-600 text-white shadow-sm"
-                      : "text-slate-400 hover:text-white"
-                  }`}
-                >
-                  TEST
-                </button>
-                <button
                   onClick={() => setFormatFilter("T20I")}
                   className={`px-3 py-1 rounded-lg transition ${
                     formatFilter === "T20I"
@@ -579,7 +569,7 @@ export default function HomePage() {
                 No live international matches match your filter right now
               </h3>
               <p className="text-xs text-slate-500 mt-1">
-                Monitoring live international match feeds (TEST, ODI, T20I).
+                Monitoring live international match feeds (ODI, T20I).
               </p>
             </div>
           )

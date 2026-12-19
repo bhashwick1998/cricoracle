@@ -37,6 +37,15 @@ class _RecordingClient:
 
 
 class TestCricApiPaidLiveSync(unittest.TestCase):
+    def setUp(self):
+        self._test_flag_patch = patch(
+            "backend.scraper.providers.cricapi_provider.ENABLE_TEST_MATCH_PREDICTIONS", True
+        )
+        self._test_flag_patch.start()
+
+    def tearDown(self):
+        self._test_flag_patch.stop()
+
     def test_live_scores_always_use_paid_key_never_fallback_free_key(self):
         paid_key = "paid-test-key-999999"
         free_key = "free-test-key-111111"

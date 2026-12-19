@@ -1016,8 +1016,10 @@ async def get_matches(
     x_admin_auth: Optional[str] = Header(default=None),
     authorization: Optional[str] = Header(default=None),
 ):
+    from backend.scraper.providers import cricapi_provider as _cap_mod
+    test_enabled = bool(_cap_mod.ENABLE_TEST_MATCH_PREDICTIONS)
     is_admin_req = _is_valid_admin_token(_extract_admin_token(x_admin_auth, authorization))
-    cache_key = f"matches:{state or 'default'}"
+    cache_key = f"matches:{state or 'default'}:test={int(test_enabled)}"
     cached = _get_cached_response(cache_key, ttl_seconds=10.0)
     if cached is not None:
         return cached if is_admin_req else [_redact_match_summary_for_public(m) for m in cached]
@@ -1055,6 +1057,9 @@ async def get_matches(
         else:
             # Serve live in-play matches plus recently completed matches (retained for 6 hours)
             query += " AND m.state IN ('LIVE_BALL_BY_BALL', 'COMPLETED')"
+
+        if not test_enabled:
+            query += " AND UPPER(COALESCE(m.format, '')) != 'TEST'"
 
         query += " ORDER BY CASE m.state " \
                  "WHEN 'LIVE_BALL_BY_BALL' THEN 1 " \

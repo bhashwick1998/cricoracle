@@ -107,6 +107,9 @@ class IngestionManager:
                 team_a = f.get("team_a")
                 team_b = f.get("team_b")
                 fmt = f.get("format", "ODI")
+                from .providers import cricapi_provider as _cap_mod
+                if str(fmt).upper() == "TEST" and not _cap_mod.ENABLE_TEST_MATCH_PREDICTIONS:
+                    continue
                 series_name = f.get("series_name", f"{team_a} vs {team_b} {fmt}")
                 v_name_raw = str(f.get("venue_name") or "").strip()
                 v_id = f.get("venue_id") or cricapi_provider.resolve_venue_from_text(v_name_raw)
@@ -239,6 +242,12 @@ class IngestionManager:
                 st_fx = str(fx.get("status_text") or "").lower()
                 if any(k in st_fx for k in ("won by", "win by", "drawn", "tied", "abandoned", "no result", "concluded")):
                     continue
+                from .providers import cricapi_provider as _cap_mod
+                fx_fmt_src = f"{fx.get('format') or ''} {fx.get('series_name') or ''} {st_fx}".lower()
+                if not _cap_mod.ENABLE_TEST_MATCH_PREDICTIONS and (
+                    "test" in fx_fmt_src or "day 1" in fx_fmt_src or "day 2" in fx_fmt_src
+                ):
+                    continue
                 near_start = force or cricapi_provider.is_match_about_to_start(str(fx.get("scheduled_start") or ""), window_minutes=1440)
                 toss_info = (
                     await asyncio.to_thread(cricapi_provider.fetch_match_toss_and_venue, cid, force=force)
@@ -266,6 +275,8 @@ class IngestionManager:
                     fmt = "T20I"
                 else:
                     fmt = fx.get("format") or "T20I"
+                if fmt == "TEST" and not _cap_mod.ENABLE_TEST_MATCH_PREDICTIONS:
+                    continue
                 raw_cid = re.sub(r"[^a-zA-Z0-9_-]", "", cid)
                 local_mid = f"m_cricapi_{c1.lower()}_{c2.lower()}_{raw_cid[:16]}"
                 ser_nm = fx.get("series_name") or f"{c1} vs {c2} {fmt}"
@@ -680,10 +691,12 @@ class IngestionManager:
         conn = await self.db_factory()
         conn.row_factory = aiosqlite.Row
         try:
-            # 1. Fetch active live matches from database
-            async with conn.execute(
-                "SELECT id, is_stumps, match_status_text FROM matches WHERE state IN ('LIVE_BALL_BY_BALL', 'IN_PLAY')"
-            ) as c:
+            # 1. Fetch active live matches from database (excluding TEST matches when disabled to save API quota)
+            from .providers import cricapi_provider as _cap_mod
+            _live_sql = "SELECT id, is_stumps, match_status_text FROM matches WHERE state IN ('LIVE_BALL_BY_BALL', 'IN_PLAY')"
+            if not _cap_mod.ENABLE_TEST_MATCH_PREDICTIONS:
+                _live_sql += " AND UPPER(COALESCE(format, '')) != 'TEST'"
+            async with conn.execute(_live_sql) as c:
                 live_rows = await c.fetchall()
                 active_ids = []
                 for r in live_rows:
