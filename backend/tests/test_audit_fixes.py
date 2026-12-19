@@ -1714,6 +1714,29 @@ class TestProductionReadinessFixes(unittest.TestCase):
 
         asyncio.run(_check_sync_and_api())
 
+    def test_batting_resource_tank_drops_below_100_after_first_wicket_in_death_overs(self):
+        """Reproduces IND vs SL 3rd ODI where 1 wicket down at 36+ overs showed 100% Batting Resource Tank."""
+        from backend.engine.stage4_live import evaluate_quality_resource_tanks
+
+        xi = [
+            {"id": f"p{i}", "name": f"Batter {i}", "batting_order": i, "is_confirmed_xi": 1,
+             "role": "batter" if i <= 7 else "bowler", "bat_score": 68.0 if i <= 7 else 28.0,
+             "phase_powerplay": 48.0, "phase_middle": 66.0, "phase_death": 74.0,
+             "death_batting_rating": 72.0 if 5 <= i <= 7 else 45.0,
+             "dismissal": "c wk b bowler" if i == 1 else ("batting" if i in (2, 3) else "")}
+            for i in range(1, 12)
+        ]
+        res_mid = evaluate_quality_resource_tanks(
+            wickets=1, dugout_players=xi, bowlers=[], overs_bowled=36.0, match_format="ODI"
+        )
+        res_death = evaluate_quality_resource_tanks(
+            wickets=1, dugout_players=xi, bowlers=[], overs_bowled=44.0, match_format="ODI"
+        )
+        self.assertLess(res_mid["batting_tank_pct"], 95.0)
+        self.assertGreater(res_mid["batting_tank_pct"], 70.0)
+        self.assertLess(res_death["batting_tank_pct"], 95.0)
+        self.assertGreater(res_death["batting_tank_pct"], 70.0)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -820,8 +820,9 @@ def evaluate_quality_resource_tanks(
         total_quality_points, recognized_batters, tailenders, finisher_count = _score_batting_slots(pseudo_rem, float(overs_bowled))
         baseline_slots = [({"bat_score": 50.0, "overall_avg": ref_avg}, idx + 1) for idx in range(10)]
 
-    # Full starting baseline quality across all 10 batting wickets (Initial Capital)
-    baseline_team_quality, _, _, _ = _score_batting_slots(baseline_slots, 0.0)
+    # Full starting baseline quality across all 10 batting wickets at the SAME match phase
+    # (evaluating baseline at 0.0 overs caused middle/death phase_fit boosts to inflate remaining 9 wickets > 100%)
+    baseline_team_quality, _, _, _ = _score_batting_slots(baseline_slots, float(overs_bowled))
 
     if baseline_team_quality <= 1.0:
         baseline_team_quality = ref_avg * 5.5
