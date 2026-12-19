@@ -1672,6 +1672,36 @@ class CricApiSquadProvider:
                         )
                         continue
 
+                    # Reconcile stale upstream "need X runs [in Y balls]" status text against exact (tgt_runs - runs)
+                    if (
+                        status_text
+                        and tgt_runs is not None
+                        and int(tgt_runs) > 0
+                        and ((_fmt_up_tgt in ("ODI", "T20", "T20I") and inn_val == 2) or (_fmt_up_tgt == "TEST" and inn_val == 4))
+                        and re.search(r"\b(?:needs?|requires?)\s+\d+\s+runs?\b", status_text, re.IGNORECASE)
+                    ):
+                        _true_need = max(0, int(tgt_runs) - int(runs or 0))
+                        _rw = "run" if _true_need == 1 else "runs"
+                        status_text = re.sub(
+                            r"\b(needs?|requires?)\s+\d+\s+runs?\b",
+                            rf"\g<1> {_true_need} {_rw}",
+                            status_text,
+                            count=1,
+                            flags=re.IGNORECASE,
+                        )
+                        if _fmt_up_tgt in ("ODI", "T20", "T20I") and re.search(r"\b(?:in|from)\s+\d+\s+balls?\b", status_text, re.IGNORECASE):
+                            _std_ov = 50.0 if _fmt_up_tgt == "ODI" else 20.0
+                            _max_b = int(round(max(30.0 if _fmt_up_tgt != "ODI" else 120.0, (_std_ov - float(ov_lost or 0.0)) * 6.0)))
+                            _tb = max(0, _max_b - (int(ovs or 0) * 6 + int(balls or 0)))
+                            _bw = "ball" if _tb == 1 else "balls"
+                            status_text = re.sub(
+                                r"\b(in|from)\s+\d+\s+balls?\b",
+                                rf"\g<1> {_tb} {_bw}",
+                                status_text,
+                                count=1,
+                                flags=re.IGNORECASE,
+                            )
+
                     live_start_iso = None
                     raw_dt_gmt = str(m.get("date_time_gmt") or "").strip()
                     if raw_dt_gmt:

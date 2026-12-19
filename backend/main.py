@@ -962,7 +962,8 @@ def _reconcile_live_innings_score(match_row: Dict[str, Any]) -> None:
                 match_row["current_balls"] = min(5, max(0, bl_i))
 
     fmt_u = str(match_row.get("format") or "").upper()
-    st_l = str(match_row.get("match_status_text") or "").lower()
+    st_raw = str(match_row.get("match_status_text") or "")
+    st_l = st_raw.lower()
     if (
         fmt_u in ("ODI", "T20", "T20I")
         and cur_inn == 2
@@ -972,6 +973,41 @@ def _reconcile_live_innings_score(match_row: Dict[str, Any]) -> None:
         and not match_row.get("dls_target")
     ):
         match_row["target_runs"] = int(i1_sc) + 1
+
+    # Reconcile stale "need X runs [in Y balls]" status text against authoritative (target_runs - current_score)
+    # when upstream feed status strings lag behind live score updates (e.g. "need 100 runs" at 238/1 chasing 312 -> 74).
+    is_live_chase = (
+        str(match_row.get("state") or "").upper() == "LIVE_BALL_BY_BALL"
+        and ((fmt_u in ("ODI", "T20", "T20I") and cur_inn == 2) or (fmt_u == "TEST" and cur_inn == 4))
+    )
+    tgt_now = match_row.get("target_runs")
+    sc_now = match_row.get("current_score")
+    if is_live_chase and st_raw and tgt_now is not None and int(tgt_now) > 0 and sc_now is not None:
+        true_need = max(0, int(tgt_now) - int(sc_now))
+        if re.search(r"\b(?:needs?|requires?)\s+\d+\s+runs?\b", st_raw, re.IGNORECASE):
+            run_word = "run" if true_need == 1 else "runs"
+            updated_st = re.sub(
+                r"\b(needs?|requires?)\s+\d+\s+runs?\b",
+                rf"\g<1> {true_need} {run_word}",
+                st_raw,
+                count=1,
+                flags=re.IGNORECASE,
+            )
+            if fmt_u in ("ODI", "T20", "T20I") and re.search(r"\b(?:in|from)\s+\d+\s+balls?\b", updated_st, re.IGNORECASE):
+                std_ov = 50.0 if fmt_u == "ODI" else 20.0
+                ov_lost = float(match_row.get("overs_lost") or 0.0)
+                max_balls = int(round(max(30.0 if fmt_u != "ODI" else 120.0, (std_ov - ov_lost) * 6.0)))
+                bowled_balls = int(match_row.get("current_overs") or 0) * 6 + int(match_row.get("current_balls") or 0)
+                true_balls = max(0, max_balls - bowled_balls)
+                ball_word = "ball" if true_balls == 1 else "balls"
+                updated_st = re.sub(
+                    r"\b(in|from)\s+\d+\s+balls?\b",
+                    rf"\g<1> {true_balls} {ball_word}",
+                    updated_st,
+                    count=1,
+                    flags=re.IGNORECASE,
+                )
+            match_row["match_status_text"] = updated_st
 
 
 @app.get("/api/matches")

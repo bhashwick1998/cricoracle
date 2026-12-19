@@ -1438,6 +1438,24 @@ class TestProductionReadinessFixes(unittest.TestCase):
         self.assertEqual(poisoned_row["current_score"], 223)
         self.assertEqual(poisoned_row["current_wickets"], 1)
         self.assertEqual(poisoned_row["target_runs"], 312)
+        self.assertEqual(poisoned_row["match_status_text"], "India need 89 runs")
+
+        # 1b. Stale "India need 100 runs" when India is 238/1 (36.0 ov) chasing 312 must reconcile to 74 runs
+        stale_status_row = {
+            "state": "LIVE_BALL_BY_BALL",
+            "format": "ODI",
+            "current_innings": 2,
+            "current_score": 238,
+            "current_wickets": 1,
+            "current_overs": 36,
+            "current_balls": 0,
+            "innings_1_score": 311,
+            "innings_2_score": 238,
+            "target_runs": 312,
+            "match_status_text": "India need 100 runs in 100 balls",
+        }
+        _reconcile_live_innings_score(stale_status_row)
+        self.assertEqual(stale_status_row["match_status_text"], "India need 74 runs in 84 balls")
 
         # 2. CricAPI sync must NOT skip updating a poisoned row (223 < 311) and must set target=312
         class _MockResp:
