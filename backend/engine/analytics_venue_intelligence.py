@@ -39,11 +39,14 @@ INDEX_TTL_SECONDS = 24 * 3600  # 24 hours for 353-venue directory index
 
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 VENUES_CACHE_PATH = DATA_DIR / "analytics_venues_cache.json"
+COUNTRY_ADAPT_CACHE_PATH = DATA_DIR / "analytics_country_adapt_cache.json"
 
 _CACHE_LOCK = threading.Lock()
 _VENUE_MEM_CACHE: Dict[str, Tuple[float, Optional[Dict[str, Any]]]] = {}
 _VENUE_INDEX_CACHE: Tuple[float, List[Dict[str, Any]]] = (0.0, [])
+_COUNTRY_ADAPT_MEM_CACHE: Dict[str, Tuple[float, Dict[str, Dict[str, Any]]]] = {}
 _DISK_LOADED = False
+_COUNTRY_DISK_LOADED = False
 
 QUARTER_LABELS = {
     1: "Q1 (Jan-Mar)",
@@ -778,3 +781,100 @@ def build_ui_venue_telemetry(
             "eve_rh_pct": dew.get("eve_rh_pct"),
         },
     }
+
+
+def _load_country_adapt_disk_once() -> None:
+    global _COUNTRY_DISK_LOADED
+    if _COUNTRY_DISK_LOADED:
+        return
+    _COUNTRY_DISK_LOADED = True
+    if not COUNTRY_ADAPT_CACHE_PATH.exists():
+        return
+    try:
+        raw = json.loads(COUNTRY_ADAPT_CACHE_PATH.read_text(encoding="utf-8"))
+        if isinstance(raw, dict):
+            now = time.time()
+            for fmt_k, entry in raw.items():
+                if isinstance(entry, dict) and isinstance(entry.get("countries"), dict):
+                    _COUNTRY_ADAPT_MEM_CACHE[str(fmt_k)] = (float(entry.get("ts") or now), entry["countries"])
+    except Exception as exc:
+        logger.debug(f"Could not load country adaptability disk cache: {exc}")
+
+
+def _save_country_adapt_disk() -> None:
+    try:
+        COUNTRY_ADAPT_CACHE_PATH.parent.mkdir(parents=True, exist_ok=True)
+        payload = {k: {"ts": ts, "countries": mp} for k, (ts, mp) in _COUNTRY_ADAPT_MEM_CACHE.items() if mp}
+        tmp = COUNTRY_ADAPT_CACHE_PATH.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(payload), encoding="utf-8")
+        os.replace(tmp, COUNTRY_ADAPT_CACHE_PATH)
+    except Exception as exc:
+        logger.debug(f"Could not save country adaptability disk cache: {exc}")
+
+
+def fetch_analytics_country_adaptability(
+    match_format: str = "ODI",
+    allow_network: bool = True,
+    timeout: float = 8.0,
+) -> Dict[str, Dict[str, Any]]:
+    """Fetches and caches (6h TTL) country adaptability profiles by format from analytics.cricoracle.site."""
+    _load_country_adapt_disk_once()
+    fmt_key = _normalize_format_key(match_format)
+    now = time.time()
+    with _CACHE_LOCK:
+        if fmt_key in _COUNTRY_ADAPT_MEM_CACHE:
+            ts, mp = _COUNTRY_ADAPT_MEM_CACHE[fmt_key]
+            if mp and ((now - ts) < CACHE_TTL_SECONDS or not allow_network):
+                return mp
+    if not allow_network:
+        return {}
+    try:
+        with httpx.Client(timeout=timeout, follow_redirects=True) as client:
+            resp = client.get(f"{ANALYTICS_API_BASE}/adaptability/countries?format={fmt_key}&gender=MALE")
+            if resp.status_code == 200:
+                data = resp.json()
+                c_list = data.get("countries") if isinstance(data, dict) else data
+                if isinstance(c_list, list) and c_list:
+                    by_code = {}
+                    for item in c_list:
+                        cid = str(item.get("country_id") or "").strip().upper()
+                        if cid:
+                            by_code[cid] = item
+                    if by_code:
+                        with _CACHE_LOCK:
+                            _COUNTRY_ADAPT_MEM_CACHE[fmt_key] = (time.time(), by_code)
+                            _save_country_adapt_disk()
+                        return by_code
+    except Exception as exc:
+        logger.debug(f"Analytics country adaptability fetch failed for {fmt_key}: {exc}")
+    return _COUNTRY_ADAPT_MEM_CACHE.get(fmt_key, (0.0, {}))[1]
+
+
+def get_analytics_country_adapt_score(
+    team_code: str,
+    match_format: str = "ODI",
+    pitch_type: str = "balanced",
+    allow_network: bool = False,
+) -> Optional[float]:
+    """Returns a 0-100 country adaptability score combining overall score + surface-specific avg/sr."""
+    mp = fetch_analytics_country_adaptability(match_format=match_format, allow_network=allow_network)
+    if not mp:
+        return None
+    _code_map = {"SA": "RSA", "NZ": "NZL", "WI": "WIN", "SL": "SRI"}
+    tc = str(team_code or "").strip().upper()
+    rec = mp.get(tc) or mp.get(_code_map.get(tc, ""))
+    if not isinstance(rec, dict):
+        return None
+    base_score = float(rec.get("score") or 50.0)
+    pt = str(pitch_type or "balanced").strip().lower()
+    if pt not in ("flat", "bouncy", "balanced", "green", "dusty"):
+        pt = "balanced"
+    surf_avg = rec.get(f"{pt}_avg")
+    surf_balls = int(rec.get(f"{pt}_balls") or 0)
+    if surf_avg is not None and surf_balls >= 180:
+        fmt_key = _normalize_format_key(match_format)
+        ref_avg = 32.0 if fmt_key == "ODI" else (24.0 if fmt_key == "T20" else 34.0)
+        surf_score = max(25.0, min(85.0, 50.0 + (float(surf_avg) - ref_avg) * 1.1))
+        w_s = min(0.45, surf_balls / 2500.0)
+        return round((1.0 - w_s) * base_score + w_s * surf_score, 2)
+    return round(base_score, 2)

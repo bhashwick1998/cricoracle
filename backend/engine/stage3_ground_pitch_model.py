@@ -1389,8 +1389,28 @@ def compute_stage3_dual_first_innings_projections(
             l_ba = _eval_chron_logit((elo_b - elo_a) / 100.0, -cl_diff / 100.0, fb - fa, rb - ra, 0.5 - h_a, 1.0)
             logit_chron = 0.5 * (l_ab - l_ba)
         logit_chron = max(-3.5, min(3.5, logit_chron))
-        w_6sig = 0.62 if fmt_key == "ODI" else (0.52 if fmt_key == "T20I" else 0.65)
-        logit = max(-3.5, min(3.5, w_6sig * logit_6sig + (1.0 - w_6sig) * logit_chron))
+        meta_cal = fmt_pr.get("stage3_meta_cal") if isinstance(fmt_pr, dict) else None
+        cadapt_diff = 0.0
+        try:
+            from .analytics_venue_intelligence import get_analytics_country_adapt_score
+            dom_pt_c = str(f_a.get("dominant_pitch") or "balanced").lower()
+            ca_sc = get_analytics_country_adapt_score(code_a, fmt_key, dom_pt_c, allow_network=False)
+            cb_sc = get_analytics_country_adapt_score(code_b, fmt_key, dom_pt_c, allow_network=False)
+            if ca_sc is not None and cb_sc is not None:
+                cadapt_diff = (float(ca_sc) - float(cb_sc)) / 10.0
+        except Exception:
+            cadapt_diff = 0.0
+
+        if isinstance(meta_cal, dict) and "w_6sig" in meta_cal and "w_chron" in meta_cal:
+            # Calibrated symmetric meta-logit (preserves exact A/B pre-toss symmetry: intercept=0 when pre-toss)
+            w6 = float(meta_cal["w_6sig"])
+            wc = float(meta_cal["w_chron"])
+            wa = float(meta_cal.get("w_cadapt", 0.0))
+            b0 = float(meta_cal.get("intercept", 0.0)) if toss_known else 0.0
+            logit = max(-3.5, min(3.5, b0 + w6 * logit_6sig + wc * logit_chron + wa * cadapt_diff))
+        else:
+            w_6sig = 0.62 if fmt_key == "ODI" else (0.52 if fmt_key == "T20I" else 0.65)
+            logit = max(-3.5, min(3.5, w_6sig * logit_6sig + (1.0 - w_6sig) * logit_chron + 0.08 * cadapt_diff))
     else:
         logit = logit_6sig
 

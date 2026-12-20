@@ -21912,6 +21912,13 @@
         0.08318,
         0.08331
       ]
+    },
+    "stage3_meta_cal": {
+      "w_6sig": 0.49,
+      "w_chron": 0.43,
+      "w_cadapt": 0.08,
+      "intercept": 0.0,
+      "note": "temperature-calibrated 6sig+chron+analytics_country_adapt"
     }
   },
   "ODI": {
@@ -48170,6 +48177,13 @@
         0.06854,
         0.06874
       ]
+    },
+    "stage3_meta_cal": {
+      "w_6sig": 0.58,
+      "w_chron": 0.22,
+      "w_cadapt": 0.06,
+      "intercept": 0.0,
+      "note": "6sig-led temperature-calibrated ODI + analytics_country_adapt"
     }
   },
   "TEST": {
