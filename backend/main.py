@@ -1473,6 +1473,28 @@ async def get_matches(
                 if dew_res.get("dew_detected") and dew_res.get("dew_factor_calibrated"):
                     m["dew_factor"] = dew_res["dew_factor_calibrated"]
 
+                try:
+                    from .engine.analytics_venue_intelligence import (
+                        build_ui_venue_telemetry,
+                        get_seasonal_venue_context,
+                    )
+                    _av_ctx_m = get_seasonal_venue_context(
+                        m.get("venue_name") or m.get("venue_id") or "",
+                        match_format=m_fmt,
+                        match_date=m.get("scheduled_start"),
+                        is_day_night=bool(m.get("is_day_night", 0)),
+                        city=m.get("venue_city"),
+                        allow_network=False,
+                    )
+                    m["analytics_venue_intel"] = build_ui_venue_telemetry(
+                        _av_ctx_m,
+                        current_innings=int(m.get("current_innings") or 1),
+                        current_over=float(cur_ov_m or 0.0),
+                        live_dew_confirmed=bool(dew_res.get("dew_detected")),
+                    )
+                except Exception:
+                    m["analytics_venue_intel"] = None
+
                 # Synchronize Stage 4 projected score & conformal range before Test Stumps forecast
                 _sync_stage4_score_and_ranges(m, m.get("scenario_score_projections"))
 
@@ -2753,6 +2775,32 @@ async def get_match_detail(
         match_data["dew_intelligence"] = dew_eval
         dew_fac = dew_eval.get("dew_factor_calibrated") or match_data.get("dew_factor") or 0.28
         match_data["dew_factor"] = dew_fac
+
+        # Analytics Venue Intelligence (6h cached seasonal toss prior, EBI, score bounds, ERA5 dew)
+        analytics_venue_ctx = None
+        try:
+            from .engine.analytics_venue_intelligence import (
+                build_ui_venue_telemetry,
+                get_seasonal_venue_context,
+            )
+            analytics_venue_ctx = await asyncio.to_thread(
+                get_seasonal_venue_context,
+                match_data.get("venue_name") or match_data.get("venue_id") or "",
+                m_format,
+                match_data.get("scheduled_start"),
+                bool(match_data.get("is_day_night", 0)),
+                match_data.get("venue_city"),
+                True,
+            )
+            match_data["analytics_venue_intel"] = build_ui_venue_telemetry(
+                analytics_venue_ctx,
+                current_innings=int(match_data.get("current_innings") or 1),
+                current_over=float(cur_ov or 0.0),
+                live_dew_confirmed=bool(dew_eval.get("dew_detected")),
+            )
+        except Exception as _av_err:
+            logger.debug(f"Analytics venue intel load skipped for {match_id}: {_av_err}")
+            match_data["analytics_venue_intel"] = None
 
         hum_val = float((w_full or {}).get("humidity_pct") or match_data.get("humidity_pct") or 62.0)
         temp_val = float((w_full or {}).get("temperature_c") or match_data.get("temperature_c") or 26.5)

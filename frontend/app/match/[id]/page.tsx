@@ -1824,6 +1824,109 @@ export default function MatchDetailPage({ params }: MatchDetailProps) {
             </div>
           </div>
 
+          {/* Seasonal Venue Intelligence: EBI (1st vs 2nd Inn), Seasonal Par & ERA5 Dew Arrival Window */}
+          {(match as any).analytics_venue_intel && (() => {
+            const avi = (match as any).analytics_venue_intel;
+            const ebi = avi.ebi || {};
+            const sp = avi.seasonal_par || {};
+            const cc = avi.captains_call || {};
+            const dew = avi.dew || {};
+            const delta = typeof ebi.delta === "number" ? ebi.delta : null;
+            return (
+              <div className="mt-3 p-3.5 rounded-2xl bg-gradient-to-r from-slate-950 via-slate-900/95 to-cyan-950/40 border border-cyan-900/40 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5 pb-2 border-b border-slate-800/80">
+                  <div className="flex items-center gap-2">
+                    <span className="px-1.5 py-0.5 rounded bg-cyan-500/15 text-cyan-300 border border-cyan-500/30 font-mono text-[10px] font-bold uppercase">
+                      {avi.quarter || "Seasonal"}
+                    </span>
+                    <span className="text-xs font-bold text-white uppercase tracking-wider">
+                      Seasonal Ground, EBI &amp; ERA5 Dew Telemetry
+                    </span>
+                  </div>
+                  <span className="text-[10px] text-slate-400 font-mono">
+                    {avi.source === "seasonal" ? `${avi.total_matches || 0} Qtr Matches` : "All-Year Fallback"} • Volatility {avi.volatility ?? 50}
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                  {/* EBI 1st vs 2nd Inn */}
+                  <div className="p-2.5 rounded-xl bg-slate-950/75 border border-slate-800/80">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[10px] text-slate-400 uppercase font-bold">Ease of Batting (EBI)</span>
+                      {delta !== null && (
+                        <span className={`text-[10px] font-mono font-bold px-1.5 py-0.2 rounded ${
+                          delta >= 2 ? "bg-emerald-950 text-emerald-300 border border-emerald-800" :
+                          delta <= -2 ? "bg-amber-950 text-amber-300 border border-amber-800" :
+                          "bg-slate-900 text-slate-300 border border-slate-700"
+                        }`}>
+                          {delta >= 0 ? `+${delta.toFixed(1)}` : delta.toFixed(1)} Δ
+                        </span>
+                      )}
+                    </div>
+                    <div className="mt-1 font-mono text-xs text-white font-bold">
+                      1st: <span className="text-cyan-300">{ebi.inn1_weighted != null ? ebi.inn1_weighted.toFixed(1) : "—"}</span>
+                      <span className="text-slate-600 mx-1.5">vs</span>
+                      2nd: <span className="text-emerald-300">{ebi.inn2_weighted != null ? ebi.inn2_weighted.toFixed(1) : "—"}</span>
+                    </div>
+                    <span className="text-[10px] text-slate-400 mt-0.5 block">
+                      {ebi.current_over_ebi != null ? `Live Over EBI: ${ebi.current_over_ebi} (50 = Par)` : `${ebi.inn1_label || "Par"} → ${ebi.inn2_label || "Par"}`}
+                    </span>
+                  </div>
+
+                  {/* Seasonal Par Score */}
+                  <div className="p-2.5 rounded-xl bg-slate-950/75 border border-slate-800/80">
+                    <span className="text-[10px] text-slate-400 uppercase font-bold block">Seasonal Par ({avi.quarter})</span>
+                    <div className="mt-1 font-mono text-xs text-white font-bold">
+                      1st: <span className="text-white">{sp.avg_inn1 != null ? Math.round(sp.avg_inn1) : "—"}</span>
+                      <span className="text-slate-600 mx-1.5">|</span>
+                      2nd: <span className="text-cyan-300">{sp.avg_inn2 != null ? Math.round(sp.avg_inn2) : "—"}</span>
+                    </div>
+                    <span className="text-[10px] text-slate-400 mt-0.5 block">
+                      {sp.high_inn2_chased != null ? `Max Chased: ${Math.round(sp.high_inn2_chased)}` : "2012–Present Archive"}
+                      {sp.high_inn1_defended != null ? ` • Def: ${Math.round(sp.high_inn1_defended)}` : ""}
+                    </span>
+                  </div>
+
+                  {/* Captain's Call Toss Prior */}
+                  <div className="p-2.5 rounded-xl bg-slate-950/75 border border-slate-800/80">
+                    <span className="text-[10px] text-slate-400 uppercase font-bold block">Captain&apos;s Call (Recency)</span>
+                    <div className="mt-1 text-xs font-bold text-amber-300 truncate" title={cc.verdict}>
+                      {cc.code === "BAT_FIRST" ? "Bat First Edge" : cc.code === "FIELD_FIRST" ? "Chase First Edge" : "Balanced Toss"}
+                    </div>
+                    <span className="text-[10px] text-slate-400 font-mono mt-0.5 block">
+                      Bat 1st: {cc.shrunk_bat1st_win_pct != null ? `${cc.shrunk_bat1st_win_pct}%` : "50%"} ({cc.decided_matches || 0} decided)
+                    </span>
+                  </div>
+
+                  {/* ERA5 Dew Arrival Window */}
+                  <div className={`p-2.5 rounded-xl border ${
+                    dew.is_active_now
+                      ? "bg-sky-950/40 border-sky-500/60"
+                      : "bg-slate-950/75 border-slate-800/80"
+                  }`}>
+                    <div className="flex items-center justify-between">
+                      <span className="text-[10px] text-slate-400 uppercase font-bold">ERA5 Dew Window</span>
+                      <span className={`text-[9px] font-mono font-bold px-1.5 py-0.2 rounded uppercase ${
+                        dew.is_active_now
+                          ? "bg-sky-500/20 text-sky-300 border border-sky-400/50"
+                          : dew.dew_severity === "HEAVY" || dew.dew_severity === "MODERATE"
+                          ? "bg-amber-950 text-amber-300 border border-amber-800"
+                          : "bg-slate-900 text-slate-400 border border-slate-700"
+                      }`}>
+                        {dew.is_active_now ? "ACTIVE NOW" : `${dew.dew_severity || "MINIMAL"} ${dew.dew_prob_pct != null ? `${Math.round(dew.dew_prob_pct)}%` : ""}`}
+                      </span>
+                    </div>
+                    <div className="mt-1 font-mono text-xs text-sky-300 font-bold truncate">
+                      {dew.onset_time || "—"} {dew.over_est && dew.over_est !== "—" ? `• ${dew.over_est}` : ""}
+                    </div>
+                    <span className="text-[10px] text-slate-400 mt-0.5 block truncate">
+                      {dew.inning || "Minimal"} {dew.eve_rh_pct != null ? `• RH ${Math.round(dew.eve_rh_pct)}%` : ""}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
+
           {/* Format-Specific Deep Predictive Variables Banner */}
           {match.format_specific_variables && (
             <div className="mt-3 p-3.5 rounded-2xl bg-gradient-to-r from-slate-950 via-slate-900 to-indigo-950/60 border border-indigo-900/50 text-xs shadow-inner">

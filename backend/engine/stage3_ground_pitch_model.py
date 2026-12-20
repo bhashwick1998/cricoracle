@@ -1234,6 +1234,8 @@ def compute_stage3_dual_first_innings_projections(
     boundary_multiplier: float = 1.0,
     match_date: Optional[str] = None,
     priors: Optional[Dict[str, Any]] = None,
+    is_day_night: bool = False,
+    analytics_venue_ctx: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """
     Computes Stage 3 calibrated 1st-innings projections for BOTH scenarios:
@@ -1249,6 +1251,28 @@ def compute_stage3_dual_first_innings_projections(
     toss_dec_bat = str(toss_decision or "").strip().lower() in ("bat", "batting", "bat first")
     team_a_bats_first = ((toss_code == code_a) if toss_dec_bat else (toss_code != code_a)) if toss_known else None
     b_shift = int(round((float(boundary_multiplier) - 1.0) * _FMT_DEFAULTS[fmt_key]["b_shift"]))
+
+    if analytics_venue_ctx is None and (venue_name or venue_id):
+        try:
+            from .analytics_venue_intelligence import get_seasonal_venue_context
+            analytics_venue_ctx = get_seasonal_venue_context(
+                venue_name or venue_id or "",
+                match_format=fmt_key,
+                match_date=match_date,
+                is_day_night=is_day_night,
+                city=city,
+                allow_network=False,
+            )
+        except Exception:
+            analytics_venue_ctx = None
+
+    _av_scores = (analytics_venue_ctx or {}).get("scores") or {}
+    _av_ebi = (analytics_venue_ctx or {}).get("ebi") or {}
+    _av_cc = (analytics_venue_ctx or {}).get("captains_call") or {}
+    _av_vol_scale = float((analytics_venue_ctx or {}).get("volatility_scale") or 1.0)
+    _av_is_seasonal = bool((analytics_venue_ctx or {}).get("source") == "seasonal")
+    _av_n = int((analytics_venue_ctx or {}).get("total_matches") or 0)
+    _av_avg_inn1 = _av_scores.get("avg_inn1")
 
     def _run_side(bat_id: str, bat_code: str, bowl_id: str, b_xi: List[Dict[str, Any]], bw_xi: List[Dict[str, Any]]) -> Dict[str, Any]:
         feats = compute_stage3_xi_score_features(
@@ -1267,13 +1291,19 @@ def compute_stage3_dual_first_innings_projections(
             match_date=match_date,
         )
         proj, p_min, p_max = predict_stage3_calibrated_score(feats, priors=priors)
-        proj_adj = proj + b_shift
-        min_adj = p_min + b_shift
-        max_adj = p_max + b_shift
+        proj_adj = float(proj + b_shift)
+        # Blend quarterly seasonal avg_inn1 when seasonal sample >= 3
+        if _av_is_seasonal and _av_n >= 3 and _av_avg_inn1 is not None and float(_av_avg_inn1) > 0:
+            w_seas = min(0.16, _av_n / 45.0)
+            proj_adj = (1.0 - w_seas) * proj_adj + w_seas * float(_av_avg_inn1)
+        proj_int = int(round(proj_adj))
+        half_band = max(12.0, 0.5 * float(p_max - p_min) * _av_vol_scale)
+        min_adj = int(round(max(60.0, proj_int - half_band)))
+        max_adj = int(round(proj_int + half_band))
         return {
             "batting_first_id": bat_id,
             "bowling_first_id": bowl_id,
-            "projected_score": proj_adj,
+            "projected_score": proj_int,
             "min_score": min_adj,
             "max_score": max_adj,
             "score_range": f"{min_adj} - {max_adj}",
@@ -1332,6 +1362,12 @@ def compute_stage3_dual_first_innings_projections(
         h_a = raw_h if code_a == pk_a else (1.0 - raw_h)
         def_b1 = 0.48 if fmt_key == "T20I" else (0.49 if fmt_key == "ODI" else 0.52)
         v_b1 = float(fmt_pr.get("venue_bat1_win_pct", {}).get(v_key, def_b1))
+        # Upgrade static all-year venue toss bias with recency-weighted quarterly captains_call prior
+        if _av_cc and int(_av_cc.get("decided_matches") or 0) >= 1:
+            seas_b1 = float(_av_cc.get("shrunk_bat1st_win_pct", 50.0)) / 100.0
+            dec_n = int(_av_cc.get("decided_matches") or 0)
+            w_cc = min(0.80, dec_n / 6.0) if _av_is_seasonal else min(0.45, dec_n / 10.0)
+            v_b1 = (1.0 - w_cc) * v_b1 + w_cc * seas_b1
         wm_w = win_model["weights"]
         n_w = len(wm_w)
         wm_m = win_model.get("means", [0.0] * n_w)
@@ -1357,6 +1393,13 @@ def compute_stage3_dual_first_innings_projections(
         logit = max(-3.5, min(3.5, w_6sig * logit_6sig + (1.0 - w_6sig) * logit_chron))
     else:
         logit = logit_6sig
+
+    # Post-toss EBI delta (inn2 - inn1): positive delta favors chasing side; negative delta favors batting first
+    if toss_known and _av_is_seasonal and _av_n >= 3:
+        ebi_delta = float(_av_ebi.get("delta") or 0.0)
+        if abs(ebi_delta) > 0.5:
+            ebi_shift = max(-0.22, min(0.22, -0.014 * ebi_delta * min(1.0, _av_n / 6.0)))
+            logit = max(-3.5, min(3.5, logit + (ebi_shift if team_a_bats_first else -ebi_shift)))
 
     decisive_prob_a = 1.0 / (1.0 + math.exp(-logit))
 

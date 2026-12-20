@@ -1737,6 +1737,114 @@ class TestProductionReadinessFixes(unittest.TestCase):
         self.assertLess(res_death["batting_tank_pct"], 95.0)
         self.assertGreater(res_death["batting_tank_pct"], 70.0)
 
+    def test_analytics_venue_intelligence_extraction_fallback_ebi_and_dew(self):
+        """Verifies canonical slug, seasonal vs format_breakdowns fallback, toss shrinkage, EBI curve, tail chase penalty, and ERA5 dew window."""
+        from backend.engine.analytics_venue_intelligence import (
+            build_ui_venue_telemetry,
+            canonical_analytics_venue_id,
+            compute_tail_chase_penalty_log_odds,
+            evaluate_era5_dew_state,
+            extract_seasonal_venue_context,
+            interpolate_ebi_remaining_metrics,
+        )
+
+        self.assertEqual(canonical_analytics_venue_id("Sardar Patel Stadium, Motera"), "v_sardar_patel_stadium__motera")
+        self.assertEqual(canonical_analytics_venue_id("Feroz Shah Kotla"), "v_feroz_shah_kotla")
+
+        sample_venue = {
+            "id": "v_narendra_modi_stadium__ahmed",
+            "name": "Narendra Modi Stadium, Ahmedabad",
+            "city": "Ahmedabad",
+            "country": "India",
+            "volatility": 64.0,
+            "format_breakdowns": {
+                "ODI_DN": {"matches": 9, "avg_1st_innings": 251.1, "decided_matches": 9, "bat1st_win_pct": 55.6, "pitch_type": "BOUNCY"},
+            },
+            "seasonal_pitch_profiles": {
+                "ODI": {
+                    "Q4 (Oct-Dec)": {
+                        "total_matches": 8,
+                        "dominant_pitch": "BOUNCY",
+                        "captains_call": {
+                            "code": "FIELD_FIRST",
+                            "verdict": "Win Toss & Field First",
+                            "bat1st_wins": 3,
+                            "chase_wins": 5,
+                            "decided_matches": 8,
+                            "bat1st_win_pct": 37.5,
+                            "weighted_bat1st_win_pct": 40.0,
+                        },
+                        "scores": {
+                            "avg_inn1": 256.0,
+                            "avg_inn2": 238.0,
+                            "high_inn1_defended": 286.0,
+                            "high_inn2_chased": 283.0,
+                        },
+                        "ebi": {
+                            "inn1_weighted": 47.4,
+                            "inn2_weighted": 57.8,
+                            "delta": 10.4,
+                            "inn1_label": "Balanced",
+                            "inn2_label": "Batting-Friendly",
+                            "max_overs": 50,
+                            "curve_inn1": [[0, 38.0], [25, 52.0], [50, 62.0]],
+                            "curve_inn2": [[0, 50.0], [25, 60.0], [50, 68.0]],
+                        },
+                        "dew": {
+                            "dew_severity": "HEAVY",
+                            "dew_prob_pct": 78.0,
+                            "eve_temp_c": 24.0,
+                            "eve_rh_pct": 82.0,
+                            "by_condition": {
+                                "ODI_DN": {"onset_time": "~19:25 Local", "inning": "2nd Innings", "over_est": "~Over 17"},
+                                "ODI_DAY": {"onset_time": "Dry Daytime", "inning": "Minimal", "over_est": "—"},
+                            },
+                        },
+                    },
+                    "Q2 (Apr-Jun)": {
+                        "total_matches": 2,  # < 3 -> must fall back to format_breakdowns
+                        "captains_call": {"decided_matches": 2, "weighted_bat1st_win_pct": 100.0},
+                    },
+                }
+            },
+        }
+
+        # Q4 seasonal extraction
+        ctx_q4 = extract_seasonal_venue_context(sample_venue, "ODI", match_date="2026-12-19", is_day_night=True)
+        self.assertEqual(ctx_q4["source"], "seasonal")
+        self.assertEqual(ctx_q4["quarter"], "Q4 (Oct-Dec)")
+        self.assertAlmostEqual(ctx_q4["captains_call"]["shrunk_bat1st_win_pct"], 40.0, places=1)
+        self.assertGreater(ctx_q4["volatility_scale"], 1.0)
+
+        # Q2 (<3 matches) must cleanly fall back to format_breakdowns
+        ctx_q2 = extract_seasonal_venue_context(sample_venue, "ODI", match_date="2026-05-15", is_day_night=True)
+        self.assertEqual(ctx_q2["source"], "format_breakdown")
+        self.assertAlmostEqual(ctx_q2["scores"]["avg_inn1"], 251.1, places=1)
+
+        # EBI remaining-overs interpolation (curve rises later -> remaining_mult > 1.0)
+        ebi_m = interpolate_ebi_remaining_metrics(ctx_q4["ebi"]["curve_inn2"], current_over=25.0, max_overs=50.0)
+        self.assertGreater(ebi_m["rem_run_rate_mult"], 1.0)
+        self.assertLess(ebi_m["rem_wicket_hazard_mult"], 1.0)
+
+        # Tail chase penalty activates above high_inn2_chased (283) and is <= 0
+        self.assertEqual(compute_tail_chase_penalty_log_odds(ctx_q4, target=270, current_innings=2), 0.0)
+        self.assertLess(compute_tail_chase_penalty_log_odds(ctx_q4, target=330, current_innings=2), 0.0)
+
+        # ERA5 dew activates past Over 17 in 2nd innings for ODI_DN, not before Over 17
+        dew_before = evaluate_era5_dew_state(ctx_q4, current_innings=2, current_over=10.0)
+        dew_after = evaluate_era5_dew_state(ctx_q4, current_innings=2, current_over=22.0)
+        self.assertFalse(dew_before["is_active"])
+        self.assertTrue(dew_after["is_active"])
+        self.assertLess(dew_after["spin_wicket_threat_mult"], 0.95)
+        self.assertGreater(dew_after["chase_log_odds_boost"], 0.0)
+
+        # UI telemetry payload includes EBI, seasonal par, and dew arrival window
+        ui = build_ui_venue_telemetry(ctx_q4, current_innings=2, current_over=22.0)
+        self.assertEqual(ui["dew"]["onset_time"], "~19:25 Local")
+        self.assertTrue(ui["dew"]["is_active_now"])
+        self.assertEqual(ui["ebi"]["delta"], 10.4)
+        self.assertEqual(ui["seasonal_par"]["avg_inn1"], 256.0)
+
 
 if __name__ == "__main__":
     unittest.main()

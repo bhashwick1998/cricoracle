@@ -2192,6 +2192,8 @@ def calculate_stage4_live(
     deliveries: Optional[List[Dict[str, Any]]] = None,
     weather_report: Optional[Dict[str, Any]] = None,
     is_follow_on: Optional[bool] = None,
+    match_date: Optional[str] = None,
+    analytics_venue_ctx: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """
     Performs full Stage 4 Live inference on arrival of a delivery with real-time pitch awareness,
@@ -2203,6 +2205,19 @@ def calculate_stage4_live(
     canon_pitch = canonicalize_pitch_type(live_pitch_type)
     v_ctx_stage4 = resolve_venue_dossier_context(venue_name, match_format) if venue_name else {"matched": False}
     eff_hist_venue_par = historical_venue_par if historical_venue_par is not None else v_ctx_stage4.get("venue_par")
+
+    if analytics_venue_ctx is None and venue_name:
+        try:
+            from .analytics_venue_intelligence import get_seasonal_venue_context
+            analytics_venue_ctx = get_seasonal_venue_context(
+                venue_name,
+                match_format=match_format,
+                match_date=match_date,
+                is_day_night=bool(is_day_night),
+                allow_network=False,
+            )
+        except Exception:
+            analytics_venue_ctx = None
 
     fmt_upper = match_format.upper()
     resolved_sched_ov = None
@@ -2551,6 +2566,8 @@ def calculate_stage4_live(
                     is_day_night=bool(is_day_night),
                     deliveries=deliveries,
                     boundary_avg_m=b_avg_m_cal,
+                    match_date=match_date,
+                    analytics_venue_ctx=analytics_venue_ctx,
                 )
                 if res1 is not None:
                     from .live_nlp_calibrator import anchor_gear_3a
@@ -2597,6 +2614,8 @@ def calculate_stage4_live(
                         dew_intelligence=dew_intelligence,
                         deliveries=deliveries,
                         scheduled_overs=resolved_sched_ov,
+                        match_date=match_date,
+                        analytics_venue_ctx=analytics_venue_ctx,
                     )
 
                 if 1 <= balls_rem_dp <= 24:

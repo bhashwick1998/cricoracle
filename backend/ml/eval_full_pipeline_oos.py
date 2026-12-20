@@ -358,6 +358,7 @@ def run_full_oos_evaluation(
                 dual = compute_stage3_dual_first_innings_projections(
                     fmt=fmt, team_a_id=ca, team_b_id=cb, xi_a=xi_a, xi_b=xi_b,
                     venue_name=ven, city=cty, toss_winner_id=tw, toss_decision=td, match_date=dt, priors=priors,
+                    is_day_night=(fmt != "TEST"),
                 )
                 p0_a = float(dual.get("p0_team_a", 50.0))
                 p0_b = float(dual.get("p0_team_b", 50.0))
@@ -409,7 +410,7 @@ def run_full_oos_evaluation(
                                 lp = canonicalize_pitch_type(lpe.get("classified_pitch_type", "balanced"))
                                 dug = [p for p in xi_a if p["name"] not in outp and p["name"] not in (lst, lns)]
                                 bwl = [p for p in xi_b if "bowl" in p["role"] or "all" in p["role"]][:5] or xi_b[6:]
-                                cal = predict_innings1_calibrated(fmt=fmt, score=sc, wickets=wk, overs_f=ovf, p0_bat_dec=p0_dec, bat_team=ca, bowl_team=cb, venue_name=ven, hist_venue_par=hist_par, live_pitch_type=lp, striker=next((p for p in xi_a if p["name"] == lst), {"name": lst}), non_striker=next((p for p in xi_a if p["name"] == lns), {"name": lns}), bowler=next((p for p in xi_b if p["name"] == lbw), {"name": lbw}), dugout_players=dug, bowlers_list=bwl, dew_factor=dew_b, is_day_night=is_dn, deliveries=dels)
+                                cal = predict_innings1_calibrated(fmt=fmt, score=sc, wickets=wk, overs_f=ovf, p0_bat_dec=p0_dec, bat_team=ca, bowl_team=cb, venue_name=ven, hist_venue_par=hist_par, live_pitch_type=lp, striker=next((p for p in xi_a if p["name"] == lst), {"name": lst}), non_striker=next((p for p in xi_a if p["name"] == lns), {"name": lns}), bowler=next((p for p in xi_b if p["name"] == lbw), {"name": lbw}), dugout_players=dug, bowlers_list=bwl, dew_factor=dew_b, is_day_night=is_dn, deliveries=dels, match_date=dt)
                                 if cal:
                                     from backend.engine.live_nlp_calibrator import anchor_gear_3a
                                     metrics1[cp]["y_s"].append(float(tot1))
@@ -463,7 +464,7 @@ def run_full_oos_evaluation(
                                         bwl = [p for p in c_xib if "bowl" in p["role"] or "all" in p["role"]][:5] or c_xib[6:]
                                         st_p = next((p for p in c_xia if p["name"] == lst), {"name": lst})
                                         bw_p = next((p for p in c_xib if p["name"] == lbw), {"name": lbw})
-                                        cal2 = predict_innings2_chase_calibrated(fmt=fmt, score=sc2, wickets=wk2, overs_f=ovf, target=tgt, inn1_score=float(tot1), p0_chase_dec=p0_chase, chase_team=c_ca, defend_team=c_cb, venue_name=ven, live_pitch_type=lp, striker=st_p, non_striker=next((p for p in c_xia if p["name"] == lns), {"name": lns}), bowler=bw_p, dugout_players=dug, bowlers_list=bwl, is_day_night=is_dn, dew_factor=dew_b, deliveries=dels2)
+                                        cal2 = predict_innings2_chase_calibrated(fmt=fmt, score=sc2, wickets=wk2, overs_f=ovf, target=tgt, inn1_score=float(tot1), p0_chase_dec=p0_chase, chase_team=c_ca, defend_team=c_cb, venue_name=ven, live_pitch_type=lp, striker=st_p, non_striker=next((p for p in c_xia if p["name"] == lns), {"name": lns}), bowler=bw_p, dugout_players=dug, bowlers_list=bwl, is_day_night=is_dn, dew_factor=dew_b, deliveries=dels2, match_date=dt)
                                         if cal2:
                                             metrics2[cp]["y_w"].append(chaser_won)
                                             metrics2[cp]["p_w"].append(float(cal2["p_chase_win"]))

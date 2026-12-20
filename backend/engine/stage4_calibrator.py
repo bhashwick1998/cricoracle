@@ -1208,6 +1208,8 @@ def predict_innings1_calibrated(
     is_day_night: bool = False,
     deliveries: Optional[List[Dict[str, Any]]] = None,
     boundary_avg_m: Optional[float] = None,
+    match_date: Optional[str] = None,
+    analytics_venue_ctx: Optional[Dict[str, Any]] = None,
 ) -> Optional[Dict[str, Any]]:
     """
     Produces calibrated Innings-1 score projection, quantile + 90% conformal interval,
@@ -1262,11 +1264,48 @@ def predict_innings1_calibrated(
     q85_sc = w_early * q85_e + (1.0 - w_early) * q85_m
     p_bat_win = float(np.clip(expit(w_early * float(sp_logit(p_e)) + (1.0 - w_early) * float(sp_logit(p_m))), 0.02, 0.98))
 
+    # Analytics Venue Intelligence: EBI remaining-overs curve, EBI delta (inn2 - inn1), and volatility CI scaling
+    if analytics_venue_ctx is None and venue_name:
+        try:
+            from backend.engine.analytics_venue_intelligence import get_seasonal_venue_context
+            analytics_venue_ctx = get_seasonal_venue_context(
+                venue_name,
+                match_format=f,
+                match_date=match_date,
+                is_day_night=is_day_night,
+                allow_network=False,
+            )
+        except Exception:
+            analytics_venue_ctx = None
+
+    vol_scale = 1.0
+    if isinstance(analytics_venue_ctx, dict):
+        from backend.engine.analytics_venue_intelligence import interpolate_ebi_remaining_metrics
+        vol_scale = float(analytics_venue_ctx.get("volatility_scale") or 1.0)
+        av_ebi = analytics_venue_ctx.get("ebi") or {}
+        av_n = int(analytics_venue_ctx.get("total_matches") or 0)
+        if analytics_venue_ctx.get("source") == "seasonal" and av_n >= 3:
+            std_max_ov_i1 = 20.0 if f == "T20I" else (50.0 if f == "ODI" else 90.0)
+            ebi_rem = interpolate_ebi_remaining_metrics(
+                av_ebi.get("curve_inn1") or [],
+                overs_f,
+                float(av_ebi.get("max_overs") or std_max_ov_i1),
+            )
+            rr_mult = float(ebi_rem.get("rem_run_rate_mult") or 1.0)
+            if abs(rr_mult - 1.0) > 1e-4:
+                rem_runs = max(0.0, proj_score - float(score))
+                proj_score = max(float(score), float(score) + rem_runs * (1.0 + 0.55 * (rr_mult - 1.0)))
+            ebi_delta = float(av_ebi.get("delta") or 0.0)
+            if abs(ebi_delta) > 0.5:
+                # Positive delta = 2nd innings batting is easier -> harder to defend -> lower p_bat_win
+                delta_lo = max(-0.18, min(0.18, -0.011 * ebi_delta * min(1.0, av_n / 6.0)))
+                p_bat_win = float(np.clip(expit(float(sp_logit(p_bat_win)) + delta_lo), 0.02, 0.98))
+
     h_norm = _horizon_norm(prog, float(feats["wickets_left"]))
     q_lo_e, q_hi_e = fmt_bundle["early"]["conf_q90_norm"]
     q_lo_m, q_hi_m = fmt_bundle["mid_late"]["conf_q90_norm"]
-    q_lo = w_early * q_lo_e + (1.0 - w_early) * q_lo_m
-    q_hi = w_early * q_hi_e + (1.0 - w_early) * q_hi_m
+    q_lo = (w_early * q_lo_e + (1.0 - w_early) * q_lo_m) * vol_scale
+    q_hi = (w_early * q_hi_e + (1.0 - w_early) * q_hi_m) * vol_scale
     conf_low = max(float(score), proj_score + q_lo * h_norm)
     conf_high = max(conf_low + 8.0, proj_score + q_hi * h_norm)
     proj_low = max(int(score), int(round(0.45 * conf_low + 0.55 * min(proj_score, q15_sc))))
@@ -1309,6 +1348,8 @@ def predict_innings2_chase_calibrated(
     dew_intelligence: Optional[Dict[str, Any]] = None,
     deliveries: Optional[List[Dict[str, Any]]] = None,
     scheduled_overs: Optional[float] = None,
+    match_date: Optional[str] = None,
+    analytics_venue_ctx: Optional[Dict[str, Any]] = None,
 ) -> Optional[Dict[str, Any]]:
     """
     Produces calibrated Limited-Overs Innings-2 Chase probability using DLS live chase par,
@@ -1382,6 +1423,60 @@ def predict_innings2_chase_calibrated(
         p_chase_win = p_raw
 
     std_max_ov = float(scheduled_overs) if (scheduled_overs and float(scheduled_overs) > 0) else (20.0 if f == "T20I" else 50.0)
+
+    # Analytics Venue Intelligence: Innings-2 EBI curve, quarterly tail chase ceiling, and ERA5 live dew
+    if analytics_venue_ctx is None and venue_name:
+        try:
+            from backend.engine.analytics_venue_intelligence import get_seasonal_venue_context
+            analytics_venue_ctx = get_seasonal_venue_context(
+                venue_name,
+                match_format=f,
+                match_date=match_date,
+                is_day_night=is_day_night,
+                allow_network=False,
+            )
+        except Exception:
+            analytics_venue_ctx = None
+
+    if isinstance(analytics_venue_ctx, dict):
+        from backend.engine.analytics_venue_intelligence import (
+            compute_tail_chase_penalty_log_odds,
+            evaluate_era5_dew_state,
+            interpolate_ebi_remaining_metrics,
+        )
+        av_lo = 0.0
+        av_ebi = analytics_venue_ctx.get("ebi") or {}
+        if analytics_venue_ctx.get("source") == "seasonal" and int(analytics_venue_ctx.get("total_matches") or 0) >= 3:
+            ebi_rem2 = interpolate_ebi_remaining_metrics(
+                av_ebi.get("curve_inn2") or [],
+                overs_f,
+                float(av_ebi.get("max_overs") or std_max_ov),
+            )
+            rr2_mult = float(ebi_rem2.get("rem_run_rate_mult") or 1.0)
+            # Remaining-overs batting ease shifts chase win probability smoothly
+            av_lo += max(-0.14, min(0.14, 1.10 * (rr2_mult - 1.0)))
+
+        # Tail chase calibration when target exceeds quarterly high_inn2_chased
+        av_lo += compute_tail_chase_penalty_log_odds(analytics_venue_ctx, int(round(target)), current_innings=2)
+
+        # ERA5 live dew window adjustment (active in night/D-N matches once past onset over)
+        live_dew_ok = bool(
+            (dew_intelligence or {}).get("dew_detected")
+            or float(dew_factor or 0.0) >= 0.55
+        )
+        era5_dew = evaluate_era5_dew_state(
+            analytics_venue_ctx,
+            current_innings=2,
+            current_over=overs_f,
+            live_dew_confirmed=live_dew_ok,
+        )
+        if era5_dew["is_active"]:
+            av_lo += float(era5_dew["chase_log_odds_boost"])
+
+        if abs(av_lo) > 1e-4:
+            # Taper adjustment near the very end when match outcome is already decided by runs/balls
+            rem_frac = max(0.15, min(1.0, (std_max_ov - overs_f) / max(1.0, std_max_ov * 0.35)))
+            p_chase_win = float(np.clip(expit(float(sp_logit(p_chase_win)) + av_lo * rem_frac), 0.01, 0.99))
     balls_rem = max(0.0, (std_max_ov - overs_f) * 6.0)
     if balls_rem >= 18.0:
         fade_weight = 0.88
