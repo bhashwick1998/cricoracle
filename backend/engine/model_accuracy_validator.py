@@ -81,7 +81,8 @@ def _build_stage_progression_rows(
             "log_loss": s3_agg["win_ll"],
             "key_driver": (
                 "L2 Ridge 1st-innings score model, 8-league T20 franchise Empirical Bayes priors, "
-                "pure-bowler batting floors, chronological MOV-Elo, venue inn2 RPO diff & OOF logistic P₀"
+                "recency-weighted quarterly Captain's Call toss priors, country surface adaptability, "
+                "seasonal par bounds, EBI delta & temperature-calibrated symmetric P₀"
             ),
         })
 
@@ -124,7 +125,7 @@ def _build_stage_progression_rows(
             "accuracy_pct": ch50_agg["win_acc"],
             "brier_score": ch50_agg["brier"],
             "log_loss": ch50_agg["win_ll"],
-            "key_driver": "Stern DLS Chase Par + Open-Meteo dew/spin-grip telemetry fused with 3,000 deterministic MC rollouts",
+            "key_driver": "Stern DLS Chase Par + Open-Meteo ERA5 dew arrival windows, EBI over-by-over curves, quarterly tail-chase ceilings & 3,000 deterministic MC rollouts",
         })
 
     ch_late_items = []

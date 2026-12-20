@@ -86,25 +86,24 @@ export default function ModelMethodologyModal({
   const evalCount = summary?.evaluation_dataset_size ?? 371;
   const t20Count = formats?.T20I ?? 180;
   const odiCount = formats?.ODI ?? 122;
-  const testCount = formats?.TEST ?? 69;
+  const whiteBallCount = t20Count + odiCount;
 
-  const s3Acc = summary?.overall_pre_match_accuracy ?? 67.9;
-  const s3T20Mae = hi?.t20i_stage3_mae ?? 27.17;
-  const s3OdiMae = hi?.odi_stage3_mae ?? 53.46;
-  const s3T20Acc = hi?.t20i_stage3_acc ?? 70.4;
-  const s3TestAcc = hi?.test_stage3_acc ?? 70.5;
+  const s3Acc = summary?.overall_pre_match_accuracy ?? 69.0;
+  const s3T20Mae = hi?.t20i_stage3_mae ?? 27.06;
+  const s3OdiMae = hi?.odi_stage3_mae ?? 52.86;
+  const s3T20Acc = hi?.t20i_stage3_acc ?? 72.6;
+  const s3OdiAcc = hi?.odi_stage3_acc ?? 63.6;
 
   const chaseT20Late = hi?.t20i_chase_90_acc ?? 94.9;
   const chaseT20Mid = hi?.t20i_chase_50_acc ?? 86.7;
+  const chaseOdiMid = hi?.odi_chase_50_acc ?? 79.8;
   const chaseOdi80 = hi?.odi_chase_80_acc ?? 92.0;
-  const liveChaseAcc = summary?.overall_live_in_play_accuracy ?? summary?.cricpulse_live_in_play_accuracy ?? 88.1;
-  const liveBssPct = summary?.brier_score_outperformance_pct ?? 68.7;
-
-  const test3WayAcc = hi?.test_3way_acc ?? report?.test_match_3way_evaluation?.["3way_accuracy_pct"] ?? 78.1;
-  const testRps = hi?.test_rps ?? report?.test_match_3way_evaluation?.ranked_probability_score_rps ?? 0.1239;
-  const testDrawEce = hi?.test_draw_ece ?? report?.test_match_3way_evaluation?.draw_ece ?? 0.0332;
+  const liveChaseAcc = summary?.overall_live_in_play_accuracy ?? summary?.cricpulse_live_in_play_accuracy ?? 88.6;
+  const liveBssPct = summary?.brier_score_outperformance_pct ?? 69.5;
+  const preBrier = summary?.brier_score_pre_match ?? 0.203;
+  const liveBrier = summary?.brier_score_live ?? 0.082;
   const hazardBalls = hi?.hazard_oos_deliveries ?? 108318;
-  const replayJump = hi?.replay_max_non_wkt_jump ?? 15.4;
+  const replayJump = hi?.replay_max_non_wkt_jump ?? 15.9;
 
   return (
     <div className="fixed inset-0 z-[110] flex items-center justify-center bg-black/80 backdrop-blur-md p-4 animate-fade-in overflow-y-auto">
@@ -128,7 +127,7 @@ export default function ModelMethodologyModal({
               CricOracle SOTA Multi-Stage Architecture
             </h2>
             <p className="text-xs text-slate-400">
-              Franchise-Translated Stage 3 P₀ • Cricsheet 8-Class LightGBM Hazard • Constrained Stage 4 Stacker • Discrete Chase DP &amp; 3-Way Test ML
+              Seasonal Venue &amp; EBI Stage 3 P₀ • Cricsheet 8-Class LightGBM Hazard • ERA5 Dew &amp; Stage 4 Stacker • Discrete Chase DP (ODI &amp; T20I)
             </p>
           </div>
         </div>
@@ -139,7 +138,7 @@ export default function ModelMethodologyModal({
             <span className="text-[10px] uppercase font-bold text-slate-400 block">Stage 3 Prior (P₀)</span>
             <span className="text-xl font-black text-cyan-400 mt-0.5 block">{s3Acc}%</span>
             <span className="text-[10px] text-slate-400">
-              T20I {s3T20Acc}% (MAE {s3T20Mae}) • TEST {s3TestAcc}%
+              T20I {s3T20Acc}% (MAE {s3T20Mae}) • ODI {s3OdiAcc}%
             </span>
           </div>
 
@@ -147,15 +146,15 @@ export default function ModelMethodologyModal({
             <span className="text-[10px] uppercase font-bold text-slate-400 block">Stage 4 Inn-2 Chase</span>
             <span className="text-xl font-black text-emerald-400 mt-0.5 block">{liveChaseAcc}%</span>
             <span className="text-[10px] text-slate-400">
-              T20I {chaseT20Mid}% → {chaseT20Late}% | ODI 80%: {chaseOdi80}%
+              T20I {chaseT20Mid}% → {chaseT20Late}% | ODI {chaseOdiMid}% → {chaseOdi80}%
             </span>
           </div>
 
           <div className="p-3 rounded-2xl bg-slate-900/90 border border-slate-800 text-center">
-            <span className="text-[10px] uppercase font-bold text-slate-400 block">Test 3-Way (Inn 2–4)</span>
-            <span className="text-xl font-black text-amber-400 mt-0.5 block">{test3WayAcc}%</span>
+            <span className="text-[10px] uppercase font-bold text-slate-400 block">Calibration (Brier)</span>
+            <span className="text-xl font-black text-amber-400 mt-0.5 block">{Number(liveBrier).toFixed(3)}</span>
             <span className="text-[10px] text-slate-400">
-              RPS {testRps} • Draw ECE {testDrawEce}
+              Live Chase Brier • Pre-Match {Number(preBrier).toFixed(3)}
             </span>
           </div>
 
@@ -181,54 +180,54 @@ export default function ModelMethodologyModal({
               <div className="flex items-center justify-between font-bold text-cyan-400 mb-1">
                 <span className="flex items-center gap-1.5">
                   <Layers className="w-3.5 h-3.5 text-cyan-400" />
-                  1. Stage 3 Franchise Priors &amp; Ridge Score
+                  1. Stage 3 Seasonal Venue &amp; Ridge P₀
                 </span>
                 <span className="text-[10px] px-2 py-0.5 rounded bg-cyan-950 border border-cyan-800">Stage 3 P₀</span>
               </div>
               <p className="text-slate-300 text-[11px] leading-relaxed">
-                L2 Ridge 1st-innings score model (ODI MAE {s3OdiMae}, T20I MAE {s3T20Mae}) fusing 8-league T20 franchise Empirical Bayes translation, pure-bowler batting floors, chronological MOV-Elo, venue inn2 RPO bias &amp; OOF logistic P₀.
+                L2 Ridge 1st-innings score model (T20I MAE {s3T20Mae}, ODI MAE {s3OdiMae}) fusing 8-league T20 franchise priors, recency-weighted quarterly Captain&apos;s Call toss priors, country surface adaptability, seasonal par bounds, and temperature-calibrated symmetric P₀.
               </p>
             </div>
 
-            {/* Pillar 2: Delivery Hazard */}
+            {/* Pillar 2: Delivery Hazard & EBI */}
             <div className="p-3.5 rounded-2xl bg-slate-900/60 border border-slate-800">
               <div className="flex items-center justify-between font-bold text-amber-400 mb-1">
                 <span className="flex items-center gap-1.5">
                   <Database className="w-3.5 h-3.5 text-amber-400" />
-                  2. Cricsheet 8-Class LightGBM Hazard
+                  2. 8-Class LightGBM Hazard &amp; EBI Curves
                 </span>
-                <span className="text-[10px] px-2 py-0.5 rounded bg-amber-950 border border-amber-800">Delivery GBDT</span>
+                <span className="text-[10px] px-2 py-0.5 rounded bg-amber-950 border border-amber-800">Delivery + EBI</span>
               </div>
               <p className="text-slate-300 text-[11px] leading-relaxed">
-                Portable LightGBM multinomial hazard engine trained on {(hi?.hazard_n_train ?? 347386).toLocaleString()}+ historical deliveries predicting [0, 1, 2, 3, 4, 6, extra, wicket] across career SR/economy, pitch, dew, spin &amp; RRR pressure.
+                Portable LightGBM multinomial hazard engine trained on {(hi?.hazard_n_train ?? 347386).toLocaleString()}+ deliveries predicting [0, 1, 2, 3, 4, 6, extra, wicket], coupled with over-by-over Ease of Batting Index (EBI) trajectories and 1st-vs-2nd innings EBI delta.
               </p>
             </div>
 
-            {/* Pillar 3: Stage 4 Ensemble & Weather */}
+            {/* Pillar 3: Stage 4 Ensemble & ERA5 Dew */}
             <div className="p-3.5 rounded-2xl bg-slate-900/60 border border-slate-800">
               <div className="flex items-center justify-between font-bold text-teal-400 mb-1">
                 <span className="flex items-center gap-1.5">
                   <Activity className="w-3.5 h-3.5 text-teal-400" />
-                  3. Stage 4 Stacker, Dew &amp; Test 3-Way
+                  3. Stage 4 Stacker &amp; ERA5 Dew Telemetry
                 </span>
                 <span className="text-[10px] px-2 py-0.5 rounded bg-teal-950 border border-teal-800">Stage 4 ML</span>
               </div>
               <p className="text-slate-300 text-[11px] leading-relaxed">
-                Stacked Huber/Ridge/XGB/ExtraTrees + LightGBM quantiles (Innings 1), Stern DLS + Open-Meteo dew/spin-grip chase calibration (Innings 2), and 3-way Test softmax [Bat1, Bat2, Draw] across innings 2–4.
+                Stacked Huber/Ridge/XGB/ExtraTrees + LightGBM quantiles (Innings 1), Stern DLS + Open-Meteo ERA5 dew arrival windows (onset time, inning &amp; over) reducing spin threat in wet-ball overs, quarterly tail-chase ceilings &amp; venue volatility CI scaling.
               </p>
             </div>
 
-            {/* Pillar 4: Endgame DP & Monte Carlo */}
+            {/* Pillar 4: Endgame DP & Resource Tanks */}
             <div className="p-3.5 rounded-2xl bg-slate-900/60 border border-slate-800">
               <div className="flex items-center justify-between font-bold text-rose-400 mb-1">
                 <span className="flex items-center gap-1.5">
                   <TrendingUp className="w-3.5 h-3.5 text-rose-400" />
-                  4. Discrete Chase DP &amp; 3,000-Run MC
+                  4. Discrete Chase DP &amp; Resource Tanks
                 </span>
                 <span className="text-[10px] px-2 py-0.5 rounded bg-rose-950 border border-rose-800">DP + MC</span>
               </div>
               <p className="text-slate-300 text-[11px] leading-relaxed">
-                Exact backward dynamic programming endgame solver for chases with ≤ 24 balls left over remaining bowler quotas, fused with 3,000 SHA-256 deterministic rollouts, innings-transition anchors &amp; anti-spike WPA bounds.
+                Exact backward dynamic programming endgame solver for chases with ≤ 24 balls left over remaining bowler quotas, fused with 3,000 deterministic rollouts, phase-aligned 4-layer Batting/Bowling Resource Tanks &amp; anti-spike WPA bounds.
               </p>
             </div>
           </div>
@@ -239,7 +238,7 @@ export default function ModelMethodologyModal({
           <div className="flex items-center gap-2 text-[11px] text-slate-400">
             <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
             <span>
-              Evaluated strictly out-of-sample across {evalCount} unseen 2025+ Senior Men&apos;s matches ({t20Count} T20I • {odiCount} ODI • {testCount} TEST) with zero future leakage.
+              Evaluated strictly out-of-sample across {whiteBallCount} unseen 2025+ Senior Men&apos;s white-ball matches ({t20Count} T20I • {odiCount} ODI; {evalCount} total archive) with zero future leakage.
             </span>
           </div>
           <button
